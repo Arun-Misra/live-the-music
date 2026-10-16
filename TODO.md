@@ -1,0 +1,204 @@
+# LastWave Next — Task Board
+
+This file is the actionable task list. Keep task states current; do not mark a task complete without evidence.
+
+**Legend:** [ ] Not started · [~] In progress · [x] Complete · [!] Blocked / decision needed
+
+## Milestone 0 — Planning baseline
+
+- [x] Create isolated desktop-next/ directory.
+- [x] Write project README and architecture direction.
+- [x] Write phased project plan, exit criteria and risk register.
+- [x] Write task board, architecture document, decisions log and testing plan.
+- [x] Verify core planning documents exist and read successfully.
+- [x] Preserve pre-inventory versions of FEATURE_INVENTORY.md, TODO.md, DECISIONS.md and STATUS.md.
+- [ ] Verify file-level workspace changes and confirm no old-app files were modified by this planning work.
+
+## Milestone 1 — Read-only feature and dependency inventory
+
+- [x] Map current desktop entry point and initial window/app construction.
+- [x] Map search suggestions and search → merge → metadata flow.
+- [x] Identify current extraction layers: optional lossless add-on, direct InnerTube search/player, InnerTubeX cipher processing, NewPipeExtractor fallback.
+- [x] Map the source-level stream resolution → FFmpeg decode → PCM buffering → WASAPI/Java Sound output path.
+- [x] Inventory core playback controls, queue operations, shuffle/repeat and radio/recommendation behavior.
+- [x] Inventory settings schema, JSON persistence, cache directory and account/session fields.
+- [x] Record current home/library/liked/history, artwork, downloads and Last.fm capabilities at source level.
+- [x] Record known audio failures as regression scenarios without assigning root cause.
+- [~] Complete deeper checks for native WASAPI endpoint/error reporting, Last.fm love UI wiring, and any persistence beyond settings/pending history.
+- [ ] Review feature classifications and approve the actual MVP scope.
+- [ ] Verify file-level workspace changes and confirm this phase made no changes to the existing app.
+
+## Milestone 2 — Technology and licensing validation
+
+- [ ] Verify current Tauri 2 / Rust / React / TypeScript setup and Windows build prerequisites.
+- [ ] Compare candidate Rust WASAPI crates for maintenance, API coverage, shared/exclusive modes, event callbacks, device notifications and error visibility.
+- [ ] Choose minimum supported Windows version and document it.
+- [ ] Decide whether a maintained WASAPI crate is sufficient or a small audited native fallback is justified by a demonstrated gap.
+- [ ] Compare FFmpeg library bindings, FFmpeg subprocess and narrower decoder options.
+- [ ] Document required codecs, sample formats, channel layouts and sample rates from actual source requirements.
+- [ ] Decide how resampling and format conversion will be performed and verified.
+- [ ] Inventory current extraction behavior as a reference: direct InnerTube, player-script deciphering, fallback paths, add-on, headers, account/session and browser-backed features.
+- [ ] Compare Rust HTTP/async client options and define timeout/retry/cancellation policy.
+- [ ] Compare JavaScript runtime options for player-script execution (QuickJS-based crates vs V8/deno_core); measure size/startup and test real player scripts before choosing.
+- [ ] Define local playback history versus pending YouTube play-log persistence versus remote YouTube history writing; keep them as separate responsibilities.
+- [ ] Reimplement the optional YouTube History Writer as an opt-in account/browser adapter, after confirming whether a browser-backed step is still required. It must never block audio playback.
+- [ ] Decide whether browser-based history/shelf integration belongs in MVP or remains deferred.
+- [ ] Define typed Rust traits for providers, stream resolution, script transformation and error categories.
+- [ ] Define fixture format and tests for player responses, script parsing, signature/n-parameter transforms, expiry and provider fallback.
+- [ ] Decide secret storage for cookies, OAuth tokens, add-on secret and Last.fm credentials.
+- [ ] Choose persistence strategy only after MVP approval.
+- [ ] Record dependency licenses and distribution decisions in DECISIONS.md.
+
+## Milestone 3 — Audio proof of concept
+
+- [~] Scaffold the standalone Rust audio POC independent of Tauri (Cargo manifest and shared-mode WASAPI diagnostic source created; compile/runtime validation pending).
+- [ ] Add structured diagnostic logging and documented error taxonomy.
+- [~] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; verify against real endpoints after the dependency build.
+- [ ] Probe and report supported formats without falsely claiming they were negotiated.
+- [~] Implement shared-mode, event-driven stream initialization and shutdown; verify on hardware after the dependency build.
+- [ ] Open and close an exclusive-mode stream where supported.
+- [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
+- [~] Implement a 10-second left-only, right-only, stereo, silence and low-level impulse signal sequence with PCM unit tests; compile, run unit tests and verify physical routing after the dependency build.
+- [ ] Verify frame alignment and channel ordering.
+- [ ] Play known local WAV/PCM test assets.
+- [ ] Implement bounded PCM buffering and define producer/consumer ownership.
+- [ ] Implement start, stop, pause, resume and flush semantics.
+- [ ] Implement clean shutdown and device-loss handling.
+- [ ] Instrument underruns, buffer errors, timeouts and device changes.
+- [ ] Test rapid pause/resume/stop and cancellation races.
+- [ ] Run a long-duration stability test on built-in output.
+- [ ] Run the same tests on an external USB DAC when available.
+- [ ] Document results, limitations and exact test setup.
+- [ ] Pass the audio POC exit criteria before building the full UI.
+
+## Milestone 4 — Decode and playback pipeline
+
+- [ ] Document the complete source-to-device signal path.
+- [ ] Implement local file/fixture input to decoder.
+- [ ] Keep network and decoder blocking work away from the WASAPI output loop.
+- [ ] Add explicit conversion only where required by the device or selected pipeline.
+- [ ] Add tests for S16, S24 and float PCM paths where supported by the selected decoder.
+- [ ] Add sample-rate and channel-layout tests.
+- [ ] Add tests for partial frames, odd byte counts and malformed input.
+- [ ] Define seek behavior and prevent stale audio from a previous session.
+- [ ] Define end-of-stream and drain behavior.
+- [ ] Expose buffering state, playback position and output format.
+- [ ] Verify output against known test signals and fixtures.
+- [ ] Document exactly what is and is not verified as bit-perfect.
+
+## Milestone 5 — Native Rust extraction pipeline
+
+- [ ] Build the native Rust HTTP/InnerTube client with timeouts, cancellation and typed upstream errors.
+- [ ] Add fixture-driven parsing tests for search/player/browse responses.
+- [ ] Implement provider traits and explicit fallback ordering.
+- [ ] Research and test player-script discovery and signature/n-parameter transformation.
+- [ ] Compare JS runtimes on real player scripts; select only after compatibility and size/startup tests.
+- [ ] Implement stream resolution and secure handling of required headers/URL expiry.
+- [ ] Add bounded player-script/response caches with invalidation.
+- [ ] Implement request IDs, cancellation, stale-result rejection and typed errors.
+- [x] Read-only inventory of `AddonClient.kt`, `AddonModels.kt`, `LosslessResolver.kt` and `MediaCache.kt`: manifest/search/stream endpoints, HMAC request signing, match scoring, Atmos/spatial flags, quality ladder, DASH/progressive path, cache and retry behavior.
+- [ ] Implement the optional lossless add-on as a native Rust provider with typed manifest/search/stream models, HMAC signing compatibility, quality/matching logic, timeout/cancellation, safe progressive/cache behavior, secret redaction and graceful fallback; keep ordinary YouTube playback independent of it.
+- [ ] Preserve the existing add-on quality options where supported: Dolby Atmos, 24/192, 24/96, 24/48, 24/44.1, 16/44.1, MP3 320, data saver and YouTube-only.
+- [ ] Keep the add-on signing credential in secure credential storage rather than ordinary settings JSON where feasible; do not copy the legacy committed default secret into new source.
+- [ ] Scope authenticated cookies/OAuth, PO-token/BotGuard, and browser-backed features separately.
+- [ ] Redact cookies, tokens, signed URLs and request headers from logs.
+- [ ] Test upstream errors, expired URLs, malformed responses, fallback, cancellation and network loss.
+- [ ] Confirm slow extraction cannot block the audio output loop.
+## Milestone 6 — Tauri / React application shell
+
+- [ ] Scaffold Tauri 2 + React + TypeScript only after architecture gates pass.
+- [ ] Define a narrow typed Tauri command/event interface.
+- [ ] Define a single authoritative playback state model.
+- [ ] Build app shell and navigation.
+- [ ] Build search results and loading/error states.
+- [ ] Build now-playing view and playback controls.
+- [ ] Build queue and basic track metadata display.
+- [ ] Build output-device and audio-mode settings.
+- [ ] Add keyboard navigation and accessible labels.
+- [ ] Ensure webview reload reconnects to current state.
+- [ ] Ensure UI actions cannot create duplicate playback sessions.
+- [ ] Add themes/animations after lifecycle and state behavior are stable.
+
+## Milestone 7 — End-to-end MVP
+
+- [ ] Search a track and display results.
+- [ ] Select a track and resolve a stream.
+- [ ] Decode and play resolved audio.
+- [ ] Pause, resume, seek and stop.
+- [ ] Show accurate metadata, progress and buffering status.
+- [ ] Handle extraction failure, expired URL, network loss and device removal.
+- [ ] Verify UI remains responsive during slow operations.
+- [ ] Add redacted diagnostic export.
+- [ ] Verify clean shutdown terminates owned child processes.
+- [ ] Complete manual test checklist and record outcomes.
+
+## Milestone 8 — Packaging and hardening
+
+- [ ] Review dependency security advisories and licenses.
+- [ ] Build a reproducible Windows installer.
+- [ ] Test clean installation on a clean environment.
+- [ ] Test upgrade, uninstall and stale-process cleanup.
+- [ ] Confirm no credentials or local session data are bundled.
+- [ ] Confirm logs rotate and redact sensitive data.
+- [ ] Measure idle CPU/RAM, startup time and long-session behavior.
+- [ ] Document known limitations and troubleshooting.
+- [ ] Prepare release checklist.
+
+## Blocked / pending decisions
+
+- [ ] Final choice of WASAPI crate / native fallback.
+- [ ] Final decoder integration approach and FFmpeg distribution model.
+- [ ] Approved MVP feature set.
+- [ ] Native extractor MVP scope, JS-runtime choice, provider/fallback coverage, optional lossless add-on protocol integration and authentication roadmap.
+- [ ] Account/session and secret-storage approach.
+- [ ] Whether browser-based personalized shelves/history are in MVP.
+- [ ] Persistence scope and storage choice.
+- [ ] Bit-perfect verification method and supported test equipment.
+
+## Technology research update (2026-10-16)
+
+- [x] Record current FFmpeg lookup order and inline DASH handling.
+- [x] Inspect native WASAPI shared/exclusive initialization branches and current raw-stream-property request.
+- [x] Record preliminary direct-wasapi versus CPAL comparison in TECH_RESEARCH.md.
+- [x] Record official Tauri Windows development prerequisites.
+- [x] Record upstream NewPipeExtractor and InnerTubeX versions/license evidence as historical inventory; they are not selected runtime dependencies for the native Rust rewrite.
+- [x] Re-check Rust and frontend toolchain: rustc 1.99.1, cargo 1.99.1, active stable-x86_64-pc-windows-msvc, target x86_64-pc-windows-msvc installed; Node v24.20.0 and npm 11.19.0. Workspace-shell re-check on 2026-10-16 confirms bare `rustc` and `cargo` resolve and run successfully from `C:\\Users\\kanha\\.cargo\\bin`.
+- [x] Verify that the referenced Visual Studio vcvars64.bat path exists without changing the environment.
+- [x] Confirm the MSVC compiler version using the existing Visual Studio x64 environment: MSVC 19.50.35730.
+- [x] Verify Rust stable/MSVC installation and the x86_64-pc-windows-msvc target. No installation was performed as part of this re-check.
+- [x] Re-check workspace-shell PATH resolution for rustc/cargo; both commands now resolve by name. No persistent environment settings were changed.
+- [x] Confirm the current wasapi docs expose AudioClientProperties/set_properties, StreamOption::Raw, event/poll modes and device notifications; verify exact pinned-version API and endpoint behavior in the POC.
+- [x] Trace Last.fm love/unlove API method and scrobble threshold logic; no PlayerController/UI call site for setLoved was found, so end-to-end love wiring remains unconfirmed.
+- [x] Trace FFmpeg playback output arguments: stereo S16/S24 PCM, sample-rate conversion, S16 dither, and frame alignment.
+- [ ] Ensure the new app's diagnostic logging redacts stream URLs and request headers by construction.
+- [~] Confirmed pending YouTube-history play-log persistence, live queue as controller state, and MediaCache's 4 GiB/30-day policy; inspect other persistence and whether SettingsStore.cacheDir() has any call sites.
+- [x] Read Git status without changing the workspace. It reports desktop/ as one untracked directory plus many pre-existing modified/untracked paths; desktop-next cannot be isolated from that status output, so file-level attribution remains unverified.
+
+## Additional source-audit actions (2026-10-16)
+
+- [x] Clarify RAW is environment-opt-in only; document default shared and exclusive initialization paths.
+- [x] Document current native HRESULT propagation gaps for padding, render buffer, drain, stop and reset.
+- [x] Document the existing FFmpeg command-log redaction risk.
+- [x] Search for Last.fm love/unlove call sites; no controller/UI call site for LastFmReporter.setLoved was found.
+- [ ] Add a no-secrets-in-logs acceptance test to the new project.
+- [ ] Define typed native audio error mapping: distinguish buffer-full/no-progress from HRESULT/device failure.
+- [ ] Decide how the new core reports drain failure instead of converting a padding-query error into success.
+- [ ] Decide whether love/unlove is in MVP; do not promise it until the UI/provider flow is defined.
+
+## Cache and export inventory update (2026-10-16)
+
+- [x] Trace media cache location, 4 GiB budget, 30-day age limit and oldest-first eviction.
+- [x] Trace codec/container mapping, remux/copy behavior, title/artist/album tags and YouTube/Opus MP3 fallback.
+- [ ] Decide whether local media cache is MVP and define cache clearing/size controls.
+- [ ] Define download/export atomicity, cancellation, collision handling and source/quality disclosure for LastWave Next.
+
+## Audio POC specification
+
+- [x] Create AUDIO_POC_SPEC.md with the standalone harness scope, signal fixtures, mode matrix, diagnostics contract, pass criteria and stop conditions.
+- [x] Verify the installed Rust stable MSVC toolchain and target using absolute executable paths.
+- [ ] Verify the exact published wasapi crate version/API and compile a minimal probe before pinning the dependency; then implement only the standalone audio POC.
+
+## WASAPI API research update
+
+- [x] Confirm docs.rs documents shared/exclusive and event/poll StreamMode variants, AudioClientProperties/Raw option, buffer queries, lifecycle methods and device notification support.
+- [ ] Verify exact wasapi crate 0.26.0 API/signatures locally; docs index version mismatch means the dependency is not yet pinned.

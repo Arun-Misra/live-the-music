@@ -1,0 +1,197 @@
+# LastWave Next — Testing and Acceptance Plan
+
+**Purpose:** Define observable pass/fail criteria before implementation. Test results must state the software revision, OS version, device, configuration, and exact test method.
+
+## 1. Test layers
+
+### Unit tests
+Use for pure logic:
+- Playback state transitions.
+- Session ID and stale-result rejection.
+- PCM frame-size calculations and buffer alignment.
+- Sample-format conversion and clipping behavior.
+- Channel mapping.
+- Native extraction request/result type validation and stale-request rejection.
+- Error-code mapping and log redaction.
+- Queue bounds and backpressure policy.
+
+### Component tests
+- WASAPI device enumeration and capability probing.
+- Stream initialization and teardown.
+- Decoder startup, cancellation, seek and end-of-stream.
+- Native provider fallback, script-runtime adapter, cancellation and shutdown.
+- Tauri command/event contracts.
+
+### Integration tests
+- Local fixture → decoder → PCM queue → WASAPI output.
+- UI request → Rust core → native extractor → typed result.
+- Search → stream resolution → decoder → audio output.
+- Extraction-task cancellation while idle and while audio is already playing.
+- Frontend reload while playback continues.
+- Application shutdown with pending requests and active playback.
+
+### Manual/hardware tests
+Some audio properties require actual endpoint hardware and cannot be fully proven by mocks. Record results for the built-in audio endpoint and an external USB DAC where available.
+
+## 2. Audio test fixtures
+
+Create or generate deterministic fixtures with documented origin/license:
+- Silence.
+- Left-only tone.
+- Right-only tone.
+- Identical stereo tone.
+- Different known tones in left and right channels.
+- Impulse/transient signal.
+- Low-amplitude and full-scale test signals.
+- PCM WAV fixtures at selected sample rates, channel counts, and sample formats.
+
+Do not check in copyrighted music or undocumented test media. Keep a fixture manifest with generation parameters, hashes, and licenses.
+
+## 3. Device and format tests
+
+For each test endpoint:
+- Record OS version, device identity, driver version if available, connection type, and current Windows mix format.
+- Enumerate supported candidates separately from actual stream negotiation.
+- Attempt shared mode and record whether raw stream properties were requested/applied.
+- Attempt exclusive mode only where supported.
+- Compare event-driven and polling timing modes where the selected backend exposes both; do not assume one mode is universally better.
+- Include the exact WhatsApp screen-share/captured-audio scenario and compare the received recording with local playback; this is a compatibility test, not a presumed audio-engine diagnosis.
+- Record requested and negotiated sample rate, channel count/layout, sample format, valid bits where applicable, and buffer size.
+- Verify stereo channel mapping using diagnostic signals.
+- Test device busy, unsupported format, invalid configuration, device removal, and device reappearance.
+- Ensure failed initialization returns a useful error and leaves no leaked resource.
+
+Do not infer that a device accepts a format solely because a capability probe returned a positive result. Record actual initialization outcome.
+
+## 4. Playback lifecycle tests
+
+Run each action repeatedly and in quick succession:
+- Start → play → pause → resume → stop.
+- Start → seek forward → seek backward → resume.
+- Play → pause → flush/reset → resume.
+- Stop during buffering.
+- Seek while decoder is producing data.
+- Skip tracks while a previous stream is resolving.
+- Close app while output is active.
+- Remove output device during playback.
+- Change default output device.
+- Reopen the same device after a failure.
+
+Pass criteria:
+- No deadlock or unbounded wait.
+- No stale audio from a prior session after seek/track change.
+- No UI state claiming playback when the engine is stopped or failed.
+- No silent failure: error is visible in diagnostics and appropriate user-facing state.
+- Resources and owned child processes are released on shutdown.
+
+## 5. Long-duration and load tests
+
+- Play a deterministic local fixture for at least 60 minutes during early validation.
+- Repeat longer soak testing before release.
+- Track underruns, buffer errors, memory, CPU, queue depth, device resets and thread failures.
+- Exercise UI animations, navigation, artwork loading and network activity while audio plays.
+- Run extraction requests while audio is already playing to confirm isolation.
+- Test service failure while a track is buffered/playing; define and verify expected behavior.
+
+Pass criteria must be set after the first baseline measurement. Do not invent a zero-underrun guarantee before understanding the test environment; record any observed underrun and determine whether it is reproducible and attributable.
+
+## 6. Bit-perfect / signal-path verification
+
+A “bit-perfect” label requires a separate acceptance test. At minimum:
+1. Document source format and how it is known.
+2. Document decoder output format.
+3. Document all conversion, gain, DSP, channel mapping and resampling stages.
+4. Record the actual device stream format.
+5. Use a suitable digital loopback or hardware/driver-supported capture method.
+6. Compare output to the expected signal with a documented comparison procedure, allowing only explicitly justified differences.
+7. State the limitations of the capture method; analog loopback cannot establish exact digital sample equality.
+8. Repeat for the claimed device/mode combinations.
+
+Exclusive mode alone, a 24-bit UI badge, or a successful format probe is not proof.
+
+## 7. Native extraction pipeline tests
+
+- Search returns typed results or a typed error from fixtures and supported live smoke tests.
+- Metadata lookup handles unknown IDs and malformed payloads.
+- Stream resolution handles unavailable tracks, missing formats and upstream changes.
+- Player-script discovery/cache and signature/n-parameter transformations have fixture-based tests.
+- Provider fallback follows the documented order and preserves the primary failure context.
+- Cancellation prevents stale results from changing current playback state.
+- Expired stream URLs are detected or handled through the retry policy.
+- Malformed/oversized responses and unexpected JSON shapes are rejected safely.
+- Logs do not reveal cookies, tokens, request headers, or full signed URLs.
+- Audio already playing is not needlessly interrupted by a slow search.
+- The optional lossless add-on is not required for anonymous YouTube search/playback to work.
+- Add-on search and stream-resolution fixtures cover success, empty results, malformed payloads, ambiguous matches, unsupported quality values, timeout, cancellation and upstream failure.
+- Quality preference mapping is explicit and only uses formats the add-on protocol actually reports; source and quality shown to the user match the selected stream.
+- Add-on failure falls back according to documented policy without hanging playback or hiding the primary error.
+- Add-on signing secrets, response URLs and request headers are absent from logs and diagnostic exports.
+- HMAC signing uses the documented canonical message and does not embed a copied legacy default secret in the new source.
+- `/manifest.json`, `/search`, and `/stream/{id}` request/response fixtures cover unknown fields, malformed payloads and HTTP errors.
+- Stream requests preserve the `X-LW-Intent` distinction and attach required signature headers to add-on-host media URLs.
+- DASH cache assembly preserves manifest order, retries transient segment failures, publishes only complete cache entries, and bounds storage by size/age.
+
+Tests should use controlled fixtures/mocks for deterministic behavior plus a small set of real upstream smoke tests. Real upstream tests are inherently volatile and should not be the only gate.
+
+
+### Add-on and history integration tests
+
+- The add-on can be left unconfigured; YouTube search and playback continue to work.
+- Configured add-on URL/secret validation is explicit; credentials are stored separately from ordinary preferences where feasible.
+- Local playback history, pending remote YouTube-history entries and remote account history writes are tested as separate responsibilities.
+- Remote YouTube history writing is disabled by default, requires explicit opt-in, retries/reporting are observable, and failure never blocks audio output.
+- Browser/session-dependent history tests cover signed-out, expired-session, unavailable-browser and duplicate/retry scenarios.
+
+## 8. UI tests
+
+- Loading, empty, success, failure and retry states.
+- Keyboard navigation and focus behavior.
+- Accessible labels and control semantics.
+- Play/pause reflects actual core state.
+- UI reload reconnects to current state.
+- Rapid repeated clicks do not create duplicate sessions.
+- Search responses arriving out of order do not overwrite newer results.
+- Slow network/service operations do not freeze the interface.
+
+## 9. Packaging and security tests
+
+- Clean install on a supported Windows environment.
+- First launch without preexisting development tools.
+- No Kotlin/JVM runtime or extraction daemon is required by the packaged app.
+- Uninstall and upgrade do not leave orphaned owned processes.
+- No JVM service process is launched or required.
+- No secrets appear in bundled assets, command lines, logs or diagnostic exports.
+- Tauri capabilities are minimal and cannot expose arbitrary commands or filesystem access.
+- Public-distribution license review is deferred unless distribution plans change.
+
+## 10. Test record template
+
+For each manual/hardware test, record:
+
+- Date and app revision:
+- OS/build:
+- Device and connection:
+- Driver version:
+- Requested mode/format:
+- Actual negotiated mode/format:
+- Fixture and hash:
+- Steps:
+- Expected result:
+- Actual result:
+- Logs/diagnostics:
+- Pass/fail:
+- Known limitations / follow-up issue:
+
+## 11. Release quality gates
+
+- [ ] Unit tests pass.
+- [ ] Component tests pass.
+- [ ] Integration tests pass.
+- [ ] Audio lifecycle stress tests pass on primary endpoint.
+- [ ] Stereo diagnostic passes on every endpoint included in the support claim.
+- [ ] Long-duration test completed and results reviewed.
+- [ ] Native extraction cancellation, fallback and stale-response tests pass.
+- [ ] Clean install/start/shutdown test passes.
+- [ ] License and dependency review complete.
+- [ ] No unresolved critical audio, lifecycle, or security issue.
+- [ ] All public quality claims are supported by documented tests.

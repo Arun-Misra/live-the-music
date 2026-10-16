@@ -1,0 +1,126 @@
+# LastWave Next — Standalone Audio POC Specification
+
+**Status:** Rust stable/MSVC toolchain verified; ready for implementation after exact wasapi crate API/version verification  
+**Date:** 2026-10-16  
+**Scope:** Windows-only audio backend experiment. This is not the application, Tauri shell, decoder integration, or native extraction pipeline.
+
+## Objective
+
+Prove that the chosen Rust WASAPI backend can open, report, write to, stop, flush, drain and close real Windows output devices with observable errors and correct stereo routing before integrating a decoder, network extraction, or the full UI.
+
+The POC should be disposable or reusable as a test harness. It must not modify the existing LastWave application.
+
+## Non-goals
+
+- No Tauri/React UI.
+- No YouTube extraction, InnerTube requests, player-script execution or account sessions.
+- No FFmpeg integration or stream URL playback.
+- No DSP, EQ, volume normalization, resampling or dithering.
+- No claim of bit-perfect output.
+- No custom C/WASAPI fallback unless a tested crate limitation is demonstrated and separately approved.
+
+## Proposed structure
+
+Create only after the Rust toolchain is ready:
+
+- audio-poc/Cargo.toml — minimal dependency list. Current docs.rs identifies wasapi 0.26.0 as the leading candidate, but some indexed method pages show older version metadata; verify the exact crate archive/API and compile it before pinning.
+- audio-poc/src/main.rs — CLI arguments, device/mode selection and test orchestration.
+- audio-poc/src/output.rs — WASAPI adapter, initialization and stream lifecycle.
+- audio-poc/src/signals.rs — deterministic signal generator and frame conversion.
+- audio-poc/src/diagnostics.rs — structured log/event output with no sensitive values.
+- audio-poc/tests/ — pure tests for signal layout, frame arithmetic and mode/config parsing.
+
+Keep the first implementation small. Do not create placeholder modules that have no executable purpose.
+
+## Backend candidate and API checks
+
+The first candidate is the Rust wasapi crate (docs.rs currently identifies 0.26.0). Its documented API includes AudioClient, StreamMode with shared/exclusive and event/poll variants, AudioClientProperties/StreamOption::Raw, device enumeration/notifications, buffer queries and stream lifecycle methods. Because some indexed docs pages show older version metadata, verify the exact published crate source and method signatures before pinning the dependency. If any required method is missing, document the gap and compare alternatives; do not immediately add custom native code.
+
+## CLI behavior
+
+The harness should support:
+- Listing output endpoints and their stable IDs/friendly names.
+- Selecting an endpoint explicitly, with default endpoint as an option.
+- Selecting shared or exclusive mode.
+- Selecting event-driven or polling mode only when the chosen crate supports that combination.
+- Requesting raw stream properties independently of shared/exclusive mode; default is off.
+- Selecting a test signal: silence, left-only, right-only, stereo-distinct tones, or short impulse.
+- Selecting a bounded duration and output sample rate/format from an explicit supported set.
+- Printing a summary and returning non-zero on a real initialization/write/drain failure.
+
+CLI spelling is an implementation detail; keep behavior stable and documented.
+
+## Signal fixtures
+
+Use deterministic generated PCM with explicit channel layout:
+- Left-only: 440 Hz left, exact digital silence right.
+- Right-only: exact digital silence left, 880 Hz right.
+- Stereo-distinct: 440 Hz left and 880 Hz right.
+- Silence: exact zero samples in both channels.
+- Impulse: bounded impulse at a documented frame index, followed by silence.
+
+Start with 48 kHz stereo S16 to reduce the number of variables. Add S24/float only where the selected backend exposes a reliable stream-format contract. Keep generated samples and frame counts unit-tested without requiring an audio device.
+
+## Required run matrix
+
+For every supported endpoint, record each valid combination separately:
+
+| Dimension | Cases |
+|---|---|
+| Endpoint | Built-in Realtek analog output; external USB DAC; any other explicitly selected test endpoint |
+| Share mode | Shared; exclusive if supported |
+| Buffer timing | Event-driven; polling, where exposed by the crate |
+| Raw properties | Off; requested on shared mode if supported |
+| Signal | Left-only; right-only; stereo-distinct; silence; impulse |
+| Lifecycle | Open/start/write/drain/stop/close; stop/flush/restart; repeated open/close |
+| Failure/recovery | Unsupported format; unavailable device; endpoint change/removal where safely testable; cancellation/timeout |
+
+Do not force invalid combinations. Mark them unsupported with the actual error rather than silently substituting a different mode.
+
+## Diagnostics contract
+
+Each run should emit a structured record containing:
+- POC revision and crate version.
+- OS/build and selected endpoint identity.
+- Requested share mode, timing mode, raw-property request/result.
+- Requested and actual stream format, channels, buffer frames and timing details where the API exposes them.
+- Start/write/stop/flush/drain/close result and duration.
+- Underrun/no-progress counts and native HRESULT/error codes when available.
+- Signal identifier and duration.
+
+Never emit raw media URLs, headers, cookies, tokens, credentials or arbitrary process command lines. The POC has no need for such values.
+
+Do not label a value as a hardware/DAC capability when it is only a requested stream format or Windows mix format. Record 'not exposed' when the API does not report a value.
+
+## Pass criteria
+
+The POC passes its first gate only when:
+1. It builds with the pinned toolchain and dependency version.
+2. It can enumerate and select an endpoint without silently changing endpoints.
+3. It opens and closes shared mode reliably.
+4. It opens exclusive mode only where the endpoint accepts the requested format.
+5. It reports actual stream format/buffer information when exposed, and labels unknown values honestly.
+6. Generated left/right/stereo signals have the intended interleaved sample layout by unit test and are audibly routed to the expected physical channels.
+7. Stop/flush/restart does not hang or emit stale signal data.
+8. Failures in initialization, buffer acquisition/write, drain or shutdown remain visible and are not reclassified as success.
+9. Repeated lifecycle tests and a 30-minute run complete without a hang, persistent silence, or unbounded memory growth.
+10. The same key tests are repeated on the built-in output and external USB DAC when available.
+11. The test report records the exact endpoint, mode, format, crate version, OS build and outcome.
+
+The WhatsApp screen-share comparison is a separate compatibility observation, not a criterion for the basic WASAPI POC to be declared correct. Capture and local output must be compared under a documented setup.
+
+## Stop conditions
+
+- Rust stable/MSVC and the x86_64-pc-windows-msvc target are installed. A workspace-shell check on 2026-10-16 confirmed `rustc` and `cargo` resolve by name and run successfully. If the toolchain is later absent, do not install without explicit approval.
+- If the candidate crate lacks a required operation, record the gap and compare alternatives before writing native fallback code.
+- If a test hangs, preserve logs and stop; do not repeatedly run unbounded tests.
+- Do not change Windows system volume, default device, enhancements, or global audio settings automatically.
+- Do not claim bit-perfect output from this POC.
+
+## Reference documentation
+
+- https://docs.rs/wasapi/latest/wasapi/
+- https://docs.rs/wasapi/latest/wasapi/struct.AudioClient.html
+- https://docs.rs/wasapi/latest/wasapi/enum.StreamMode.html
+- https://docs.rs/wasapi/latest/wasapi/struct.AudioClientProperties.html
+- https://github.com/HEnquist/wasapi-rs
