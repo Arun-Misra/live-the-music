@@ -77,9 +77,7 @@ fn print_help() {
     println!(
         "It plays 2-second sections: left 440 Hz, right 880 Hz, both, silence, low-level impulse."
     );
-    println!(
-        "The lifecycle test plays short left/right sections with stop-reset-restart between them."
-    );
+    println!("The lifecycle test exercises pause/resume without reset, then stop-reset-restart.");
     println!(
         "The flac command decodes FLAC natively and requests exact-format WASAPI exclusive playback."
     );
@@ -233,7 +231,7 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
 
 fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
     let (audio_client, render_client, event) = open_shared_float_stream(&device)?;
-    println!("Lifecycle test: two short tones, with stop + reset between them.");
+    println!("Lifecycle test: pause/resume without reset, then stop + reset between tones.");
     println!("Keep volume low. First is left-only 440 Hz; second is right-only 880 Hz.");
 
     let frames_per_segment = SAMPLE_RATE as u64 * SEGMENT_SECONDS;
@@ -258,6 +256,8 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
         audio_client.start_stream()?;
 
         let stage_result: Result<(), Box<dyn Error>> = (|| {
+            let mut pause_resume_tested = false;
+            let pause_at_frame = first_frame + frames_per_stage / 2;
             while frame_cursor < target_frame {
                 event.wait_for_event(1000).map_err(|error| {
                     io::Error::other(format!(
@@ -274,6 +274,23 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
                 let pcm = make_pcm(frames_to_write, frame_cursor);
                 render_client.write_to_device(frames_to_write, &pcm, None)?;
                 frame_cursor += frames_to_write as u64;
+
+                if !pause_resume_tested && frame_cursor >= pause_at_frame {
+                    audio_client.stop_stream().map_err(|error| {
+                        io::Error::other(format!(
+                            "WASAPI pause/stop failed during {stage_name}: {error:?}"
+                        ))
+                    })?;
+                    println!("Paused stream without resetting its queued audio.");
+                    thread::sleep(Duration::from_millis(150));
+                    audio_client.start_stream().map_err(|error| {
+                        io::Error::other(format!(
+                            "WASAPI resume/start failed during {stage_name}: {error:?}"
+                        ))
+                    })?;
+                    println!("Resumed stream without resetting its queued audio.");
+                    pause_resume_tested = true;
+                }
             }
 
             thread::sleep(Duration::from_millis(100));
@@ -295,6 +312,8 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
         println!("Stopped and reset successfully after {stage_name}.");
     }
 
-    println!("Lifecycle test passed: start → write → stop → reset → restart → stop → reset.");
+    println!(
+        "Lifecycle test passed: start → write → pause → resume → stop → reset → restart → stop → reset."
+    );
     Ok(())
 }
