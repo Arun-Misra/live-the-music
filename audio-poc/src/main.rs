@@ -26,7 +26,6 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     // WASAPI is a COM API. Initialize COM on this thread and report failure.
     initialize_mta()
-        .ok()
         .map_err(|e| io::Error::other(format!("COM MTA initialization failed: {e:?}")))?;
 
     let enumerator = DeviceEnumerator::new()?;
