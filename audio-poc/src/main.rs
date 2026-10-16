@@ -6,6 +6,8 @@ use std::{
 };
 
 mod signal;
+mod wav;
+mod wav_playback;
 
 use signal::{CHANNELS, SAMPLE_RATE, SEGMENT_SECONDS, TOTAL_SECONDS, make_pcm};
 use wasapi::{
@@ -24,7 +26,6 @@ fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     let command = args.first().map(String::as_str).unwrap_or("list");
 
-    // WASAPI is a COM API. Initialize COM on this thread and report failure.
     initialize_mta()
         .ok()
         .map_err(|e| io::Error::other(format!("COM MTA initialization failed: {e:?}")))?;
@@ -43,6 +44,14 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             run_lifecycle_test(device)
         }
+        "wav" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other("missing WAV path; usage: cargo run -- wav <path> [device]")
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            wav_playback::play(std::path::Path::new(path), device)
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -60,6 +69,7 @@ fn print_help() {
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
     println!("  cargo run -- lifecycle [\"device name substring\"]");
+    println!("  cargo run -- wav \"path to file.wav\" [\"device name substring\"]");
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -68,6 +78,7 @@ fn print_help() {
     println!(
         "The lifecycle test plays short left/right sections with stop-reset-restart between them."
     );
+    println!("The wav command accepts bounded RIFF/WAVE PCM or IEEE-float files.");
 }
 
 fn list_devices(enumerator: &DeviceEnumerator) -> Result<(), Box<dyn Error>> {
@@ -120,12 +131,12 @@ fn choose_device(
     }
 
     Err(io::Error::other(format!(
-        "no render endpoint name or ID matched '{filter}'; run `cargo run -- list` and choose explicitly"
+        "no render endpoint name or ID matched '{filter}'; run cargo run -- list and choose explicitly"
     ))
     .into())
 }
 
-fn open_shared_float_stream(
+pub(crate) fn open_shared_float_stream(
     device: &Device,
 ) -> Result<(AudioClient, wasapi::AudioRenderClient, wasapi::Handle), Box<dyn Error>> {
     let mut audio_client: AudioClient = device.get_iaudioclient()?;
@@ -207,7 +218,6 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
         frame_cursor += frames_to_write as u64;
     }
 
-    // Let the last submitted frames drain briefly, then stop. Stop errors are not hidden.
     thread::sleep(Duration::from_millis(150));
     audio_client.stop_stream()?;
     println!(
@@ -223,7 +233,7 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
     println!("Keep volume low. First is left-only 440 Hz; second is right-only 880 Hz.");
 
     let frames_per_segment = SAMPLE_RATE as u64 * SEGMENT_SECONDS;
-    let frames_per_stage = SAMPLE_RATE as u64 / 4; // 250 ms of audio per stage.
+    let frames_per_stage = SAMPLE_RATE as u64 / 4;
 
     for (stage_name, first_frame) in [
         ("left-only 440 Hz", 0_u64),
@@ -243,7 +253,6 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
         println!("Starting stage: {stage_name}");
         audio_client.start_stream()?;
 
-        // Keep cleanup explicit: a write/wait error must not bypass stop/reset.
         let stage_result: Result<(), Box<dyn Error>> = (|| {
             while frame_cursor < target_frame {
                 event.wait_for_event(1000).map_err(|error| {
@@ -263,7 +272,6 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
                 frame_cursor += frames_to_write as u64;
             }
 
-            // Give the final queued frames time to reach the endpoint before stopping.
             thread::sleep(Duration::from_millis(100));
             Ok(())
         })();

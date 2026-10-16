@@ -61,7 +61,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
 - [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
 - [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
-- [ ] Play known local WAV/PCM test assets.
+- [x] Implement bounded local RIFF/WAVE parsing and play a 44.1 kHz stereo PCM16 fixture through Realtek; 14 unit tests pass. User confirmation of the fixture's audible channel separation remains pending.
 - [ ] Implement bounded PCM buffering and define producer/consumer ownership.
 - [~] Exercise start/stop/reset/restart semantics; the new short two-stage Realtek lifecycle smoke test passed. Pause/resume and broader repeated-transition tests remain.
 - [ ] Implement clean shutdown and device-loss handling.
@@ -78,14 +78,14 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Implement local file/fixture input to decoder.
 - [ ] Keep network and decoder blocking work away from the WASAPI output loop.
 - [ ] Add explicit conversion only where required by the device or selected pipeline.
-- [ ] Add tests for S16, S24 and float PCM paths where supported by the selected decoder.
-- [ ] Add sample-rate and channel-layout tests.
-- [ ] Add tests for partial frames, odd byte counts and malformed input.
+- [~] Add/maintain WAV tests for PCM8/16/24/32 and IEEE float32/64 decoding; fixture-driven S16/S24/float end-to-end decoder tests remain.
+- [x] Add WAV unit tests for 44.1-to-48 kHz resampling, mono duplication, stereo channel order and frame alignment.
+- [x] Add WAV parser rejection tests for partial frames, unsupported encoding, oversized/invalid RIFF boundaries and non-finite float samples.
 - [ ] Define seek behavior and prevent stale audio from a previous session.
-- [ ] Define end-of-stream and drain behavior.
+- [~] WAV playback handles end-of-input and performs a short final-buffer drain delay before stopping; robust padding-based drain and end-of-stream tests remain.
 - [ ] Expose buffering state, playback position and output format.
-- [ ] Verify output against known test signals and fixtures.
-- [ ] Document exactly what is and is not verified as bit-perfect.
+- [~] Generated a low-level 44.1 kHz stereo fixture with distinct left/right tones and ran it through Realtek successfully at the API level; user listening confirmation and higher-quality resampling verification remain.
+- [ ] Document exactly what is and is not verified as bit-perfect; the WAV path resamples to 48 kHz and converts samples to float32, so it is not bit-perfect.
 
 ## Milestone 5 — Native Rust extraction pipeline
 
