@@ -6,6 +6,7 @@ use std::{
 };
 
 mod codec_registry;
+mod decoder_check;
 mod flac;
 mod flac_playback;
 mod signal;
@@ -55,6 +56,12 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             flac_playback::play(std::path::Path::new(path), device)
         }
+        "decode-check" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other("missing media path; usage: cargo run -- decode-check <path>")
+            })?;
+            decoder_check::run(std::path::Path::new(path))
+        }
         "flac-lifecycle" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other(
@@ -84,6 +91,7 @@ fn print_help() {
     println!("  cargo run -- lifecycle [\"device name substring\"]");
     println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- flac-lifecycle \"path to file.flac\" [\"device name substring\"]");
+    println!("  cargo run -- decode-check \"path to audio file\"");
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -95,6 +103,9 @@ fn print_help() {
     );
     println!(
         "The flac-lifecycle command additionally pauses and resumes the exclusive stream once."
+    );
+    println!(
+        "The decode-check command probes and decodes supported audio without opening an output device."
     );
 }
 
