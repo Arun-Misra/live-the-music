@@ -198,9 +198,9 @@ For each manual/hardware test, record:
 ## 12. Native FLAC / high-resolution acceptance gate
 
 - [x] Decode the stereo 24-bit / 192 kHz fixture without resampling or float32 conversion; verify frame count, stereo distinction, packed S24 frame size, and STREAMINFO MD5.
-- [x] Decode additional stereo 16-bit / 44.1 kHz and 24-bit / 96 kHz fixtures; verify exact source rate/width, frame counts, duplicated channel samples, and STREAMINFO MD5.
+- [x] Decode stereo S16/44.1 kHz and S24/44.1, 48, 96, and 192 kHz fixtures; verify exact source rate/width, frame counts, stereo samples, and STREAMINFO MD5. All five exact formats also complete Realtek exclusive playback.
 - [x] Decode a 5 ms / 192 kHz / 24-bit FLAC (960 frames) and run it through Realtek exclusive output; the 1920-frame packet is zero-padded at the tail and playback exits successfully.
-- [x] Exercise WASAPI `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` at 44.1 kHz; calculate the aligned frame duration and retry with a fresh audio client. Exact S16/44.1 kHz, S24/96 kHz, and S24/192 kHz Realtek playback commands all complete.
+- [x] Exercise WASAPI `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` at 44.1 kHz; calculate the aligned frame duration and retry with a fresh audio client. Exact S16/44.1 kHz and S24/44.1, 48, 96, and 192 kHz Realtek playback commands all complete.
 - [x] Truncate a valid FLAC fixture and verify the decoder returns an error rather than a successful end-of-stream.
 - [x] Drop the bounded decoder receiver mid-decode and verify the worker exits rather than blocking indefinitely.
 - [x] Feed a mono FLAC fixture to the stereo-only source-native path and verify it is rejected explicitly without downmixing or duplicating channels.

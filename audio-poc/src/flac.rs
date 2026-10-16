@@ -418,6 +418,16 @@ mod tests {
     }
 
     #[test]
+    fn decodes_stereo_24_bit_44100_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-44k-s24.flac", 44_100, 24, 4_410);
+    }
+
+    #[test]
+    fn decodes_stereo_24_bit_48000_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-48k-s24.flac", 48_000, 24, 4_800);
+    }
+
+    #[test]
     fn decodes_stereo_24_bit_96000_fixture_without_resampling() {
         assert_simple_stereo_fixture("test-assets/stereo-96k-s24.flac", 96_000, 24, 9_600);
     }

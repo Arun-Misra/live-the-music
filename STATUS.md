@@ -1,7 +1,7 @@
 # LiveTheMusic — Current Status
 
 **Last updated:** 2026-10-17 (source-format FLAC playback passes at 44.1, 96 and 192 kHz on Realtek)
-**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 24 tests pass, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file handling, truncated-file errors, mono-layout rejection, decoder-worker cancellation, and aligned-buffer duration calculations. Exact-format Realtek exclusive initialization, full-buffer writes, and playback-command completion now pass; physical audibility and digital bit-perfect verification remain pending.
+**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 26 tests pass, covering S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, S24/192 kHz, short-file handling, truncated-file errors, mono-layout rejection, decoder-worker cancellation, and aligned-buffer duration calculations. Exact-format Realtek exclusive initialization, full-buffer writes, and playback-command completion now pass; physical audibility and digital bit-perfect verification remain pending.
 
 ## Current objective
 
@@ -37,13 +37,13 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 - Preserve source sample rate and integer PCM depth. Stereo 24-bit / 192 kHz should request packed 24-bit integer PCM at 192000 Hz.
 - Negotiate the exact format in WASAPI exclusive mode. If the endpoint refuses it, fail clearly; do not silently fall back to 48 kHz shared-mode float.
 - Do not change system volume. Do not claim bit-perfect output until a suitable digital comparison validates the end-to-end path.
-- Symphonia's 24-bit/192 kHz fixture decode, frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5 verification pass. Exact-format WASAPI initialization and full-buffer writes succeed on Realtek for S16/44.1 kHz, packed S24/96 kHz, and packed S24/192 kHz. The 44.1 kHz path retries successfully after `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`; all three playback runs show zero decoder-starvation observations. Physical audibility and digital bit-perfect verification are not yet confirmed.
+- Symphonia's 24-bit/192 kHz fixture decode, frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5 verification pass. Exact-format WASAPI initialization and full-buffer writes succeed on Realtek for S16/44.1 kHz and packed S24 at 44.1, 48, 96, and 192 kHz. The 44.1 kHz path retries successfully after `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`; all three playback runs show zero decoder-starvation observations. Physical audibility and digital bit-perfect verification are not yet confirmed.
 
 ## Environment and dependency status
 
 - Rust/Cargo 1.99.1, stable MSVC toolchain, and x86_64-pc-windows-msvc target are available.
 - `wasapi 0.26.0` and its dependencies were fetched previously after explicit authorization.
-- Symphonia 0.6.1 and its 11 resolved package additions have been fetched; `Cargo.lock` is updated. `cargo check --locked` passes and `cargo test --locked` passes 24 tests.
+- Symphonia 0.6.1 and its 11 resolved package additions have been fetched; `Cargo.lock` is updated. `cargo check --locked` passes and `cargo test --locked` passes 26 tests.
 
 - The previous Windows format probe reported Realtek exclusive-mode PCM support at 24-bit / 192 kHz, but this is only capability-probe evidence, not proof that the Rust stream initializes or outputs bit-perfect audio.
 - The USB DAC did not appear in the last endpoint enumeration and remains untested.

@@ -74,15 +74,15 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
 - [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
-- [x] Compile native FLAC decoder and pass all 24 tests, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file playback, truncated-FLAC error reporting, mono-layout rejection, decoder-worker cancellation, and aligned-buffer duration calculations.
-- [x] Add synthetic 16-bit/44.1 kHz and 24-bit/96 kHz FLAC fixtures and validate decoded width, rate, frame count, stereo samples, and STREAMINFO MD5.
+- [x] Compile native FLAC decoder and pass all 26 tests, covering 16-bit/44.1 kHz, 24-bit/44.1 kHz, 24-bit/48 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file playback, truncated-FLAC error reporting, mono-layout rejection, decoder-worker cancellation, and aligned-buffer duration calculations.
+- [x] Add synthetic S16/44.1 kHz and S24/44.1, 48, 96, and 192 kHz FLAC fixtures; validate decoded width, source rate, frame count, stereo samples, and STREAMINFO MD5. Exact-format Realtek playback passes for all five tested formats.
 - [ ] Add a genuine 32-bit FLAC fixture from a compatible encoder/source; FFmpeg's available FLAC encoder produced 24-bit output even when given S32 input.
 - [x] Verify the decoder emits packed little-endian S24 frames; the exact 192000 Hz / packed 24-bit stereo exclusive format is accepted and the playback command completes without conversion.
 - [x] Verify a 5 ms / 192 kHz / 24-bit FLAC decodes to 960 frames and completes playback by zero-filling only the unused tail of the required 1920-frame exclusive event buffer. The playback command completes with zero starvation observations.
 - [x] Verify a truncated FLAC produces a decoder error instead of a false end-of-stream success.
 - [x] Verify the decoder worker exits with an error when its bounded receiver is dropped during decode. Run the 5 ms / 24-bit / 192 kHz exclusive playback command twice consecutively; both starts and stops complete successfully.
 - [x] Verify mono FLAC is rejected with an explicit stereo-only error; no downmix or channel duplication is applied implicitly.
-- [x] Handle `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` by reading the aligned frame count, releasing the failed audio client, and retrying with a fresh client and aligned event-buffer duration. Realtek playback now completes for exact S16/44.1 kHz, S24/96 kHz, and S24/192 kHz source formats.
+- [x] Handle `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` by reading the aligned frame count, releasing the failed audio client, and retrying with a fresh client and aligned event-buffer duration. Realtek playback now completes for exact S16/44.1 kHz and S24/44.1, 48, 96, and 192 kHz source formats.
 - [ ] Test unsupported bit depths/device formats and device-loss recovery.
 
 ## Milestone 4 — Decode and playback pipeline
