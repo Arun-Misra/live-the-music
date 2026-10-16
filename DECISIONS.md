@@ -385,7 +385,7 @@ Store the canonical display name in `branding.json` and provide `scripts/rename-
 
 ## ADR-019 — Native FLAC first, source-format-first output
 
-**Status:** Accepted; decoder build and fixture verification pass; device verification pending
+**Status:** Accepted; decoder tests and a full-format Realtek playback run pass; physical audibility and digital verification pending
 **Date:** 2026-10-16
 
 ### Context
@@ -399,15 +399,16 @@ The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and r
 - Preserve source sample rate, stereo channel order, and integer sample depth through the decoder. Symphonia 0.6.1's FLAC decoder emits left-aligned S32 samples; explicitly shift and pack the original 16/24-bit integer values to their source widths, without float32 conversion or loss of source precision.
 - Request an exact-format WASAPI exclusive stream using the source sample rate and bit depth. In particular, 24-bit / 192 kHz stereo should request packed 24-bit integer PCM at 192000 Hz.
 - Do not silently substitute shared mode, resample to 48 kHz, remap channels, or reduce bit depth if exact-format output fails. Return an actionable error. An optional shared-mode fallback may be added later only as an explicit user-visible mode with conversion disclosure.
-- Use a bounded decoder-worker queue so file I/O and decoding are separated from the WASAPI output loop. Drain using WASAPI padding rather than a fixed sleep.
+- Use a bounded decoder-worker queue so file I/O and decoding are separated from the WASAPI output loop. Exclusive event-driven output requires one full-buffer packet per event; gather frames across decoded chunks before writing. `GetCurrentPadding` is not a useful drain signal for this mode, so wait for the known duration of the final queued buffer.
 - Do not claim bit-perfect playback until an appropriate digital verification test confirms the end-to-end path.
 
 ### Known constraints and acceptance
 
 - The first implementation intentionally supports stereo 16/24/32-bit integer FLAC. Unsupported channel layouts or bit depths must fail clearly, not be silently converted.
 - Probe the exact packed 24-bit format directly. Avoid ambiguous WAVEFORMATEX fallback behavior for 24-bit samples.
-- Test a generated 24-bit/192 kHz FLAC fixture on Realtek; repeat on the USB DAC when it is available.
-- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain. The current fixture test passes frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5; exact hardware output remains pending.
+- [x] Test the generated 24-bit/192 kHz FLAC fixture on Realtek through exact-format exclusive output; the command completes without decoder starvation. Physical audibility and digital bit-perfect verification remain pending.
+- [ ] Repeat on the USB DAC when it is available.
+- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain. The current fixture test passes frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5; the exact-format Realtek playback command completes, while physical audibility and digital verification remain pending.
 - Symphonia 0.6.1 and its transitive dependencies were fetched after the user's explicit authorization; the dependency versions are recorded in Cargo.lock.
 
 ### Evidence references

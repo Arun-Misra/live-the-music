@@ -199,8 +199,8 @@ For each manual/hardware test, record:
 
 - Decode a generated stereo 24-bit / 192 kHz FLAC without resampling or float32 conversion. Verify frame count, stereo channel distinction, exact packed S24 frame size, and STREAMINFO MD5 when present. The current synthetic fixture passes this decoder-side check.
 - Verify the decoder's 24-bit samples are packed little-endian, frame-aligned, and preserve the fixture's expected sample values.
-- [ ] Verify WASAPI accepts and initializes the exact 192000 Hz / packed 24-bit integer / stereo exclusive format. Do not treat a positive probe alone as successful initialization.
+- [x] Realtek accepts and initializes the exact 192000 Hz / packed 24-bit integer / stereo exclusive format; the full-buffer write loop and playback command complete successfully. Physical audibility remains to be confirmed.
 - If the endpoint rejects the exact source format, playback must stop with a clear error; it must not silently fall back to 48 kHz shared-mode float output.
 - Confirm no system-volume changes, channel swaps, or stale samples occur.
-- Test the final buffer drain using WASAPI padding and a timeout, not a fixed delay.
-- A passing playback test is not itself a bit-perfect claim. Digital output comparison and limitations must be recorded separately.
+- [x] Exclusive event-driven mode writes exactly one full endpoint buffer per event by gathering frames across decoded chunks. Final drain waits for the known duration of the final full buffer because `GetCurrentPadding` is not useful in exclusive event mode.
+- A passing playback command is not itself proof of physical audibility or bit-perfect output. Confirm the left/right tones on the physical endpoint and use a digital comparison method before making any bit-perfect claim.

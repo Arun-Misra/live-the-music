@@ -24,7 +24,7 @@ cargo fmt -- --check
 - `flac <path> [device]` is the new native FLAC playback path. It uses Symphonia provisionally, decodes on a worker thread, passes PCM through a bounded queue, and requests the exact source sample rate and integer bit depth in WASAPI exclusive mode.
 - The initial FLAC path supports stereo 16-, 24-, and 32-bit integer samples. It deliberately refuses unsupported bit depths or channel layouts rather than silently downmixing or converting.
 - A stereo 24-bit / 192 kHz FLAC should request packed 24-bit integer PCM at 192000 Hz. If the endpoint refuses the exact format, playback must report an error; it must not silently switch to the diagnostic's 48 kHz float32 stream.
-- End-of-stream drain uses WASAPI padding queries with a bounded timeout rather than a fixed sleep.
+- Exclusive event-driven output gathers frames across FLAC chunks and writes exactly one complete endpoint buffer per event. End-of-stream waits for the known duration of the final packet because `GetCurrentPadding` is not useful in this mode.
 - The old WAV parser and fixture remain only as diagnostic/test artifacts; there is no WAV playback command in the CLI.
 
 ## Previously verified
@@ -40,8 +40,8 @@ cargo fmt -- --check
 - Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 16 tests.
 
 - Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. Rust decoded all 384000 frames, preserved distinct channels, packed 6-byte stereo S24 frames, and passed STREAMINFO MD5 verification.
-- Symphonia's FLAC decoder emits left-aligned S32 samples even for 24-bit FLAC; the POC checks that the low padding bits are zero, then shifts and packs three little-endian bytes per sample. The fixture test verifies packing size and decoder MD5. Realtek accepts and initializes the exact exclusive 24-bit/192 kHz format, but the first full-buffer write fails with `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`), so audible output remains unverified.
-- Test malformed/truncated FLAC, short files, decoder errors, worker cancellation, end-of-stream drain, and repeat start/stop.
+- Symphonia's FLAC decoder emits left-aligned S32 samples even for 24-bit FLAC; the POC checks that the low padding bits are zero, then shifts and packs three little-endian bytes per sample. The fixture test verifies packing size and decoder MD5. Realtek accepts and initializes the exact exclusive 24-bit/192 kHz format; full-buffer writes and the playback command now complete with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
+- Test malformed/truncated FLAC, short files, decoder errors, worker cancellation, final-buffer drain, and repeat start/stop.
 - The USB DAC remains untested.
 
 No code in the existing desktop app is changed by this crate.

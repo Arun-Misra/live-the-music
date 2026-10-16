@@ -58,7 +58,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; enumerated active endpoints and selected Realtek explicitly.
 - [ ] Probe and report supported formats without falsely claiming they were negotiated.
 - [x] Implement shared-mode, event-driven stream initialization and shutdown; 10-second Realtek diagnostic completed without a reported WASAPI error.
-- [~] Exact-format exclusive initialization succeeds on Realtek for 24-bit/192 kHz stereo, but the first full-buffer write returns `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`). Diagnose frame-count/buffer semantics and compare polling mode before marking the output path complete.
+- [x] Fixed exclusive event-buffer semantics: WASAPI requires one full endpoint-buffer packet per event, so decoded FLAC frames are gathered across decoder chunks and written in one full-buffer call. Realtek accepted and played the synthetic 24-bit/192 kHz fixture through command completion; physical audibility and digital bit-perfect verification remain pending.
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
 - [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
 - [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
@@ -74,8 +74,9 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
 - [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
-- [x] Compile native FLAC decoder and pass all 16 tests, including a synthetic stereo 24-bit/192 kHz fixture with correct sample count, channel distinction, packed S24 size, and STREAMINFO MD5 verification when present.\n- [ ] Add dedicated synthetic 16-bit and 32-bit FLAC fixtures and validate their exact packed PCM bytes.
-- [ ] Verify the decoder emits packed little-endian S24 samples and that the exact WASAPI exclusive format is accepted without conversion.
+- [x] Compile native FLAC decoder and pass all 16 tests, including a synthetic stereo 24-bit/192 kHz fixture with correct sample count, channel distinction, packed S24 size, and STREAMINFO MD5 verification when present.
+- [ ] Add dedicated synthetic 16-bit and 32-bit FLAC fixtures and validate their exact packed PCM bytes.
+- [x] Verify the decoder emits packed little-endian S24 frames; the exact 192000 Hz / packed 24-bit stereo exclusive format is accepted and the playback command completes without conversion.
 - [ ] Verify short-file handling, worker cancellation, end-of-stream drain, and repeated play/stop paths.
 
 ## Milestone 4 — Decode and playback pipeline
@@ -88,10 +89,10 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Add WAV unit tests for 44.1-to-48 kHz resampling, mono duplication, stereo channel order and frame alignment.
 - [x] Add WAV parser rejection tests for partial frames, unsupported encoding, oversized/invalid RIFF boundaries and non-finite float samples.
 - [ ] Define seek behavior and prevent stale audio from a previous session.
-- [x] The product FLAC path uses WASAPI padding-based drain with a bounded timeout; runtime behavior still needs compile/hardware validation. The old WAV playback source is not part of the CLI.
+- [x] The product FLAC path uses full-buffer writes for exclusive event-driven mode. Since `GetCurrentPadding` is not useful for this mode, the final queued packet is drained by waiting its known duration; the old WAV playback source is not part of the CLI.
 - [ ] Expose buffering state, playback position and output format.
 - [~] Generated a low-level 44.1 kHz stereo fixture with distinct left/right tones and ran it through Realtek successfully at the API level; user listening confirmation and higher-quality resampling verification remain.
-- [ ] Document exactly what is and is not verified as bit-perfect; the legacy WAV diagnostic path resamples to 48 kHz float32, while the new FLAC source-native path remains uncompiled and unverified.
+- [ ] Document exactly what is and is not verified as bit-perfect; the legacy WAV diagnostic path resamples to 48 kHz float32, while physical audibility and digital output comparison for the new FLAC path remain unverified.
 
 ## Milestone 5 — Native Rust extraction pipeline
 

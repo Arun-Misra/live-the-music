@@ -4,6 +4,7 @@ use std::{
     io,
     path::Path,
     sync::mpsc::Receiver,
+    thread,
     time::{Duration, Instant},
 };
 
@@ -18,7 +19,6 @@ use crate::flac::{
 
 const INITIAL_PREBUFFER_CHUNKS: usize = 3;
 const DECODE_WAIT: Duration = Duration::from_millis(25);
-const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
     flac::ensure_file_is_bounded(path)?;
@@ -104,17 +104,26 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
     let mut starvation_events = 0_u64;
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
+        let buffer_frames = audio_client.get_buffer_size()? as usize;
+        if buffer_frames == 0 {
+            return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
+        }
         let initial_space = audio_client
             .get_available_space_in_frames()
             .map_err(|error| {
                 io::Error::other(format!("WASAPI initial buffer query failed: {error:?}"))
             })? as usize;
-        println!("WASAPI initial available frames: {initial_space}");
-        if initial_space == 0 {
-            return Err(io::Error::other("WASAPI reported no initial render-buffer space").into());
+        println!(
+            "WASAPI initial render buffer: {buffer_frames} frames; reported available space: {initial_space} frames"
+        );
+        if initial_space != buffer_frames {
+            return Err(io::Error::other(format!(
+                "exclusive event-driven stream reported {initial_space} available frames for a {buffer_frames}-frame buffer before start; refusing a partial packet"
+            ))
+            .into());
         }
 
-        let initial_written = write_available(
+        let (initial_source_frames, initial_wrote, initial_starved) = write_event_buffer(
             &render_client,
             &receiver,
             &info,
@@ -122,14 +131,17 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
             &mut current,
             &mut current_offset_frames,
             &mut ended,
-            initial_space,
+            buffer_frames,
             Duration::from_secs(2),
         )
         .map_err(|error| {
-            io::Error::other(format!("WASAPI initial buffer write failed: {error}"))
+            io::Error::other(format!("WASAPI initial full-buffer write failed: {error}"))
         })?;
-        written_frames += initial_written as u64;
-        if initial_written == 0 {
+        written_frames += initial_source_frames as u64;
+        if initial_starved {
+            starvation_events += 1;
+        }
+        if !initial_wrote {
             return Err(io::Error::other("could not prefill the WASAPI render buffer").into());
         }
 
@@ -142,12 +154,7 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
 
-            let available = audio_client.get_available_space_in_frames()? as usize;
-            if available == 0 {
-                continue;
-            }
-
-            let just_written = write_available(
+            let (source_frames, wrote_buffer, starved) = write_event_buffer(
                 &render_client,
                 &receiver,
                 &info,
@@ -155,16 +162,19 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
                 &mut current,
                 &mut current_offset_frames,
                 &mut ended,
-                available,
+                buffer_frames,
                 DECODE_WAIT,
             )?;
-            written_frames += just_written as u64;
-            if just_written == 0 && !ended && current.is_none() && queue.is_empty() {
+            written_frames += source_frames as u64;
+            if starved {
                 starvation_events += 1;
+            }
+            if !wrote_buffer && ended && current.is_none() && queue.is_empty() {
+                break;
             }
         }
 
-        drain_until_empty(&audio_client, &event)?;
+        drain_final_event_buffer(buffer_frames, info.sample_rate);
         Ok(())
     })();
 
@@ -186,7 +196,7 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
     worker_result.map_err(io::Error::other)?;
 
     println!(
-        "FLAC playback completed: {written_frames} output frames, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
+        "FLAC playback completed: {written_frames} source frames queued, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
         started.elapsed().as_secs_f64()
     );
     Ok(())
@@ -276,7 +286,7 @@ fn receive_chunk(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn write_available(
+fn write_event_buffer(
     render_client: &AudioRenderClient,
     receiver: &Receiver<DecodeMessage>,
     info: &FlacInfo,
@@ -284,24 +294,33 @@ fn write_available(
     current: &mut Option<PcmChunk>,
     current_offset_frames: &mut usize,
     ended: &mut bool,
-    mut available_frames: usize,
+    buffer_frames: usize,
     receive_timeout: Duration,
-) -> Result<usize, Box<dyn Error>> {
-    let mut total_written = 0_usize;
+) -> Result<(usize, bool, bool), Box<dyn Error>> {
     let bytes_per_frame = info.channels * (info.bits_per_sample as usize / 8);
+    let buffer_bytes = buffer_frames
+        .checked_mul(bytes_per_frame)
+        .ok_or_else(|| io::Error::other("WASAPI render-buffer byte size overflow"))?;
+    let mut bytes = vec![0_u8; buffer_bytes];
+    let mut source_frames = 0_usize;
+    let mut starved = false;
 
-    while available_frames > 0 {
+    // Exclusive event-driven WASAPI requires each GetBuffer/ReleaseBuffer packet
+    // to equal the complete endpoint buffer size. Gather decoded frames across
+    // FLAC packets and issue exactly one write per event; zero-fill only any
+    // unfilled tail at EOF or during an observable decoder starvation.
+    while source_frames < buffer_frames {
         if current.is_none() {
             if let Some(chunk) = queue.pop_front() {
                 *current = Some(chunk);
                 *current_offset_frames = 0;
-            } else if !*ended {
-                if !receive_chunk(receiver, queue, ended, receive_timeout)? {
-                    break;
-                }
-                continue;
-            } else {
+            } else if *ended {
                 break;
+            } else if !receive_chunk(receiver, queue, ended, receive_timeout)? {
+                starved = true;
+                break;
+            } else {
+                continue;
             }
         }
 
@@ -332,41 +351,44 @@ fn write_available(
             continue;
         }
 
-        let frames_to_write = available_frames.min(remaining_frames);
-        let byte_start = *current_offset_frames * bytes_per_frame;
-        let byte_end = byte_start + frames_to_write * bytes_per_frame;
-        render_client.write_to_device(frames_to_write, &chunk.bytes[byte_start..byte_end], None)?;
+        let frames_to_copy = (buffer_frames - source_frames).min(remaining_frames);
+        let source_byte_start = *current_offset_frames * bytes_per_frame;
+        let source_byte_end = source_byte_start + frames_to_copy * bytes_per_frame;
+        let destination_byte_start = source_frames * bytes_per_frame;
+        let destination_byte_end = destination_byte_start + frames_to_copy * bytes_per_frame;
+        bytes[destination_byte_start..destination_byte_end]
+            .copy_from_slice(&chunk.bytes[source_byte_start..source_byte_end]);
 
-        *current_offset_frames += frames_to_write;
-        available_frames -= frames_to_write;
-        total_written += frames_to_write;
+        source_frames += frames_to_copy;
+        *current_offset_frames += frames_to_copy;
         if *current_offset_frames == chunk.frames {
             *current = None;
             *current_offset_frames = 0;
         }
     }
 
-    Ok(total_written)
+    // Once the decoder has ended and no source samples remain, don't queue an
+    // unnecessary all-silence packet. Previously queued packets are still drained.
+    if source_frames == 0 && *ended && current.is_none() && queue.is_empty() {
+        return Ok((0, false, false));
+    }
+
+    render_client
+        .write_to_device(buffer_frames, &bytes, None)
+        .map_err(|error| {
+            io::Error::other(format!(
+                "exclusive event-driven write failed for the required full packet of {buffer_frames} frames ({} bytes): {error:?}",
+                bytes.len()
+            ))
+        })?;
+
+    Ok((source_frames, true, starved))
 }
 
-fn drain_until_empty(
-    audio_client: &AudioClient,
-    event: &wasapi::Handle,
-) -> Result<(), Box<dyn Error>> {
-    let deadline = Instant::now() + DRAIN_TIMEOUT;
-    loop {
-        let padding = audio_client.get_current_padding()?;
-        if padding == 0 {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(io::Error::other(format!(
-                "WASAPI drain timed out with {padding} frames still queued"
-            ))
-            .into());
-        }
-        event
-            .wait_for_event(1000)
-            .map_err(|error| io::Error::other(format!("WASAPI drain event failed: {error:?}")))?;
-    }
+fn drain_final_event_buffer(buffer_frames: usize, sample_rate: u32) {
+    // WASAPI documents that GetCurrentPadding is not useful for exclusive
+    // event-driven streams. The final full packet is already queued, so wait
+    // for its duration before stopping the client.
+    let buffer_duration = Duration::from_secs_f64(buffer_frames as f64 / sample_rate as f64);
+    thread::sleep(buffer_duration + Duration::from_millis(2));
 }

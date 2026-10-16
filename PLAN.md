@@ -2,7 +2,7 @@
 
 **Document status:** v1.0 — initial planning baseline  
 **Date:** 2026-10-16  
-**Implementation status:** Standalone WASAPI POC tested; native FLAC decoder compiles and fixture tests pass; exact-format hardware playback verification remains in progress
+**Implementation status:** Standalone WASAPI signal/lifecycle tests pass; native FLAC fixture tests pass; exact-format Realtek 24-bit/192 kHz playback command completes, with physical audibility and digital bit-perfect verification still pending
 **Primary target:** Windows desktop first  
 **Project principle:** Prove the audio path before investing in the complete product UI.
 

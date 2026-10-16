@@ -1,6 +1,6 @@
 # LiveTheMusic — Standalone Audio POC Specification
 
-**Status:** WASAPI signal/lifecycle POC passed on Realtek; Symphonia FLAC decode compiles and fixture tests pass; exact-format exclusive playback remains unverified
+**Status:** WASAPI signal/lifecycle POC passed on Realtek; Symphonia FLAC decode and exact-format 24-bit/192 kHz playback command pass; physical audibility and digital verification remain pending
 **Date:** 2026-10-16  
 **Scope:** Windows-only audio backend experiment. This is not the application, Tauri shell, or native extraction pipeline. It now includes the first local FLAC decode-to-WASAPI experiment; the full decoder pipeline remains unverified.
 
@@ -30,7 +30,7 @@ Create only after the Rust toolchain is ready:
 - audio-poc/src/output.rs — WASAPI adapter, initialization and stream lifecycle.
 - audio-poc/src/signal.rs — deterministic WASAPI diagnostic signal generator.
 - audio-poc/src/flac.rs — native FLAC decode worker and bounded PCM message queue.
-- audio-poc/src/flac_playback.rs — exact-format exclusive WASAPI playback and padding-based drain.
+- audio-poc/src/flac_playback.rs — exact-format exclusive WASAPI playback, full-buffer event writes, and final-buffer-duration drain.
 - audio-poc/src/diagnostics.rs — structured log/event output with no sensitive values.
 - audio-poc/tests/ — pure tests for signal layout, frame arithmetic and mode/config parsing.
 
@@ -133,7 +133,7 @@ The WhatsApp screen-share comparison is a separate compatibility observation, no
 
 - Decode the generated stereo 24-bit/192 kHz FLAC through Symphonia without resampling; verify 384000 frames, distinct channels, packed 6-byte stereo frames, and STREAMINFO MD5 when present. This currently passes.
 - Preserve 24-bit samples as packed S24 PCM and retain 192000 Hz for 24/192 files.
-- [x] Realtek accepted the exact 192000 Hz / packed 24-bit integer / stereo format and initialized an event-driven exclusive stream with a 1920-frame buffer. [ ] First full-buffer write still fails with `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`); diagnose and validate output before passing this gate.
+- [x] Realtek accepted the exact 192000 Hz / packed 24-bit integer / stereo format, initialized an event-driven exclusive stream with a 1920-frame buffer, and completed the full-buffer write/playback run with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
 - Use a bounded producer/consumer queue; decoder/file I/O stays off the WASAPI output loop.
-- Use the WASAPI padding query to confirm end-of-stream drain, with a bounded timeout.
-- Symphonia 0.6.1 and its Cargo dependencies are fetched and locked. `cargo check --locked` passes; `cargo test --locked` passes 16 tests. The 24-bit/192 kHz fixture's STREAMINFO MD5 verification passes.
+- [x] Exclusive event-driven mode requires exactly one full endpoint-buffer packet per event. Gather decoded frames across chunk boundaries, write one full packet, and wait one packet duration at end-of-stream; `GetCurrentPadding` is not useful for draining this mode.
+- Symphonia 0.6.1 and its Cargo dependencies are fetched and locked. `cargo check --locked` passes; `cargo test --locked` passes 16 tests. The 24-bit/192 kHz fixture's STREAMINFO MD5 verification passes, and the Realtek playback command completes successfully.

@@ -142,7 +142,7 @@ Track these separately:
 
 A label such as “24-bit/96 kHz” must identify the stage it describes. Do not infer hardware output from source metadata or a successful format probe.
 
-For 24-bit/192 kHz FLAC, Symphonia's decoder emits left-aligned S32 values; the decode stage must repack those values into signed packed 24-bit PCM without float conversion, preserving the original 24 significant bits. Then attempt the exact 24-bit integer / 192 kHz stereo format in WASAPI exclusive mode; if the endpoint rejects it, report the failure rather than silently resampling or narrowing.
+For 24-bit/192 kHz FLAC, Symphonia's decoder emits left-aligned S32 values; the decode stage must repack those values into signed packed 24-bit PCM without float conversion, preserving the original 24 significant bits. Then attempt the exact 24-bit integer / 192 kHz stereo format in WASAPI exclusive mode; if the endpoint rejects it, report the failure rather than silently resampling or narrowing. In exclusive event-driven mode, each render operation must submit exactly one complete endpoint buffer, even when that requires gathering frames across decoder chunks. Do not use `GetCurrentPadding` as an end-of-stream drain signal in this mode; wait for the known duration of the final queued buffer.
 
 ## 7. Error and observability model
 

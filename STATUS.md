@@ -1,7 +1,7 @@
 # LiveTheMusic — Current Status
 
-**Last updated:** 2026-10-16 (Symphonia integration compiles; FLAC fixture tests pass)
-**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 16 tests pass, including decoding the synthetic stereo 24-bit/192 kHz fixture and verifying its STREAMINFO MD5. Exact-format WASAPI exclusive initialization and audible FLAC playback have not yet been verified.
+**Last updated:** 2026-10-16 (24-bit/192 kHz FLAC playback command completes on Realtek)
+**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 16 tests pass, including decoding the synthetic stereo 24-bit/192 kHz fixture and verifying its STREAMINFO MD5. Exact-format Realtek exclusive initialization, full-buffer writes, and playback-command completion now pass; physical audibility and digital bit-perfect verification remain pending.
 
 ## Current objective
 
@@ -28,7 +28,7 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 - [x] The earlier POC passed `cargo check --locked`, `cargo fmt -- --check`, and 14 unit tests before FLAC integration.
 - [x] The prior WAV fixture played through the shared 48 kHz float32 stream at the API level. This was diagnostic-only and is not the product playback design.
 - [x] Added Symphonia 0.6.1 as the native FLAC decoder and created a bounded decode worker. Symphonia's FLAC decoder emits left-aligned S32 samples; source 16/24-bit values are explicitly shifted back and packed as S16/S24 without dropping source precision.
-- [x] Added an exact-format WASAPI exclusive playback path with no app-side resampling, downmixing, or bit-depth conversion, plus padding-based drain logic.
+- [x] Added exact-format WASAPI exclusive playback with no app-side resampling, downmixing, or bit-depth conversion. Exclusive event writes use one full endpoint-buffer packet per event, and final drain waits the known duration of the final packet.
 - [x] Reviewed all 11 Markdown files under `desktop-next/` before starting this milestone and updated the audio/decoder documents to reflect the FLAC-first requirement.
 
 ## Current audio design
@@ -37,7 +37,7 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 - Preserve source sample rate and integer PCM depth. Stereo 24-bit / 192 kHz should request packed 24-bit integer PCM at 192000 Hz.
 - Negotiate the exact format in WASAPI exclusive mode. If the endpoint refuses it, fail clearly; do not silently fall back to 48 kHz shared-mode float.
 - Do not change system volume. Do not claim bit-perfect output until a suitable digital comparison validates the end-to-end path.
-- Symphonia's 24-bit/192 kHz fixture decode, frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5 verification pass. Exact-format WASAPI initialization succeeds and reports a 1920-frame buffer, but the first full-buffer write fails with HRESULT `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`). Audible output is not yet verified.
+- Symphonia's 24-bit/192 kHz fixture decode, frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5 verification pass. Exact-format WASAPI initialization and full-buffer writes succeed on Realtek. The playback command completes in about 1.93 seconds for the two-second fixture, with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification are not yet confirmed.
 
 ## Environment and dependency status
 
@@ -50,9 +50,9 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 
 ## Next steps
 
-1. Investigate the Realtek `AUDCLNT_E_BUFFER_SIZE_ERROR` on the first exclusive render-buffer write. Compare exclusive event-driven and polling modes, and validate correct frame-count semantics without adding shared-mode conversion.
+1. Confirm the generated left-440 Hz/right-880 Hz tones are physically audible on the selected Realtek output; record the result without claiming bit-perfect output.
 2. Add synthetic 16-bit and 32-bit FLAC fixtures and assert packed PCM sample values.
-3. Test short files, malformed/truncated FLAC, decoder errors, buffer starvation, stop/worker cancellation, and padding-based end-of-stream drain.
+3. Test short files, malformed/truncated FLAC, decoder errors, buffer starvation, stop/worker cancellation, and final-buffer drain.
 4. Repeat on the USB DAC when available.
 5. Complete the documented audio POC acceptance matrix before scaffolding the full UI.
 
