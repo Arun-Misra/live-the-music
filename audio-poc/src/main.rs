@@ -5,6 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod codec_registry;
 mod flac;
 mod flac_playback;
 mod signal;

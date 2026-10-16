@@ -16,7 +16,7 @@ use symphonia::{
         io::MediaSourceStream,
         meta::MetadataOptions,
     },
-    default::{get_codecs, get_probe},
+    default::get_probe,
 };
 
 const MAX_FLAC_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
@@ -182,7 +182,7 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
         .send(DecodeMessage::Info(info.clone()))
         .map_err(|_| "playback stopped before FLAC decoding began".to_string())?;
 
-    let mut decoder = get_codecs()
+    let mut decoder = crate::codec_registry::get_codec_registry()
         .make_audio_decoder(&codec_params, &AudioDecoderOptions::default().verify(true))
         .map_err(|error| format!("could not initialize FLAC decoder: {error}"))?;
 

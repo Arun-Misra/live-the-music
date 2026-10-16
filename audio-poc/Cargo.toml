@@ -15,3 +15,4 @@ symphonia = { version = "0.6.1", default-features = false, features = [
     "ogg",
     "vorbis",
 ] }
+symphonia-adapter-libopus = "0.3.0"
