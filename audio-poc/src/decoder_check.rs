@@ -138,3 +138,19 @@ pub(crate) fn run(path: &Path) -> Result<(), Box<dyn Error>> {
     println!("This command validates decoding only; it does not perform output-device playback.");
     Ok(())
 }
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    #[test]
+    fn decodes_aac_lc_in_mp4_container() {
+        super::run(Path::new("test-assets/stereo-aac.m4a"))
+            .expect("Symphonia should decode the AAC-LC test fixture");
+    }
+
+    #[test]
+    fn decodes_opus_in_ogg_container() {
+        super::run(Path::new("test-assets/stereo-opus.ogg"))
+            .expect("Symphonia with the libopus adapter should decode the Opus test fixture");
+    }
+}

@@ -30,6 +30,13 @@ fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = env::args().skip(1).collect();
     let command = args.first().map(String::as_str).unwrap_or("list");
 
+    if command == "decode-check" {
+        let path = args.get(1).ok_or_else(|| {
+            io::Error::other("missing media path; usage: cargo run -- decode-check <path>")
+        })?;
+        return decoder_check::run(std::path::Path::new(path));
+    }
+
     initialize_mta()
         .ok()
         .map_err(|e| io::Error::other(format!("COM MTA initialization failed: {e:?}")))?;
@@ -55,12 +62,6 @@ fn run() -> Result<(), Box<dyn Error>> {
             let filter = args.get(2).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
             flac_playback::play(std::path::Path::new(path), device)
-        }
-        "decode-check" => {
-            let path = args.get(1).ok_or_else(|| {
-                io::Error::other("missing media path; usage: cargo run -- decode-check <path>")
-            })?;
-            decoder_check::run(std::path::Path::new(path))
         }
         "flac-lifecycle" => {
             let path = args.get(1).ok_or_else(|| {
