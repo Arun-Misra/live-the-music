@@ -169,6 +169,44 @@ fn run() -> Result<(), Box<dyn Error>> {
             );
             Ok(())
         }
+        "flac-soak" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing FLAC path; usage: cargo run -- flac-soak <path.flac> [device] [minutes]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let minutes = args
+                .get(3)
+                .map(|value| value.parse::<u64>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid soak duration: {error}")))?
+                .unwrap_or(30);
+            if !(1..=30).contains(&minutes) {
+                return Err(
+                    io::Error::other("soak duration must be between 1 and 30 minutes").into(),
+                );
+            }
+
+            let started = Instant::now();
+            let target_duration = Duration::from_secs(minutes * 60);
+            let mut sessions = 0_u32;
+            while started.elapsed() < target_duration {
+                console_ctrl::check_cancelled()?;
+                sessions += 1;
+                println!(
+                    "\\nFLAC soak session {sessions} (elapsed {:.1}s; target {minutes} min)",
+                    started.elapsed().as_secs_f64()
+                );
+                let device = choose_device(&enumerator, filter)?;
+                flac_playback::play(std::path::Path::new(path), device)?;
+            }
+            println!(
+                "FLAC session soak completed: {sessions} full playback sessions in {:.1}s (target {minutes} min).",
+                started.elapsed().as_secs_f64()
+            );
+            Ok(())
+        }
         "media" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other("missing media path; usage: cargo run -- media <path> [device]")
@@ -236,6 +274,9 @@ fn print_help() {
     println!(
         "  cargo run -- flac-stress \"path to file.flac\" [\"device name substring\"] [iterations]"
     );
+    println!(
+        "  cargo run -- flac-soak \"path to file.flac\" [\"device name substring\"] [minutes]"
+    );
     println!("  cargo run -- decode-check \"path to audio file\"");
     println!("  cargo run -- media \"path to AAC or Opus file\" [\"device name substring\"]");
     println!(
@@ -261,6 +302,9 @@ fn print_help() {
     );
     println!(
         "The flac-stress command repeats FLAC playback sessions with a pause/resume cycle (1 to 10 times; default 3)."
+    );
+    println!(
+        "The flac-soak command repeats full FLAC sessions for at least the target duration (1 to 30 minutes; default 30), reopening the stream between sessions."
     );
     println!(
         "The decode-check command probes and decodes supported audio without opening an output device."
