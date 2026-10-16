@@ -21,6 +21,14 @@ const INITIAL_PREBUFFER_CHUNKS: usize = 3;
 const DECODE_WAIT: Duration = Duration::from_millis(25);
 
 pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
+    play_inner(path, device, false)
+}
+
+pub(crate) fn play_lifecycle(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
+    play_inner(path, device, true)
+}
+
+fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<(), Box<dyn Error>> {
     flac::ensure_file_is_bounded(path)?;
     let path = path.to_path_buf();
     let display_path = path.clone();
@@ -102,6 +110,7 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
     let mut stream_started = false;
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
+    let mut pause_resume_tested = false;
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let buffer_frames = audio_client.get_buffer_size()? as usize;
@@ -154,6 +163,19 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
 
+            if test_pause_resume && !pause_resume_tested {
+                audio_client.stop_stream().map_err(|error| {
+                    io::Error::other(format!("WASAPI FLAC pause failed: {error:?}"))
+                })?;
+                println!("FLAC stream paused without resetting queued audio.");
+                thread::sleep(Duration::from_millis(150));
+                audio_client.start_stream().map_err(|error| {
+                    io::Error::other(format!("WASAPI FLAC resume failed: {error:?}"))
+                })?;
+                println!("FLAC stream resumed without resetting queued audio.");
+                pause_resume_tested = true;
+            }
+
             let (source_frames, wrote_buffer, starved) = write_event_buffer(
                 &render_client,
                 &receiver,
@@ -199,6 +221,11 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
         "FLAC playback completed: {written_frames} source frames queued, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
         started.elapsed().as_secs_f64()
     );
+    if test_pause_resume && !pause_resume_tested {
+        println!(
+            "FLAC lifecycle test ended before a pause/resume cycle was needed (source ended within the initial buffer)."
+        );
+    }
     Ok(())
 }
 

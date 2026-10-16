@@ -54,6 +54,16 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             flac_playback::play(std::path::Path::new(path), device)
         }
+        "flac-lifecycle" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing FLAC path; usage: cargo run -- flac-lifecycle <path.flac> [device]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            flac_playback::play_lifecycle(std::path::Path::new(path), device)
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -72,6 +82,7 @@ fn print_help() {
     println!("  cargo run -- play \"device name substring\"");
     println!("  cargo run -- lifecycle [\"device name substring\"]");
     println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
+    println!("  cargo run -- flac-lifecycle \"path to file.flac\" [\"device name substring\"]");
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -80,6 +91,9 @@ fn print_help() {
     println!("The lifecycle test exercises pause/resume without reset, then stop-reset-restart.");
     println!(
         "The flac command decodes FLAC natively and requests exact-format WASAPI exclusive playback."
+    );
+    println!(
+        "The flac-lifecycle command additionally pauses and resumes the exclusive stream once."
     );
 }
 
