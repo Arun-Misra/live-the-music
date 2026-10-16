@@ -423,6 +423,34 @@ mod tests {
     }
 
     #[test]
+    fn rejects_mono_flac_without_implicit_downmix_or_duplication() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/mono-44k-s16.flac"));
+        let first = receive_message(&receiver, Duration::from_secs(5))
+            .expect("decoder channel should remain connected")
+            .expect("unsupported channel layout should produce an error");
+        match first {
+            DecodeMessage::Error(error) => {
+                assert!(
+                    error.contains("requires stereo"),
+                    "unexpected unsupported-layout error: {error}"
+                );
+            }
+            other => panic!(
+                "mono FLAC should be rejected before playback metadata or PCM is sent; received {other:?}"
+            ),
+        }
+
+        drop(receiver);
+        assert!(
+            worker
+                .join()
+                .expect("decoder worker should not panic on unsupported layout")
+                .is_err(),
+            "mono FLAC must not be silently converted to stereo"
+        );
+    }
+
+    #[test]
     fn decoder_worker_stops_when_consumer_is_dropped() {
         let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-192k-s24.flac"));
         let first = receive_message(&receiver, Duration::from_secs(5))

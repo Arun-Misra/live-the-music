@@ -37,15 +37,16 @@ cargo fmt -- --check
 
 ## Pending verification
 
-- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 21 tests.
+- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 22 tests.
 
 - Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. Rust decoded all 384000 frames, preserved distinct channels, packed 6-byte stereo S24 frames, and passed STREAMINFO MD5 verification.
 - `test-assets/stereo-44k-s16.flac` is a 0.1-second 44.1 kHz stereo S16 fixture (4410 frames), SHA-256 `40b9f3e961b6274503715f0958672bd0d2e3660bf553d1a893bc801ee89f717e`.
 - `test-assets/stereo-96k-s24.flac` is a 0.1-second 96 kHz stereo S24 fixture (9600 frames), SHA-256 `c9a192c721055ca6c1cef71d2caf6411a5ab7d7dff67f5cb459727636e0011c0`. Both additional fixtures decode with exact source rate/width, identical duplicated channels, expected frame counts, and verified STREAMINFO MD5.
 - `test-assets/stereo-192k-s24-short.flac` is a 5 ms, 192 kHz stereo S24 fixture (960 frames), SHA-256 `6551896f34ebd63c6f132c43020ee838133d5af6715cf273234e1bc74fd6d034`. It decodes and completes Realtek playback by filling the unused tail of the 1920-frame event buffer with zeroes.
+- `test-assets/mono-44k-s16.flac` is a 0.1-second mono S16 file at 44.1 kHz, SHA-256 `089ac253922652344d1f7908b7e6f0a33232133e1394e50f0d5b9b73f37c649a`. The decoder rejects it with the explicit stereo-only error before playback begins.
 - Symphonia's FLAC decoder emits left-aligned S32 samples even for 24-bit FLAC; the POC checks that the low padding bits are zero, then shifts and packs three little-endian bytes per sample. The fixture test verifies packing size and decoder MD5. Realtek accepts and initializes the exact exclusive 24-bit/192 kHz format; full-buffer writes and the playback command now complete with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
 - A 32-bit FLAC fixture is still pending. FFmpeg's available FLAC encoder emitted 24-bit FLAC even when given S32 input; do not count that output as 32-bit coverage.
-- Short-file playback, truncated-FLAC error reporting, and decoder-worker cancellation now pass. Two consecutive short-file exclusive playback runs also complete successfully. Test unsupported formats, device-loss recovery, and broader decoder failures.
+- Short-file playback, truncated-FLAC error reporting, mono-layout rejection, and decoder-worker cancellation now pass. Two consecutive short-file exclusive playback runs also complete successfully. Test unsupported formats, device-loss recovery, and broader decoder failures.
 - The USB DAC remains untested.
 
 No code in the existing desktop app is changed by this crate.
