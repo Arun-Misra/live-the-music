@@ -1,0 +1,495 @@
+use std::{
+    collections::VecDeque,
+    error::Error,
+    io,
+    path::Path,
+    sync::mpsc::Receiver,
+    thread,
+    time::{Duration, Instant},
+};
+
+use wasapi::{AudioRenderClient, Device};
+
+use crate::{
+    flac_playback::{MediaPcmOutputFormat, open_exclusive_media_stream},
+    media_decoder::{self, DecodeMessage, DecodedPcmChunk, DecodedPcmFormat},
+};
+
+const INITIAL_PREBUFFER_CHUNKS: usize = 3;
+const DECODE_WAIT: Duration = Duration::from_millis(25);
+
+pub(crate) fn play(
+    path: &Path,
+    device: Device,
+    test_pause_resume: bool,
+) -> Result<(), Box<dyn Error>> {
+    let (receiver, worker) = media_decoder::spawn_decoder(path.to_path_buf());
+    let first_message = media_decoder::receive_message(&receiver, Duration::from_secs(10))?
+        .ok_or_else(|| io::Error::other("timed out waiting for decoded media metadata"))?;
+    let info = match first_message {
+        DecodeMessage::Info(info) => info,
+        DecodeMessage::Error(error) => {
+            let _ = worker.join();
+            return Err(io::Error::other(error).into());
+        }
+        _ => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other("media decoder did not send metadata first").into());
+        }
+    };
+
+    println!("Input media: {}", path.display());
+    println!("Detected codec: {}", info.codec);
+    println!(
+        "Declared source: {:?} Hz, {:?}-bit, {:?} channel(s)",
+        info.source_sample_rate, info.source_bits_per_sample, info.source_channels
+    );
+    if info.source_channels.is_some_and(|channels| channels != 2) {
+        drop(receiver);
+        let _ = worker.join();
+        return Err(io::Error::other(
+            "this playback path currently requires stereo source audio; no channel conversion was applied",
+        ).into());
+    }
+
+    let mut queue = VecDeque::new();
+    let mut ended = false;
+    let mut reported_end = None;
+    let mut pcm_spec = None;
+    let prebuffer_result = (|| -> Result<(), Box<dyn Error>> {
+        while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
+            if !receive_chunk(
+                &receiver,
+                &mut queue,
+                &mut ended,
+                &mut reported_end,
+                &mut pcm_spec,
+                Duration::from_secs(10),
+            )? {
+                return Err(
+                    io::Error::other("timed out while prebuffering decoded media PCM").into(),
+                );
+            }
+        }
+        Ok(())
+    })();
+    if let Err(error) = prebuffer_result {
+        drop(receiver);
+        let _ = worker.join();
+        return Err(error);
+    }
+    if queue.is_empty() {
+        drop(receiver);
+        let worker_result = worker.join();
+        if let Ok(Err(error)) = worker_result {
+            return Err(io::Error::other(error).into());
+        }
+        return Err(io::Error::other("input produced no playable PCM frames").into());
+    }
+
+    let (sample_rate, channels) =
+        pcm_spec.ok_or_else(|| io::Error::other("decoder did not provide a PCM format"))?;
+    println!(
+        "Decoded PCM: {} Hz, {} channels, {}",
+        sample_rate,
+        channels,
+        DecodedPcmFormat::F32.label()
+    );
+    println!(
+        "Output policy: prefer exact decoded float32 PCM; if the endpoint rejects it, explicitly convert to packed signed 24-bit PCM at the same sample rate and channel count."
+    );
+    println!(
+        "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. No resampling, channel remapping, or shared-mode fallback is attempted."
+    );
+
+    let (audio_client, render_client, event, negotiated_format, output_format) =
+        match open_exclusive_media_stream(&device, sample_rate, channels) {
+            Ok(stream) => stream,
+            Err(error) => {
+                drop(receiver);
+                let _ = worker.join();
+                return Err(error);
+            }
+        };
+    println!("Selected WASAPI exclusive format: {negotiated_format:?}");
+    match output_format {
+        MediaPcmOutputFormat::F32 => {
+            println!("Output conversion: none; decoded F32 PCM is submitted unchanged.")
+        }
+        MediaPcmOutputFormat::S24 => println!(
+            "Output conversion: F32 to packed S24 using finite-value sanitization, clamping, and round-to-nearest; no dither is applied."
+        ),
+    }
+
+    let started = Instant::now();
+    let mut current: Option<DecodedPcmChunk> = None;
+    let mut current_offset_frames = 0_usize;
+    let mut stream_started = false;
+    let mut written_frames = 0_u64;
+    let mut starvation_events = 0_u64;
+    let mut pause_resume_tested = false;
+
+    let playback_result = (|| -> Result<(), Box<dyn Error>> {
+        let buffer_frames = audio_client.get_buffer_size()? as usize;
+        if buffer_frames == 0 {
+            return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
+        }
+        let initial_space = audio_client
+            .get_available_space_in_frames()
+            .map_err(|error| {
+                io::Error::other(format!("WASAPI initial buffer query failed: {error:?}"))
+            })? as usize;
+        println!(
+            "WASAPI initial render buffer: {buffer_frames} frames; reported available space: {initial_space} frames"
+        );
+        if initial_space != buffer_frames {
+            return Err(io::Error::other(format!(
+                "exclusive event-driven stream reported {initial_space} available frames for a {buffer_frames}-frame buffer before start; refusing a partial packet"
+            )).into());
+        }
+
+        let (source_frames, wrote, starved) = write_event_buffer(
+            &render_client,
+            &receiver,
+            &mut queue,
+            &mut current,
+            &mut current_offset_frames,
+            &mut ended,
+            &mut reported_end,
+            &mut pcm_spec,
+            output_format,
+            buffer_frames,
+            Duration::from_secs(2),
+        )?;
+        written_frames += source_frames as u64;
+        if starved {
+            starvation_events += 1;
+        }
+        if !wrote {
+            return Err(io::Error::other("could not prefill the WASAPI render buffer").into());
+        }
+
+        audio_client.start_stream()?;
+        stream_started = true;
+        println!("Decoded media playback started.");
+
+        while current.is_some() || !queue.is_empty() || !ended {
+            event.wait_for_event(1000).map_err(|error| {
+                io::Error::other(format!("WASAPI render event failed: {error:?}"))
+            })?;
+
+            if test_pause_resume && !pause_resume_tested {
+                audio_client.stop_stream().map_err(|error| {
+                    io::Error::other(format!("WASAPI media pause failed: {error:?}"))
+                })?;
+                println!("Media stream paused without resetting queued audio.");
+                thread::sleep(Duration::from_millis(150));
+                audio_client.start_stream().map_err(|error| {
+                    io::Error::other(format!("WASAPI media resume failed: {error:?}"))
+                })?;
+                println!("Media stream resumed without resetting queued audio.");
+                pause_resume_tested = true;
+            }
+
+            let (source_frames, wrote, starved) = write_event_buffer(
+                &render_client,
+                &receiver,
+                &mut queue,
+                &mut current,
+                &mut current_offset_frames,
+                &mut ended,
+                &mut reported_end,
+                &mut pcm_spec,
+                output_format,
+                buffer_frames,
+                DECODE_WAIT,
+            )?;
+            written_frames += source_frames as u64;
+            if starved {
+                starvation_events += 1;
+            }
+            if !wrote && ended && current.is_none() && queue.is_empty() {
+                break;
+            }
+        }
+
+        drain_final_event_buffer(buffer_frames, sample_rate);
+        Ok(())
+    })();
+
+    let stop_result = if stream_started {
+        audio_client.stop_stream().map_err(|error| {
+            io::Error::other(format!(
+                "WASAPI stop failed after media playback: {error:?}"
+            ))
+        })
+    } else {
+        Ok(())
+    };
+
+    drop(receiver);
+    let worker_result = worker
+        .join()
+        .map_err(|_| io::Error::other("media decoder thread panicked"))?;
+    playback_result?;
+    stop_result?;
+    worker_result.map_err(io::Error::other)?;
+
+    if let Some((_, decoded_frames)) = reported_end {
+        if written_frames != decoded_frames {
+            return Err(io::Error::other(format!(
+                "decoder reported {decoded_frames} PCM frames, but {written_frames} source frames were queued"
+            )).into());
+        }
+    }
+
+    println!(
+        "Media playback completed: {written_frames} decoded frames queued, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
+        started.elapsed().as_secs_f64()
+    );
+    if test_pause_resume && !pause_resume_tested {
+        println!("Media lifecycle test ended before a pause/resume cycle was needed.");
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn receive_chunk(
+    receiver: &Receiver<DecodeMessage>,
+    queue: &mut VecDeque<DecodedPcmChunk>,
+    ended: &mut bool,
+    reported_end: &mut Option<(u64, u64)>,
+    pcm_spec: &mut Option<(u32, usize)>,
+    timeout: Duration,
+) -> Result<bool, Box<dyn Error>> {
+    let Some(message) = media_decoder::receive_message(receiver, timeout)? else {
+        return Ok(false);
+    };
+    match message {
+        DecodeMessage::Info(_) => {
+            Err(io::Error::other("media decoder sent metadata more than once").into())
+        }
+        DecodeMessage::Pcm(chunk) => {
+            if chunk.format != DecodedPcmFormat::F32 {
+                return Err(io::Error::other(format!(
+                    "decoded media format {:?} is not supported by the float PCM output path; refusing implicit conversion",
+                    chunk.format
+                )).into());
+            }
+            if chunk.channels != 2 {
+                return Err(io::Error::other(format!(
+                    "decoded media has {} channels; this output path requires stereo and will not remap channels",
+                    chunk.channels
+                )).into());
+            }
+            let spec = (chunk.sample_rate, chunk.channels);
+            if let Some(expected) = *pcm_spec {
+                if spec != expected {
+                    return Err(io::Error::other(format!(
+                        "decoded PCM format changed midstream from {expected:?} to {spec:?}"
+                    ))
+                    .into());
+                }
+            } else {
+                if chunk.sample_rate == 0 {
+                    return Err(io::Error::other("decoder returned a zero PCM sample rate").into());
+                }
+                *pcm_spec = Some(spec);
+            }
+            let expected_bytes = chunk
+                .frames
+                .checked_mul(chunk.channels)
+                .and_then(|samples| samples.checked_mul(4))
+                .ok_or_else(|| io::Error::other("decoded PCM chunk size overflow"))?;
+            if chunk.bytes.len() != expected_bytes {
+                return Err(io::Error::other(format!(
+                    "decoded PCM chunk has {} bytes; expected {expected_bytes}",
+                    chunk.bytes.len()
+                ))
+                .into());
+            }
+            queue.push_back(chunk);
+            Ok(true)
+        }
+        DecodeMessage::End {
+            packets_decoded,
+            frames_decoded,
+        } => {
+            *reported_end = Some((packets_decoded, frames_decoded));
+            *ended = true;
+            Ok(true)
+        }
+        DecodeMessage::Error(error) => Err(io::Error::other(error).into()),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn write_event_buffer(
+    render_client: &AudioRenderClient,
+    receiver: &Receiver<DecodeMessage>,
+    queue: &mut VecDeque<DecodedPcmChunk>,
+    current: &mut Option<DecodedPcmChunk>,
+    current_offset_frames: &mut usize,
+    ended: &mut bool,
+    reported_end: &mut Option<(u64, u64)>,
+    pcm_spec: &mut Option<(u32, usize)>,
+    output_format: MediaPcmOutputFormat,
+    buffer_frames: usize,
+    receive_timeout: Duration,
+) -> Result<(usize, bool, bool), Box<dyn Error>> {
+    let (_, channels) = pcm_spec.ok_or_else(|| io::Error::other("missing decoded PCM format"))?;
+    let source_bytes_per_frame = channels * 4;
+    let output_bytes_per_sample = match output_format {
+        MediaPcmOutputFormat::F32 => 4,
+        MediaPcmOutputFormat::S24 => 3,
+    };
+    let output_bytes_per_frame = channels * output_bytes_per_sample;
+    let buffer_bytes = buffer_frames
+        .checked_mul(output_bytes_per_frame)
+        .ok_or_else(|| io::Error::other("WASAPI render-buffer byte size overflow"))?;
+    let mut bytes = vec![0_u8; buffer_bytes];
+    let mut source_frames = 0_usize;
+    let mut starved = false;
+
+    while source_frames < buffer_frames {
+        if current.is_none() {
+            if let Some(chunk) = queue.pop_front() {
+                *current = Some(chunk);
+                *current_offset_frames = 0;
+            } else if *ended {
+                break;
+            } else if !receive_chunk(
+                receiver,
+                queue,
+                ended,
+                reported_end,
+                pcm_spec,
+                receive_timeout,
+            )? {
+                starved = true;
+                break;
+            } else {
+                continue;
+            }
+        }
+
+        let chunk = current
+            .as_ref()
+            .ok_or_else(|| io::Error::other("missing current decoded PCM chunk"))?;
+        if chunk.format != DecodedPcmFormat::F32
+            || chunk.channels != channels
+            || Some((chunk.sample_rate, chunk.channels)) != *pcm_spec
+        {
+            return Err(io::Error::other(
+                "decoded PCM chunk does not match the opened WASAPI stream format",
+            )
+            .into());
+        }
+        if chunk.bytes.len() != chunk.frames * source_bytes_per_frame {
+            return Err(io::Error::other("decoded PCM chunk is not frame-aligned").into());
+        }
+
+        let remaining_frames = chunk.frames.saturating_sub(*current_offset_frames);
+        if remaining_frames == 0 {
+            *current = None;
+            *current_offset_frames = 0;
+            continue;
+        }
+        let frames_to_copy = (buffer_frames - source_frames).min(remaining_frames);
+        let source_start = *current_offset_frames * source_bytes_per_frame;
+        let source_end = source_start + frames_to_copy * source_bytes_per_frame;
+        let destination_start = source_frames * output_bytes_per_frame;
+        let destination_end = destination_start + frames_to_copy * output_bytes_per_frame;
+        let source_slice = &chunk.bytes[source_start..source_end];
+        let destination_slice = &mut bytes[destination_start..destination_end];
+        match output_format {
+            MediaPcmOutputFormat::F32 => destination_slice.copy_from_slice(source_slice),
+            MediaPcmOutputFormat::S24 => {
+                copy_float_samples_to_s24(source_slice, destination_slice)?
+            }
+        }
+
+        source_frames += frames_to_copy;
+        *current_offset_frames += frames_to_copy;
+        if *current_offset_frames == chunk.frames {
+            *current = None;
+            *current_offset_frames = 0;
+        }
+    }
+
+    if source_frames == 0 && *ended && current.is_none() && queue.is_empty() {
+        return Ok((0, false, false));
+    }
+
+    render_client
+        .write_to_device(buffer_frames, &bytes, None)
+        .map_err(|error| {
+            io::Error::other(format!(
+                "exclusive event-driven float write failed for full packet of {buffer_frames} frames ({} bytes): {error:?}",
+                bytes.len()
+            ))
+        })?;
+    Ok((source_frames, true, starved))
+}
+
+fn drain_final_event_buffer(buffer_frames: usize, sample_rate: u32) {
+    let duration = Duration::from_secs_f64(buffer_frames as f64 / sample_rate as f64);
+    thread::sleep(duration + Duration::from_millis(2));
+}
+
+fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), Box<dyn Error>> {
+    if source.len() % 4 != 0 || destination.len() != (source.len() / 4) * 3 {
+        return Err(
+            io::Error::other("F32 to S24 conversion received a misaligned sample buffer").into(),
+        );
+    }
+
+    for (source_sample, destination_sample) in
+        source.chunks_exact(4).zip(destination.chunks_exact_mut(3))
+    {
+        let value = f32::from_le_bytes([
+            source_sample[0],
+            source_sample[1],
+            source_sample[2],
+            source_sample[3],
+        ]);
+        let finite_value = if value.is_finite() { value } else { 0.0 };
+        let scaled = (finite_value.clamp(-1.0, 1.0) * 8_388_608.0).round();
+        let integer = scaled.clamp(-8_388_608.0, 8_388_607.0) as i32;
+        let bytes = integer.to_le_bytes();
+        destination_sample.copy_from_slice(&bytes[..3]);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::copy_float_samples_to_s24;
+
+    #[test]
+    fn float_to_s24_conversion_clamps_and_rounds_signed_samples() {
+        let source: Vec<u8> = [0.0_f32, 0.5, -0.5, 1.0, -1.0, f32::NAN]
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mut destination = vec![0_u8; 18];
+        copy_float_samples_to_s24(&source, &mut destination).unwrap();
+        assert_eq!(
+            destination,
+            [
+                0x00, 0x00, 0x00, // zero
+                0x00, 0x00, 0x40, // +0.5
+                0x00, 0x00, 0xc0, // -0.5
+                0xff, 0xff, 0x7f, // +1.0 saturates to max S24
+                0x00, 0x00, 0x80, // -1.0 maps to min S24
+                0x00, 0x00, 0x00, // non-finite values become silence
+            ]
+        );
+    }
+
+    #[test]
+    fn float_to_s24_conversion_rejects_misaligned_buffers() {
+        assert!(copy_float_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0]).is_err());
+    }
+}

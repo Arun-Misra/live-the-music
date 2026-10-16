@@ -243,20 +243,105 @@ fn open_exclusive_stream(
         info.channels,
         None,
     );
+    open_exclusive_format(
+        device,
+        desired_format,
+        info.sample_rate,
+        &format!(
+            "{} Hz / {}-bit integer / {}-channel PCM",
+            info.sample_rate, info.bits_per_sample, info.channels
+        ),
+    )
+}
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MediaPcmOutputFormat {
+    F32,
+    S24,
+}
+
+pub(crate) fn open_exclusive_media_stream(
+    device: &Device,
+    sample_rate: u32,
+    channels: usize,
+) -> Result<
+    (
+        AudioClient,
+        AudioRenderClient,
+        wasapi::Handle,
+        WaveFormat,
+        MediaPcmOutputFormat,
+    ),
+    Box<dyn Error>,
+> {
+    if sample_rate == 0 || channels == 0 {
+        return Err(
+            io::Error::other("decoded PCM has an invalid sample rate or channel count").into(),
+        );
+    }
+
+    let float_format = WaveFormat::new(
+        32,
+        32,
+        &SampleType::Float,
+        sample_rate as usize,
+        channels,
+        None,
+    );
+    let probe_client: AudioClient = device.get_iaudioclient()?;
+    match probe_client.is_supported(&float_format, &ShareMode::Exclusive) {
+        Ok(None) => {
+            drop(probe_client);
+            let (client, render, event, format) = open_exclusive_format(
+                device,
+                float_format,
+                sample_rate,
+                &format!("{sample_rate} Hz / 32-bit float / {channels}-channel PCM"),
+            )?;
+            Ok((client, render, event, format, MediaPcmOutputFormat::F32))
+        }
+        probe_result => {
+            println!(
+                "WASAPI did not accept exact float32 exclusive output ({probe_result:?}); trying explicit float32-to-packed-S24 conversion at the same rate and channel count."
+            );
+            drop(probe_client);
+            let integer_format = WaveFormat::new(
+                24,
+                24,
+                &SampleType::Int,
+                sample_rate as usize,
+                channels,
+                None,
+            );
+            let (client, render, event, format) = open_exclusive_format(
+                device,
+                integer_format,
+                sample_rate,
+                &format!("{sample_rate} Hz / packed 24-bit integer / {channels}-channel PCM"),
+            )?;
+            Ok((client, render, event, format, MediaPcmOutputFormat::S24))
+        }
+    }
+}
+
+fn open_exclusive_format(
+    device: &Device,
+    desired_format: WaveFormat,
+    sample_rate: u32,
+    format_description: &str,
+) -> Result<(AudioClient, AudioRenderClient, wasapi::Handle, WaveFormat), Box<dyn Error>> {
     let mut audio_client: AudioClient = device.get_iaudioclient()?;
     match audio_client.is_supported(&desired_format, &ShareMode::Exclusive) {
         Ok(None) => {}
         Ok(Some(alternative)) => {
             return Err(io::Error::other(format!(
-                "WASAPI did not confirm the exact source format; it suggested {alternative:?}. Refusing to convert silently."
+                "WASAPI did not confirm the exact requested format ({format_description}); it suggested {alternative:?}. Refusing to convert silently."
             ))
             .into());
         }
         Err(error) => {
             return Err(io::Error::other(format!(
-                "output device rejected exact {} Hz / {}-bit / {}-channel exclusive PCM: {error:?}. No shared-mode or resampling fallback was attempted.",
-                info.sample_rate, info.bits_per_sample, info.channels
+                "output device rejected exact exclusive PCM format ({format_description}): {error:?}. No shared-mode or resampling fallback was attempted."
             ))
             .into());
         }
@@ -291,7 +376,7 @@ fn open_exclusive_stream(
                 )
                 .into());
             }
-            let aligned_period_hns = aligned_buffer_duration_hns(aligned_frames, info.sample_rate)?;
+            let aligned_period_hns = aligned_buffer_duration_hns(aligned_frames, sample_rate)?;
             println!(
                 "WASAPI requested buffer was not frame-aligned; retrying with {aligned_frames} frames ({aligned_period_hns} x 100 ns)"
             );
@@ -303,7 +388,7 @@ fn open_exclusive_stream(
                 Ok(None) => {}
                 Ok(Some(alternative)) => {
                     return Err(io::Error::other(format!(
-                        "WASAPI aligned-buffer retry no longer confirms the exact source format; suggested {alternative:?}"
+                        "WASAPI aligned-buffer retry no longer confirms the exact format; suggested {alternative:?}"
                     ))
                     .into());
                 }
@@ -329,8 +414,7 @@ fn open_exclusive_stream(
         }
         Err(error) => {
             return Err(io::Error::other(format!(
-                "WASAPI exclusive initialization failed for exact {} Hz / {}-bit / {}-channel PCM: {error:?}",
-                info.sample_rate, info.bits_per_sample, info.channels
+                "WASAPI exclusive initialization failed for exact format ({format_description}): {error:?}"
             ))
             .into());
         }

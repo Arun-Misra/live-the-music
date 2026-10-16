@@ -10,6 +10,7 @@ mod decoder_check;
 mod flac;
 mod flac_playback;
 mod media_decoder;
+mod media_playback;
 mod signal;
 #[cfg(test)]
 mod wav;
@@ -74,6 +75,24 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             flac_playback::play_lifecycle(std::path::Path::new(path), device)
         }
+        "media" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other("missing media path; usage: cargo run -- media <path> [device]")
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            media_playback::play(std::path::Path::new(path), device, false)
+        }
+        "media-lifecycle" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing media path; usage: cargo run -- media-lifecycle <path> [device]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            media_playback::play(std::path::Path::new(path), device, true)
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -94,6 +113,10 @@ fn print_help() {
     println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- flac-lifecycle \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- decode-check \"path to audio file\"");
+    println!("  cargo run -- media \"path to AAC or Opus file\" [\"device name substring\"]");
+    println!(
+        "  cargo run -- media-lifecycle \"path to AAC or Opus file\" [\"device name substring\"]"
+    );
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -109,6 +132,10 @@ fn print_help() {
     println!(
         "The decode-check command probes and decodes supported audio without opening an output device."
     );
+    println!(
+        "The media command plays decoded stereo PCM through exact-format WASAPI exclusive output, preferring float32 and explicitly converting to packed S24 if required."
+    );
+    println!("The media-lifecycle command additionally pauses and resumes once.");
 }
 
 fn list_devices(enumerator: &DeviceEnumerator) -> Result<(), Box<dyn Error>> {
