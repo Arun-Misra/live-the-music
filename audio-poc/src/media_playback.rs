@@ -191,6 +191,7 @@ pub(crate) fn play(
             event.wait_for_event(1000).map_err(|error| {
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
+            crate::console_ctrl::check_cancelled()?;
 
             if test_pause_resume && !pause_resume_tested {
                 audio_client.stop_stream().map_err(|error| {

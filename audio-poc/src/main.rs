@@ -16,6 +16,63 @@ mod signal;
 #[cfg(test)]
 mod wav;
 
+#[cfg(windows)]
+mod console_ctrl {
+    use std::{
+        io,
+        sync::atomic::{AtomicBool, Ordering},
+    };
+
+    static INTERRUPTED: AtomicBool = AtomicBool::new(false);
+
+    type HandlerRoutine = Option<unsafe extern "system" fn(u32) -> i32>;
+
+    #[link(name = "Kernel32")]
+    unsafe extern "system" {
+        fn SetConsoleCtrlHandler(handler: HandlerRoutine, add: i32) -> i32;
+    }
+
+    unsafe extern "system" fn handle_console_control(event: u32) -> i32 {
+        match event {
+            0 | 1 => {
+                INTERRUPTED.store(true, Ordering::SeqCst);
+                1
+            }
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn install() -> io::Result<()> {
+        let installed = unsafe { SetConsoleCtrlHandler(Some(handle_console_control), 1) };
+        if installed == 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    }
+
+    pub(crate) fn check_cancelled() -> io::Result<()> {
+        if INTERRUPTED.load(Ordering::SeqCst) {
+            Err(io::Error::other("playback cancelled by Ctrl+C"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod console_ctrl {
+    use std::io;
+
+    pub(crate) fn install() -> io::Result<()> {
+        Ok(())
+    }
+
+    pub(crate) fn check_cancelled() -> io::Result<()> {
+        Ok(())
+    }
+}
+
 use signal::{CHANNELS, SAMPLE_RATE, SEGMENT_SECONDS, TOTAL_SECONDS, make_pcm};
 use wasapi::{
     AudioClient, Device, DeviceEnumerator, Direction, SampleType, ShareMode, StreamMode,
@@ -23,6 +80,9 @@ use wasapi::{
 };
 
 fn main() {
+    if let Err(error) = console_ctrl::install() {
+        eprintln!("WARNING: could not install the Ctrl+C handler: {error}");
+    }
     if let Err(error) = run() {
         let command = env::args().nth(1).unwrap_or_else(|| "list".to_string());
         diagnostics::emit_error(&command, error.as_ref());
