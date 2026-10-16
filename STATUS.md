@@ -1,7 +1,7 @@
 # LiveTheMusic — Current Status
 
-**Last updated:** 2026-10-16 (WASAPI dependency fetched; first hardware playback run)
-**Overall status:** Product renamed to LiveTheMusic with reusable rename tooling; standalone Rust/WASAPI audio POC now compiles, passes six unit tests, enumerates endpoints, and completed a 10-second shared-mode diagnostic on the Realtek endpoint. Physical left/right audibility still needs user confirmation; USB DAC was not present in the current endpoint enumeration.
+**Last updated:** 2026-10-16 (audible WASAPI diagnostic confirmed; stop/reset/restart smoke test passed)
+**Overall status:** The standalone Rust/WASAPI audio POC compiles, passes six unit tests, enumerates endpoints, completed the 10-second shared-mode diagnostic on Realtek, and passed a two-stage stop/reset/restart smoke test on Realtek. The user confirmed the diagnostic stages work audibly, including left/right routing. USB DAC was not present in the current endpoint enumeration and remains untested.
 
 ## Current objective
 
@@ -24,9 +24,13 @@ Create a separate desktop application with Tauri 2 + React + TypeScript and a Ru
 - [x] Corrected the exact 0.26.0 API mismatches found by compilation (`initialize_mta` returns an HRESULT; `WaveFormat::new` expects `usize` rate/channel arguments).
 - [x] `cargo check --locked` passes for the standalone audio POC.
 - [x] `cargo test --locked` passes: 6 passed, 0 failed (channel isolation, stereo layout, silence, impulse and frame alignment).
-- [x] `cargo fmt --check` passes for the standalone audio POC.
-- [x] `cargo run --locked -- list` enumerated 5 active render endpoints and correctly identified the default endpoint; Realtek was available for explicit selection.
-- [x] `cargo run --locked -- play Realtek` completed a 10-second shared-mode, event-driven diagnostic on Speakers (Realtek(R) Audio), reporting a 48 kHz stereo float32 requested stream and a matching 48 kHz stereo float32 shared mix format. This confirms the stream ran without a reported WASAPI error; physical channel audibility is not independently verified yet.
+- [x] `cargo fmt -- --check` passes for the standalone audio POC.
+- [x] `cargo run --locked -- list` enumerated 5 active render endpoints; Realtek was available for explicit selection.
+- [x] `cargo run --locked -- play Realtek` completed the 10-second shared-mode diagnostic on Speakers (Realtek(R) Audio), reporting a 48 kHz stereo float32 requested stream and matching shared mix format.
+- [x] User confirmed the diagnostic stages work audibly, including left/right routing.
+- [x] Added `lifecycle [device]` command: it plays a short left-only tone, stops and resets the stream, then plays a short right-only tone and stops/resets again.
+- [x] `cargo run --locked -- lifecycle Realtek` completed both stages and reported successful stop/reset after each.
+- [x] The lifecycle stage attempts stop/reset even when a stage's event wait or buffer write fails, and returns the primary stage/stop/reset errors instead of reporting success.
 - [x] Added `.gitignore` for Rust `target/` build output and generated `Cargo.lock` for reproducible dependency resolution.
 - [x] Added ADR-011 for the complete extraction chain, ADR-012 for credential handling, ADR-013 for the provisional WASAPI candidate, ADR-014 for diagnostics redaction, and ADR-015 for typed audio errors.
 - [x] Established Git checkpoints as the recovery workflow; routine .bak files are not used.
@@ -62,7 +66,9 @@ Create a separate desktop application with Tauri 2 + React + TypeScript and a Ru
 - [x] The WASAPI crate and Cargo dependencies have been fetched; `Cargo.lock` is committed with the POC milestone.
 - [ ] No existing source files have been copied into the new project.
 - [x] The first shared-mode event-driven audio POC compiles, passes unit tests, enumerates devices and completed a 10-second Realtek playback run.
-- [~] Physical left/right channel routing still needs the user's listening confirmation; the USB DAC did not appear in this endpoint enumeration and remains untested.
+- [x] User-confirmed physical left/right channel routing on the tested Realtek endpoint.
+- [x] Short stop/reset/restart lifecycle smoke test passed on Realtek.
+- [ ] USB DAC did not appear in the latest endpoint enumeration and remains untested.
 - [ ] No full dependency/security/legal review has been completed.
 - [ ] Native HRESULT propagation gaps and a potential FFmpeg command-log secret exposure in the old source are documented; neither has been modified as part of this rewrite planning.
 - [x] Build and runtime tests were run for the standalone audio POC; full Tauri application builds remain pending.
@@ -72,12 +78,12 @@ Create a separate desktop application with Tauri 2 + React + TypeScript and a Ru
 - [ ] The final MVP feature set has not been approved.
 - [x] The Rust/WASAPI POC compiles and runs with `wasapi 0.26.0`; initial compile-time API mismatches were corrected. `Cargo.lock` pins the resolved dependency graph.
 - [x] Architecture direction updated: native Rust extraction, no Kotlin/JVM runtime service; JS-runtime choice and extraction implementation remain undecided/not started.
-- [x] The `desktop-next/` Git repository tracks the new project independently; changes for this audio milestone are scoped to its POC source, lockfile, ignore rules and project status documents.
+- [x] The `desktop-next/` Git repository tracks the new project independently; this implementation change is scoped to the audio POC source and its documentation.
 
 ## Immediate next action
 
-Continue the standalone Rust/WASAPI POC before the full UI. First collect the user's audible left/right/stereo observations from the Realtek run, then improve stream lifecycle/error diagnostics and test the USB DAC when it is available. Only after channel routing and lifecycle behavior are verified should the decoder pipeline begin. The optional lossless add-on and YouTube History Writer are now explicit rewrite requirements: inventory their exact existing protocol/behavior read-only, then implement them as separate native Rust provider/sink modules after the basic audio and unauthenticated YouTube search-to-play path is established. Do not scaffold a Kotlin service.
+Continue the standalone Rust/WASAPI POC before the full UI. Next, strengthen repeatability and failure handling for stream lifecycle, then add a small local PCM/WAV playback path with explicit format validation. Test the USB DAC when it is available. Only after the audio POC has covered local audio, lifecycle and device behavior should the decoder/extraction integration proceed. The optional lossless add-on and YouTube History Writer remain explicit rewrite requirements to implement as separate native Rust provider/sink modules after the basic audio and unauthenticated YouTube search-to-play path is established. Do not scaffold a Kotlin service.
 
 ## Safety status
 
-The existing workspace has many pre-existing modified and untracked files. Do not reset, clean, stash, revert or assume a clean Git state. No existing application source file was intentionally written by the inventory/research work; edits were directed to planning documents under desktop-next/. Because Git reports the whole desktop/ directory as untracked, the Git status cannot independently certify a file-by-file diff. Preserve all current workspace state.
+The existing workspace has many pre-existing modified and untracked files. Do not reset, clean, stash, revert or assume a clean Git state. No existing application source file was intentionally written by the inventory/research work; implementation edits were directed to `desktop-next/`. The parent workspace Git status cannot independently certify a file-by-file diff, so preserve all current workspace state.

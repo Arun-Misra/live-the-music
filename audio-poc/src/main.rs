@@ -38,6 +38,11 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             play_diagnostic(device)
         }
+        "lifecycle" => {
+            let filter = args.get(1).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            run_lifecycle_test(device)
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -54,10 +59,14 @@ fn print_help() {
     println!("  cargo run -- list");
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
+    println!("  cargo run -- lifecycle [\"device name substring\"]");
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
         "It plays 2-second sections: left 440 Hz, right 880 Hz, both, silence, low-level impulse."
+    );
+    println!(
+        "The lifecycle test plays short left/right sections with stop-reset-restart between them."
     );
 }
 
@@ -116,7 +125,9 @@ fn choose_device(
     .into())
 }
 
-fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
+fn open_shared_float_stream(
+    device: &Device,
+) -> Result<(AudioClient, wasapi::AudioRenderClient, wasapi::Handle), Box<dyn Error>> {
     let mut audio_client: AudioClient = device.get_iaudioclient()?;
     let mix_format = audio_client.get_mixformat()?;
     let desired_format = WaveFormat::new(
@@ -127,15 +138,12 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
         CHANNELS,
         None,
     );
-    let block_align = desired_format.get_blockalign() as usize;
     let (default_period, minimum_period) = audio_client.get_device_period()?;
 
     println!("Device shared-mode mix format: {mix_format:?}");
     println!("Requested application stream format: {desired_format:?}");
     println!("Requested sample rate: {SAMPLE_RATE} Hz; channels: {CHANNELS}; format: float32");
-    println!("Requested block alignment: {block_align} bytes per frame");
     println!("Device period: default={default_period} x 100ns, minimum={minimum_period} x 100ns");
-    println!("Opening shared-mode event-driven stream; automatic conversion enabled.");
 
     let mode = StreamMode::EventsShared {
         autoconvert: true,
@@ -145,6 +153,14 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
 
     let event = audio_client.set_get_eventhandle()?;
     let render_client = audio_client.get_audiorenderclient()?;
+    Ok((audio_client, render_client, event))
+}
+
+fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
+    let (audio_client, render_client, event) = open_shared_float_stream(&device)?;
+    println!("Requested block alignment: 8 bytes per stereo float32 frame");
+    println!("Opening shared-mode event-driven stream; automatic conversion enabled.");
+
     let initial_frames = audio_client.get_available_space_in_frames()? as usize;
     let mut frame_cursor = 0_u64;
 
@@ -198,5 +214,75 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
         "Diagnostic completed in {:.2}s.",
         started.elapsed().as_secs_f64()
     );
+    Ok(())
+}
+
+fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
+    let (audio_client, render_client, event) = open_shared_float_stream(&device)?;
+    println!("Lifecycle test: two short tones, with stop + reset between them.");
+    println!("Keep volume low. First is left-only 440 Hz; second is right-only 880 Hz.");
+
+    let frames_per_segment = SAMPLE_RATE as u64 * SEGMENT_SECONDS;
+    let frames_per_stage = SAMPLE_RATE as u64 / 4; // 250 ms of audio per stage.
+
+    for (stage_name, first_frame) in [
+        ("left-only 440 Hz", 0_u64),
+        ("right-only 880 Hz", frames_per_segment),
+    ] {
+        let target_frame = first_frame + frames_per_stage;
+        let initial_frames = audio_client.get_available_space_in_frames()? as usize;
+        if initial_frames == 0 {
+            return Err(io::Error::other("WASAPI reported no initial render-buffer space").into());
+        }
+
+        let frames_to_prefill = initial_frames.min(frames_per_stage as usize);
+        let pcm = make_pcm(frames_to_prefill, first_frame);
+        render_client.write_to_device(frames_to_prefill, &pcm, None)?;
+        let mut frame_cursor = first_frame + frames_to_prefill as u64;
+
+        println!("Starting stage: {stage_name}");
+        audio_client.start_stream()?;
+
+        // Keep cleanup explicit: a write/wait error must not bypass stop/reset.
+        let stage_result: Result<(), Box<dyn Error>> = (|| {
+            while frame_cursor < target_frame {
+                event.wait_for_event(1000).map_err(|error| {
+                    io::Error::other(format!(
+                        "WASAPI event wait failed during lifecycle test: {error:?}"
+                    ))
+                })?;
+
+                let available = audio_client.get_available_space_in_frames()? as usize;
+                if available == 0 {
+                    continue;
+                }
+                let remaining = (target_frame - frame_cursor) as usize;
+                let frames_to_write = available.min(remaining);
+                let pcm = make_pcm(frames_to_write, frame_cursor);
+                render_client.write_to_device(frames_to_write, &pcm, None)?;
+                frame_cursor += frames_to_write as u64;
+            }
+
+            // Give the final queued frames time to reach the endpoint before stopping.
+            thread::sleep(Duration::from_millis(100));
+            Ok(())
+        })();
+
+        let stop_result = audio_client.stop_stream();
+        let reset_result = audio_client.reset_stream();
+
+        stage_result?;
+        stop_result.map_err(|error| {
+            io::Error::other(format!("WASAPI stop failed after {stage_name}: {error:?}"))
+        })?;
+        reset_result.map_err(|error| {
+            io::Error::other(format!(
+                "WASAPI reset/flush failed after {stage_name}: {error:?}"
+            ))
+        })?;
+        println!("Stopped and reset successfully after {stage_name}.");
+    }
+
+    println!("Lifecycle test passed: start → write → stop → reset → restart → stop → reset.");
     Ok(())
 }

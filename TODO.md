@@ -59,11 +59,11 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Implement shared-mode, event-driven stream initialization and shutdown; 10-second Realtek diagnostic completed without a reported WASAPI error.
 - [ ] Open and close an exclusive-mode stream where supported.
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
-- [~] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all 6 PCM unit tests pass, physical left/right routing awaits listening confirmation.
-- [~] Verify frame alignment and channel ordering (frame alignment and generated interleaving pass unit tests; physical channel ordering still needs confirmation).
+- [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
+- [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
 - [ ] Play known local WAV/PCM test assets.
 - [ ] Implement bounded PCM buffering and define producer/consumer ownership.
-- [ ] Implement start, stop, pause, resume and flush semantics.
+- [~] Exercise start/stop/reset/restart semantics; the new short two-stage Realtek lifecycle smoke test passed. Pause/resume and broader repeated-transition tests remain.
 - [ ] Implement clean shutdown and device-loss handling.
 - [ ] Instrument underruns, buffer errors, timeouts and device changes.
 - [ ] Test rapid pause/resume/stop and cancellation races.
@@ -105,6 +105,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Redact cookies, tokens, signed URLs and request headers from logs.
 - [ ] Test upstream errors, expired URLs, malformed responses, fallback, cancellation and network loss.
 - [ ] Confirm slow extraction cannot block the audio output loop.
+
 ## Milestone 6 — Tauri / React application shell
 
 - [ ] Scaffold Tauri 2 + React + TypeScript only after architecture gates pass.
@@ -198,8 +199,9 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Create AUDIO_POC_SPEC.md with the standalone harness scope, signal fixtures, mode matrix, diagnostics contract, pass criteria and stop conditions.
 - [x] Verify the installed Rust stable MSVC toolchain and target using absolute executable paths.
 - [x] Fetch and lock wasapi 0.26.0, verify its API by compiling the actual POC, fix API mismatches, and run the endpoint-list and Realtek playback commands.
+- [x] Confirm audible left/right diagnostic routing on Realtek and pass the short stop/reset/restart lifecycle smoke test.
 
 ## WASAPI API research update
 
 - [x] Confirm docs.rs documents shared/exclusive and event/poll StreamMode variants, AudioClientProperties/Raw option, buffer queries, lifecycle methods and device notification support.
-- [ ] Verify exact wasapi crate 0.26.0 API/signatures locally; docs index version mismatch means the dependency is not yet pinned.
+- [x] Verify exact wasapi crate 0.26.0 API/signatures locally by compiling and running the POC.
