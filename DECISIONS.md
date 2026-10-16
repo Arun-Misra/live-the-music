@@ -385,7 +385,7 @@ Store the canonical display name in `branding.json` and provide `scripts/rename-
 
 ## ADR-019 — Native FLAC first, source-format-first output
 
-**Status:** Accepted direction; implementation and device verification pending
+**Status:** Accepted; decoder build and fixture verification pass; device verification pending
 **Date:** 2026-10-16
 
 ### Context
@@ -396,7 +396,7 @@ The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and r
 
 - FLAC is the first local playback format. WAV parsing remains only as a legacy diagnostic/test artifact; do not treat WAV as the product format requirement.
 - Use Symphonia 0.6.1 provisionally for native Rust FLAC demuxing/decoding, subject to a successful build, API validation, license review, and tests.
-- Preserve source sample rate, stereo channel order, and integer sample depth through the decoder. Use the decoder's packed S24 output for 24-bit FLAC instead of routing it through float32.
+- Preserve source sample rate, stereo channel order, and integer sample depth through the decoder. Symphonia 0.6.1's FLAC decoder emits left-aligned S32 samples; explicitly shift and pack the original 16/24-bit integer values to their source widths, without float32 conversion or loss of source precision.
 - Request an exact-format WASAPI exclusive stream using the source sample rate and bit depth. In particular, 24-bit / 192 kHz stereo should request packed 24-bit integer PCM at 192000 Hz.
 - Do not silently substitute shared mode, resample to 48 kHz, remap channels, or reduce bit depth if exact-format output fails. Return an actionable error. An optional shared-mode fallback may be added later only as an explicit user-visible mode with conversion disclosure.
 - Use a bounded decoder-worker queue so file I/O and decoding are separated from the WASAPI output loop. Drain using WASAPI padding rather than a fixed sleep.
@@ -407,8 +407,8 @@ The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and r
 - The first implementation intentionally supports stereo 16/24/32-bit integer FLAC. Unsupported channel layouts or bit depths must fail clearly, not be silently converted.
 - Probe the exact packed 24-bit format directly. Avoid ambiguous WAVEFORMATEX fallback behavior for 24-bit samples.
 - Test a generated 24-bit/192 kHz FLAC fixture on Realtek; repeat on the USB DAC when it is available.
-- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain.
-- Symphonia is not currently cached in the local Cargo registry. Fetching it and its transitive dependencies requires explicit user authorization; no fetch was performed by this decision.
+- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain. The current fixture test passes frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5; exact hardware output remains pending.
+- Symphonia 0.6.1 and its transitive dependencies were fetched after the user's explicit authorization; the dependency versions are recorded in Cargo.lock.
 
 ### Evidence references
 

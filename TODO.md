@@ -58,7 +58,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; enumerated active endpoints and selected Realtek explicitly.
 - [ ] Probe and report supported formats without falsely claiming they were negotiated.
 - [x] Implement shared-mode, event-driven stream initialization and shutdown; 10-second Realtek diagnostic completed without a reported WASAPI error.
-- [ ] Open and close an exclusive-mode stream where supported.
+- [~] Exact-format exclusive initialization succeeds on Realtek for 24-bit/192 kHz stereo, but the first full-buffer write returns `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`). Diagnose frame-count/buffer semantics and compare polling mode before marking the output path complete.
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
 - [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
 - [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
@@ -73,8 +73,8 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Document results, limitations and exact test setup.
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
-- [ ] Obtain explicit authorization to fetch Symphonia and its transitive Cargo dependencies; offline Cargo resolution confirms it is not cached.
-- [ ] Compile and test native FLAC decoding for 16/24/32-bit stereo, including a synthetic 24-bit/192 kHz fixture.
+- [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
+- [x] Compile native FLAC decoder and pass all 16 tests, including a synthetic stereo 24-bit/192 kHz fixture with correct sample count, channel distinction, packed S24 size, and STREAMINFO MD5 verification when present.\n- [ ] Add dedicated synthetic 16-bit and 32-bit FLAC fixtures and validate their exact packed PCM bytes.
 - [ ] Verify the decoder emits packed little-endian S24 samples and that the exact WASAPI exclusive format is accepted without conversion.
 - [ ] Verify short-file handling, worker cancellation, end-of-stream drain, and repeated play/stop paths.
 
@@ -155,7 +155,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 ## Blocked / pending decisions
 
 - [ ] Final choice of WASAPI crate / native fallback.
-- [~] Symphonia 0.6.1 is the provisional native FLAC decoder; dependency fetch, API/build validation and license review are pending. FFmpeg is not in the initial FLAC runtime path.
+- [~] Symphonia 0.6.1 is the native FLAC decoder candidate; dependency fetch and API/build validation are complete, and the fixture passes. License/distribution review and real-device output tests remain pending. FFmpeg is not in the initial FLAC runtime path.
 - [ ] Approved MVP feature set.
 - [ ] Native extractor MVP scope, JS-runtime choice, provider/fallback coverage, optional lossless add-on protocol integration and authentication roadmap.
 - [ ] Account/session and secret-storage approach.

@@ -2,7 +2,7 @@ use std::{
     collections::VecDeque,
     error::Error,
     io,
-    path::{Path, PathBuf},
+    path::Path,
     sync::mpsc::Receiver,
     time::{Duration, Instant},
 };
@@ -104,7 +104,12 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
     let mut starvation_events = 0_u64;
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
-        let initial_space = audio_client.get_available_space_in_frames()? as usize;
+        let initial_space = audio_client
+            .get_available_space_in_frames()
+            .map_err(|error| {
+                io::Error::other(format!("WASAPI initial buffer query failed: {error:?}"))
+            })? as usize;
+        println!("WASAPI initial available frames: {initial_space}");
         if initial_space == 0 {
             return Err(io::Error::other("WASAPI reported no initial render-buffer space").into());
         }
@@ -119,7 +124,10 @@ pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
             &mut ended,
             initial_space,
             Duration::from_secs(2),
-        )?;
+        )
+        .map_err(|error| {
+            io::Error::other(format!("WASAPI initial buffer write failed: {error}"))
+        })?;
         written_frames += initial_written as u64;
         if initial_written == 0 {
             return Err(io::Error::other("could not prefill the WASAPI render buffer").into());
@@ -191,8 +199,8 @@ fn open_exclusive_stream(
     let bits = u16::try_from(info.bits_per_sample)
         .map_err(|_| io::Error::other("FLAC bit depth cannot be represented by WASAPI"))?;
     let desired_format = WaveFormat::new(
-        bits,
-        bits,
+        usize::from(bits),
+        usize::from(bits),
         &SampleType::Int,
         info.sample_rate as usize,
         info.channels,
@@ -219,8 +227,15 @@ fn open_exclusive_stream(
 
     let (default_period, minimum_period) = audio_client.get_device_period()?;
     let period_hns = default_period.max(minimum_period);
+    println!(
+        "WASAPI exclusive periods: default={default_period}, minimum={minimum_period}, requested={period_hns} (100 ns units)"
+    );
     let mode = StreamMode::EventsExclusive { period_hns };
     audio_client.initialize_client(&desired_format, &Direction::Render, &mode)?;
+    println!(
+        "WASAPI initialized exclusive stream; buffer frames={}",
+        audio_client.get_buffer_size()?
+    );
     let event = audio_client.set_get_eventhandle()?;
     let render_client = audio_client.get_audiorenderclient()?;
     Ok((audio_client, render_client, event, desired_format))
@@ -240,7 +255,16 @@ fn receive_chunk(
             queue.push_back(chunk);
             Ok(true)
         }
-        DecodeMessage::End => {
+        DecodeMessage::End { md5_verified } => {
+            match md5_verified {
+                Some(true) => println!("FLAC STREAMINFO MD5 verification passed."),
+                Some(false) => {
+                    return Err(io::Error::other("FLAC STREAMINFO MD5 verification failed").into());
+                }
+                None => println!(
+                    "FLAC has no STREAMINFO MD5 checksum; decoder checksum verification was unavailable."
+                ),
+            }
             *ended = true;
             Ok(true)
         }

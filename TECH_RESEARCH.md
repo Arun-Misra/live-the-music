@@ -83,7 +83,6 @@ YouTube extraction is undocumented and upstream behavior changes. A native imple
 
 The previous NewPipeExtractor/InnerTubeX license notes remain historical dependency inventory, not an instruction to bundle those libraries. Because this is a personal-use build, public-distribution licensing review is not a current implementation gate. Revisit only if distribution plans change.
 
-
 ## 4. FFmpeg integration and distribution
 
 FFmpeg's official legal page states that the base project is generally LGPL v2.1-or-later, while enabling optional GPL components changes the applicable license; nonfree build options create additional restrictions. The exact configuration and included components matter.
@@ -181,11 +180,11 @@ The API appears to provide fallible Result-returning calls for key operations su
 
 ## 10. Native FLAC decoding and high-resolution output (2026-10-16)
 
-Symphonia 0.6.1 is the provisional first decoder candidate. Its official docs describe a pure-Rust decoding/demuxing framework with FLAC codec support, metadata support for FLAC Vorbis comments, and signed 24-bit sample support via an `i24` type whose byte representation can be packed. This avoids making an external FFmpeg process a runtime dependency for the first local FLAC path. The dependency has been added to the POC manifest but has **not** been fetched: `cargo check --offline` reports that Symphonia is not cached. Do not run an online fetch until explicitly authorized.
+Symphonia 0.6.1 is now fetched and locked as the native Rust FLAC decoder. Its API differs materially from the 0.5.x examples: it uses audio-specific codec parameters and decoder options, `GenericAudioBufferRef`, `TrackType`, and a probe API that returns optional packets at end-of-stream. `cargo check --locked` passes after adapting the integration. The FLAC decoder internally emits S32 samples and left-aligns sub-32-bit source samples, so the POC explicitly shifts and packs 16/24-bit source samples back to their encoded widths rather than assuming an S24 variant is returned. The synthetic 24-bit/192 kHz fixture decodes with the expected frame count and passes the FLAC STREAMINFO MD5 verification.
 
-The initial playback path preserves stereo 16/24/32-bit integer PCM and the source sample rate. It probes the exact integer PCM format and requests WASAPI exclusive output. A 24-bit / 192 kHz source must request 24-bit packed PCM at 192000 Hz, not the current diagnostic path's fixed 48 kHz float32 stream. If the device refuses the exact format, the initial path fails explicitly rather than silently resampling or narrowing. A future shared-mode fallback would be a separately disclosed mode, not a bit-perfect path.
+The initial playback path preserves stereo 16/24/32-bit integer PCM and the source sample rate. The generated 24-bit/192 kHz fixture passes decoder-side frame-count, channel-separation, packed-byte-size, and STREAMINFO MD5 checks. On the Realtek endpoint, exact-format exclusive initialization succeeds and reports a 1920-frame buffer, but the first full-buffer write fails with `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`). Compare event-driven and polling exclusive modes and inspect frame-count semantics before claiming hardware playback.
 
-Important WASAPI caveat: do not use an ambiguous 24-bit WAVEFORMATEX fallback that could confuse packed 24-bit samples with 24 valid bits in a 32-bit container. Probe and initialize the exact format that the decoder actually supplies, and record the accepted stream mode and format. The previous Windows capability program reported that the Realtek endpoint accepts 24-bit exclusive PCM at 192 kHz, but actual WASAPI initialization and audible playback still need to be tested in this Rust POC. The USB DAC remains untested.
+Important WASAPI caveat: do not use an ambiguous 24-bit WAVEFORMATEX fallback that could confuse packed 24-bit samples with 24 valid bits in a 32-bit container. Probe and initialize packed 24-bit integer PCM at 192000 Hz, then record the accepted stream mode and format. The previous Windows capability program reported that the Realtek endpoint accepts 24-bit exclusive PCM at 192 kHz, but actual Rust WASAPI initialization and audible playback still need to be tested. The USB DAC remains untested.
 
 References:
 - https://docs.rs/symphonia/latest/symphonia/index.html

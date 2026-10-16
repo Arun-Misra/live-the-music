@@ -37,10 +37,10 @@ cargo fmt -- --check
 
 ## Pending verification
 
-- Symphonia 0.6.1 is not cached. Offline Cargo resolution fails because the dependency is missing. Do not fetch it until explicitly authorized.
-- The FLAC code has not yet been compiled or tested against the exact Symphonia API.
-- Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. It has not yet been decoded or played by the Rust code.
-- Packed S24 sample representation and exact WASAPI exclusive initialization must be verified before any bit-perfect claim.
+- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 16 tests.
+
+- Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. Rust decoded all 384000 frames, preserved distinct channels, packed 6-byte stereo S24 frames, and passed STREAMINFO MD5 verification.
+- Symphonia's FLAC decoder emits left-aligned S32 samples even for 24-bit FLAC; the POC checks that the low padding bits are zero, then shifts and packs three little-endian bytes per sample. The fixture test verifies packing size and decoder MD5. Realtek accepts and initializes the exact exclusive 24-bit/192 kHz format, but the first full-buffer write fails with `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`), so audible output remains unverified.
 - Test malformed/truncated FLAC, short files, decoder errors, worker cancellation, end-of-stream drain, and repeat start/stop.
 - The USB DAC remains untested.
 

@@ -1,5 +1,4 @@
 use std::{
-    error::Error,
     fs::File,
     io::{self, ErrorKind},
     path::{Path, PathBuf},
@@ -10,19 +9,39 @@ use std::{
 
 use symphonia::{
     core::{
-        audio::{AudioBufferRef, RawSampleBuffer, sample::i24},
-        codecs::{CODEC_TYPE_FLAC, DecoderOptions},
+        audio::{Audio, AudioBytes, GenericAudioBufferRef},
+        codecs::audio::{AudioDecoderOptions, well_known::CODEC_ID_FLAC},
         errors::Error as SymphoniaError,
-        formats::FormatOptions,
+        formats::{FormatOptions, TrackType, probe::Hint},
         io::MediaSourceStream,
         meta::MetadataOptions,
-        probe::Hint,
     },
     default::{get_codecs, get_probe},
 };
 
 const MAX_FLAC_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const DECODE_QUEUE_CHUNKS: usize = 4;
+
+pub(crate) fn ensure_file_is_bounded(path: &Path) -> io::Result<()> {
+    let metadata = std::fs::metadata(path)?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            ErrorKind::InvalidInput,
+            "FLAC input path is not a regular file",
+        ));
+    }
+    if metadata.len() > MAX_FLAC_FILE_BYTES {
+        return Err(io::Error::new(
+            ErrorKind::InvalidData,
+            format!(
+                "FLAC file is {} bytes; the configured limit is {} bytes",
+                metadata.len(),
+                MAX_FLAC_FILE_BYTES
+            ),
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PcmFormat {
@@ -32,6 +51,7 @@ pub(crate) enum PcmFormat {
 }
 
 impl PcmFormat {
+    #[cfg(test)]
     pub(crate) fn bits(self) -> u16 {
         match self {
             Self::S16 => 16,
@@ -40,6 +60,7 @@ impl PcmFormat {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn bytes_per_sample(self) -> usize {
         usize::from(self.bits() / 8)
     }
@@ -64,7 +85,7 @@ pub(crate) struct PcmChunk {
 pub(crate) enum DecodeMessage {
     Info(FlacInfo),
     Pcm(PcmChunk),
-    End,
+    End { md5_verified: Option<bool> },
     Error(String),
 }
 
@@ -88,28 +109,35 @@ fn decode_file(path: &Path, sender: SyncSender<DecodeMessage>) -> Result<(), Str
 }
 
 fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<(), String> {
+    ensure_file_is_bounded(path).map_err(|error| format!("invalid FLAC input file: {error}"))?;
     let file = File::open(path).map_err(|error| format!("could not open FLAC file: {error}"))?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
     let mut hint = Hint::new();
     hint.with_extension("flac");
-    let format_options = FormatOptions {
-        enable_gapless: true,
-        ..Default::default()
-    };
-
-    let probed = get_probe()
-        .format(&hint, source, &format_options, &MetadataOptions::default())
+    let mut format_reader = get_probe()
+        .probe(
+            &hint,
+            source,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
         .map_err(|error| format!("could not parse FLAC container: {error}"))?;
-    let mut format_reader = probed.format;
 
     let (track_id, codec_params) = {
         let track = format_reader
-            .default_track()
+            .default_track(TrackType::Audio)
             .ok_or_else(|| "FLAC file has no default audio track".to_string())?;
-        if track.codec_params.codec != CODEC_TYPE_FLAC {
+        let params = track
+            .codec_params
+            .as_ref()
+            .ok_or_else(|| "FLAC audio track has no codec parameters".to_string())?
+            .audio()
+            .ok_or_else(|| "FLAC track does not contain audio codec parameters".to_string())?
+            .clone();
+        if params.codec != CODEC_ID_FLAC {
             return Err("input is not a FLAC audio stream".to_string());
         }
-        (track.id, track.codec_params.clone())
+        (track.id, params)
     };
 
     let sample_rate = codec_params
@@ -120,6 +148,7 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
         .ok_or_else(|| "FLAC stream does not declare its bit depth".to_string())?;
     let channels = codec_params
         .channels
+        .as_ref()
         .ok_or_else(|| "FLAC stream does not declare its channel layout".to_string())?
         .count();
 
@@ -141,22 +170,20 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
         sample_rate,
         bits_per_sample,
         channels,
-        total_frames: codec_params.n_frames,
+        total_frames: None,
     };
     sender
         .send(DecodeMessage::Info(info.clone()))
         .map_err(|_| "playback stopped before FLAC decoding began".to_string())?;
 
     let mut decoder = get_codecs()
-        .make(&codec_params, &DecoderOptions::default())
+        .make_audio_decoder(&codec_params, &AudioDecoderOptions::default().verify(true))
         .map_err(|error| format!("could not initialize FLAC decoder: {error}"))?;
 
     loop {
         let packet = match format_reader.next_packet() {
-            Ok(packet) => packet,
-            Err(SymphoniaError::IoError(error)) if error.kind() == ErrorKind::UnexpectedEof => {
-                break;
-            }
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(SymphoniaError::ResetRequired) => {
                 decoder.reset();
                 continue;
@@ -164,7 +191,7 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
             Err(error) => return Err(format!("FLAC demux failed: {error}")),
         };
 
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
 
@@ -181,50 +208,97 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
             .map_err(|_| "playback stopped while FLAC decoding was active".to_string())?;
     }
 
+    let verification = decoder.finalize().verify_ok;
+    if verification == Some(false) {
+        return Err("FLAC STREAMINFO MD5 verification failed".to_string());
+    }
     sender
-        .send(DecodeMessage::End)
+        .send(DecodeMessage::End {
+            md5_verified: verification,
+        })
         .map_err(|_| "playback stopped before FLAC end-of-stream".to_string())?;
     Ok(())
 }
 
-fn pack_decoded(decoded: AudioBufferRef<'_>, info: &FlacInfo) -> Result<PcmChunk, String> {
+fn pack_decoded(decoded: GenericAudioBufferRef<'_>, info: &FlacInfo) -> Result<PcmChunk, String> {
     let frames = decoded.frames();
-    let spec = *decoded.spec();
-    if spec.rate != info.sample_rate || spec.channels.count() != info.channels {
+    let spec = decoded.spec();
+    if spec.rate() != info.sample_rate || spec.channels().count() != info.channels {
         return Err(
             "FLAC decoder changed the source rate or channel layout unexpectedly".to_string(),
         );
     }
 
+    let expected_bytes = frames
+        .checked_mul(info.channels)
+        .and_then(|samples| samples.checked_mul((info.bits_per_sample / 8) as usize))
+        .ok_or_else(|| "decoded FLAC packet size overflow".to_string())?;
     let (format, bytes) = match decoded {
-        AudioBufferRef::S16(buffer) if info.bits_per_sample == 16 => {
-            let mut raw = RawSampleBuffer::<i16>::new(buffer.capacity() as u64, *buffer.spec());
-            raw.copy_interleaved_ref(AudioBufferRef::S16(buffer));
-            (PcmFormat::S16, raw.as_bytes().to_vec())
+        GenericAudioBufferRef::S16(buffer) if info.bits_per_sample == 16 => {
+            let mut bytes = vec![0_u8; expected_bytes];
+            buffer.copy_bytes_interleaved(&mut bytes[..]);
+            (PcmFormat::S16, bytes)
         }
-        AudioBufferRef::S24(buffer) if info.bits_per_sample == 24 => {
-            let mut raw = RawSampleBuffer::<i24>::new(buffer.capacity() as u64, *buffer.spec());
-            raw.copy_interleaved_ref(AudioBufferRef::S24(buffer));
-            (PcmFormat::S24, raw.as_bytes().to_vec())
+        GenericAudioBufferRef::S24(buffer) if info.bits_per_sample == 24 => {
+            let mut bytes = vec![0_u8; expected_bytes];
+            buffer.copy_bytes_interleaved(&mut bytes[..]);
+            (PcmFormat::S24, bytes)
         }
-        AudioBufferRef::S32(buffer) if info.bits_per_sample == 32 => {
-            let mut raw = RawSampleBuffer::<i32>::new(buffer.capacity() as u64, *buffer.spec());
-            raw.copy_interleaved_ref(AudioBufferRef::S32(buffer));
-            (PcmFormat::S32, raw.as_bytes().to_vec())
+        GenericAudioBufferRef::S32(buffer) if matches!(info.bits_per_sample, 16 | 24 | 32) => {
+            // Symphonia's FLAC decoder stores decoded samples in S32 and left-aligns
+            // sub-32-bit source samples (e.g. 24-bit PCM occupies bits 31..8).
+            // Shift them back to their encoded integer width before packing. This is
+            // an exact representation change: the discarded low bits are decoder-added zeros.
+            let left = buffer
+                .plane(0)
+                .ok_or_else(|| "FLAC decoder omitted the left channel".to_string())?;
+            let right = buffer
+                .plane(1)
+                .ok_or_else(|| "FLAC decoder omitted the right channel".to_string())?;
+            let mut bytes = Vec::with_capacity(expected_bytes);
+            for frame in 0..frames {
+                for sample in [left[frame], right[frame]] {
+                    let padding_bits = 32 - info.bits_per_sample;
+                    if padding_bits > 0 {
+                        let padding_mask = (1_u32 << padding_bits) - 1;
+                        if (sample as u32) & padding_mask != 0 {
+                            return Err(format!(
+                                "FLAC decoder produced non-zero low-order padding bits for {}-bit source PCM; refusing a potentially lossy pack",
+                                info.bits_per_sample
+                            ));
+                        }
+                    }
+                    match info.bits_per_sample {
+                        16 => {
+                            let value = (sample >> 16) as i16;
+                            bytes.extend_from_slice(&value.to_le_bytes());
+                        }
+                        24 => {
+                            let value = sample >> 8;
+                            bytes.extend_from_slice(&value.to_le_bytes()[..3]);
+                        }
+                        32 => bytes.extend_from_slice(&sample.to_le_bytes()),
+                        _ => unreachable!("bit depth validated before decoding"),
+                    }
+                }
+            }
+            let format = match info.bits_per_sample {
+                16 => PcmFormat::S16,
+                24 => PcmFormat::S24,
+                32 => PcmFormat::S32,
+                _ => unreachable!("bit depth validated before decoding"),
+            };
+            (format, bytes)
         }
         _ => {
             return Err(format!(
-                "FLAC decoder output sample format does not match the source's {}-bit integer PCM; refusing implicit conversion",
+                "FLAC decoder output sample format does not match source bit depth {}; refusing implicit conversion",
                 info.bits_per_sample
             ));
         }
     };
 
-    let expected_bytes = frames
-        .checked_mul(info.channels)
-        .and_then(|samples| samples.checked_mul(format.bytes_per_sample()))
-        .ok_or_else(|| "decoded FLAC packet size overflow".to_string())?;
-    if bytes.len() < expected_bytes {
+    if bytes.len() != expected_bytes {
         return Err(format!(
             "FLAC decoder returned {} bytes for a packet requiring {expected_bytes}",
             bytes.len()
@@ -234,7 +308,7 @@ fn pack_decoded(decoded: AudioBufferRef<'_>, info: &FlacInfo) -> Result<PcmChunk
     Ok(PcmChunk {
         format,
         frames,
-        bytes: bytes[..expected_bytes].to_vec(),
+        bytes,
     })
 }
 
@@ -308,7 +382,14 @@ mod tests {
                         }
                     }
                 }
-                DecodeMessage::End => break,
+                DecodeMessage::End { md5_verified } => {
+                    assert_eq!(
+                        md5_verified,
+                        Some(true),
+                        "fixture STREAMINFO MD5 should verify"
+                    );
+                    break;
+                }
                 DecodeMessage::Error(error) => panic!("fixture decode failed: {error}"),
                 DecodeMessage::Info(_) => panic!("decoder sent metadata twice"),
             }

@@ -133,7 +133,6 @@ Exclusive mode alone, a 24-bit UI badge, or a successful format probe is not pro
 
 Tests should use controlled fixtures/mocks for deterministic behavior plus a small set of real upstream smoke tests. Real upstream tests are inherently volatile and should not be the only gate.
 
-
 ### Add-on and history integration tests
 
 - The add-on can be left unconfigured; YouTube search and playback continue to work.
@@ -198,9 +197,9 @@ For each manual/hardware test, record:
 
 ## 12. Native FLAC / high-resolution acceptance gate
 
-- Decode a generated stereo 24-bit / 192 kHz FLAC without resampling or float32 conversion.
+- Decode a generated stereo 24-bit / 192 kHz FLAC without resampling or float32 conversion. Verify frame count, stereo channel distinction, exact packed S24 frame size, and STREAMINFO MD5 when present. The current synthetic fixture passes this decoder-side check.
 - Verify the decoder's 24-bit samples are packed little-endian, frame-aligned, and preserve the fixture's expected sample values.
-- Verify WASAPI accepts the exact 192000 Hz / packed 24-bit integer / stereo exclusive format. Do not treat a positive probe alone as successful initialization.
+- [ ] Verify WASAPI accepts and initializes the exact 192000 Hz / packed 24-bit integer / stereo exclusive format. Do not treat a positive probe alone as successful initialization.
 - If the endpoint rejects the exact source format, playback must stop with a clear error; it must not silently fall back to 48 kHz shared-mode float output.
 - Confirm no system-volume changes, channel swaps, or stale samples occur.
 - Test the final buffer drain using WASAPI padding and a timeout, not a fixed delay.

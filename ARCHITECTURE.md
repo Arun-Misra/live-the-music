@@ -22,7 +22,6 @@ The target is a native Rust application core in the Tauri process. Kotlin/JVM is
 
 Extraction runs in Rust behind internal interfaces. JavaScript execution for YouTube player-script transformations, if required, is isolated behind a narrow adapter so the JS engine can be replaced without coupling it to HTTP, playback state, or the UI.
 
-
 ## 2. Component responsibilities
 
 ### React + TypeScript UI
@@ -77,7 +76,6 @@ Keep the extractor independent from WASAPI and the real-time output path. HTTP, 
 
 The old Kotlin/Compose code remains read-only during the rewrite. Use it to inventory request behavior, fallback order, headers, authentication, parsing edge cases and regression scenarios. Do not launch or bundle a JVM service in the new runtime architecture.
 
-
 ### Tauri boundary
 
 Expose only a narrow, typed set of commands. Emit structured events for playback state, progress, device changes, and errors. Validate inputs and keep permissions/capabilities minimal. A frontend reload must not orphan playback or create duplicate sessions.
@@ -119,7 +117,6 @@ Requirements:
 
 Tauri IPC remains only the UI-to-Rust boundary. Do not expose arbitrary HTTP or script-execution primitives to the frontend.
 
-
 ## 5. Playback state model
 
 Proposed states: Idle, Resolving, Buffering, Playing, Paused, Seeking, Stopping, Ended, RecoveringDevice, Failed.
@@ -145,7 +142,7 @@ Track these separately:
 
 A label such as “24-bit/96 kHz” must identify the stage it describes. Do not infer hardware output from source metadata or a successful format probe.
 
-For 24-bit/192 kHz FLAC, attempt the exact 24-bit integer / 192 kHz stereo format in WASAPI exclusive mode; if the endpoint rejects it, report the failure rather than silently resampling or narrowing. Exclusive mode alone is not proof of bit-perfect output. Verification requires a documented signal path and a suitable digital test method. Gain, normalization, EQ, resampling, or channel remixing must be disclosed and tested.
+For 24-bit/192 kHz FLAC, Symphonia's decoder emits left-aligned S32 values; the decode stage must repack those values into signed packed 24-bit PCM without float conversion, preserving the original 24 significant bits. Then attempt the exact 24-bit integer / 192 kHz stereo format in WASAPI exclusive mode; if the endpoint rejects it, report the failure rather than silently resampling or narrowing.
 
 ## 7. Error and observability model
 
@@ -201,7 +198,6 @@ This is a target layout, not an instruction to create every directory immediatel
     └── docs/
         ├── troubleshooting.md
         └── packaging.md
-
 
 ## 10. Open architecture questions
 

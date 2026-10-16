@@ -46,13 +46,13 @@ This is a provisional architecture decision, not a claim that the stack automati
 - [x] Passed the short WASAPI stop/reset/restart smoke test on Realtek.
 - [x] Pinned and tested `wasapi 0.26.0`; the audio POC previously passed 14 tests before the FLAC decoder work began.
 - [x] Implemented the first native FLAC decoder/output path in source: bounded producer queue, source-format metadata, 16/24/32-bit integer PCM packets, and exact-format exclusive WASAPI negotiation.
-- [ ] Fetch Symphonia only after explicit authorization, then compile and fix the FLAC decoder integration.
+- [x] Fetched Symphonia 0.6.1 and its Cargo dependencies after authorization; adapted to the 0.6.1 API, compiled, and passed 16 unit tests including a stereo 24-bit/192 kHz FLAC decode with STREAMINFO MD5 verification.
 - [x] Generate a synthetic 24-bit/192 kHz FLAC fixture with distinct left/right tones; metadata verified with ffprobe.
 - [ ] Verify 24/192 output with a digital comparison method before making any bit-perfect claim.
 - [ ] Test unsupported-format behavior, short files, end-of-stream drain, repeat start/stop, and the external USB DAC when available.
 - [ ] Complete the audio POC acceptance matrix before building the full Tauri/React UI.
 
-The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. The current FLAC path is not yet compiled or hardware-verified. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.
+The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. The native FLAC path compiles and its 24-bit/192 kHz synthetic fixture passes decoder, channel-order, frame-count, packed-S24-size, and available STREAMINFO MD5 checks. Actual WASAPI exclusive initialization and audible output remain to be verified. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.
 
 ## Product naming
 

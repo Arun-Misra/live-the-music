@@ -1,7 +1,7 @@
 # LiveTheMusic — Current Status
 
-**Last updated:** 2026-10-16 (native FLAC playback implementation started)
-**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. A native FLAC decoder/output path has now been added to the source, using Symphonia provisionally and a bounded decoder-worker queue. It requests exact-format WASAPI exclusive output to preserve the FLAC sample rate and integer sample depth. The new FLAC code is **not yet compiled or hardware-tested** because Symphonia is not cached and no dependency fetch has been authorized.
+**Last updated:** 2026-10-16 (Symphonia integration compiles; FLAC fixture tests pass)
+**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 16 tests pass, including decoding the synthetic stereo 24-bit/192 kHz fixture and verifying its STREAMINFO MD5. Exact-format WASAPI exclusive initialization and audible FLAC playback have not yet been verified.
 
 ## Current objective
 
@@ -25,9 +25,9 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 - [x] Created the standalone Rust/WASAPI POC and pinned `wasapi 0.26.0`.
 - [x] The WASAPI diagnostic passed on `Speakers (Realtek(R) Audio)`; the user confirmed the left/right routing.
 - [x] The short stop/reset/restart lifecycle smoke test passed on Realtek.
-- [x] The earlier POC passed `cargo check --locked`, `cargo fmt -- --check`, and 14 unit tests before the FLAC integration edits.
+- [x] The earlier POC passed `cargo check --locked`, `cargo fmt -- --check`, and 14 unit tests before FLAC integration.
 - [x] The prior WAV fixture played through the shared 48 kHz float32 stream at the API level. This was diagnostic-only and is not the product playback design.
-- [x] Added Symphonia 0.6.1 as a provisional dependency and created a native FLAC decode worker that queues typed S16/S24/S32 packets.
+- [x] Added Symphonia 0.6.1 as the native FLAC decoder and created a bounded decode worker. Symphonia's FLAC decoder emits left-aligned S32 samples; source 16/24-bit values are explicitly shifted back and packed as S16/S24 without dropping source precision.
 - [x] Added an exact-format WASAPI exclusive playback path with no app-side resampling, downmixing, or bit-depth conversion, plus padding-based drain logic.
 - [x] Reviewed all 11 Markdown files under `desktop-next/` before starting this milestone and updated the audio/decoder documents to reflect the FLAC-first requirement.
 
@@ -37,26 +37,24 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 - Preserve source sample rate and integer PCM depth. Stereo 24-bit / 192 kHz should request packed 24-bit integer PCM at 192000 Hz.
 - Negotiate the exact format in WASAPI exclusive mode. If the endpoint refuses it, fail clearly; do not silently fall back to 48 kHz shared-mode float.
 - Do not change system volume. Do not claim bit-perfect output until a suitable digital comparison validates the end-to-end path.
-- Symphonia's API/decoder behavior, FLAC fixture handling, packed S24 bytes, exact WASAPI initialization, and actual audio output remain unverified.
+- Symphonia's 24-bit/192 kHz fixture decode, frame count, stereo distinction, packed S24 byte count, and STREAMINFO MD5 verification pass. Exact-format WASAPI initialization succeeds and reports a 1920-frame buffer, but the first full-buffer write fails with HRESULT `0x88890016` (`AUDCLNT_E_BUFFER_SIZE_ERROR`). Audible output is not yet verified.
 
 ## Environment and dependency status
 
 - Rust/Cargo 1.99.1, stable MSVC toolchain, and x86_64-pc-windows-msvc target are available.
 - `wasapi 0.26.0` and its dependencies were fetched previously after explicit authorization.
-- `cargo check --offline` now stops at `no matching package named symphonia found`; Symphonia is not cached.
-- No online dependency fetch has been attempted for Symphonia. Request explicit authorization before fetching it and its transitive dependencies.
+- Symphonia 0.6.1 and its 11 resolved package additions have been fetched; `Cargo.lock` is updated. `cargo check --locked` passes and `cargo test --locked` passes 16 tests.
+
 - The previous Windows format probe reported Realtek exclusive-mode PCM support at 24-bit / 192 kHz, but this is only capability-probe evidence, not proof that the Rust stream initializes or outputs bit-perfect audio.
 - The USB DAC did not appear in the last endpoint enumeration and remains untested.
 
 ## Next steps
 
-1. Obtain authorization to fetch Symphonia and its transitive Cargo dependencies.
-2. Run formatting/build checks and resolve API/type errors.
-3. Generate a synthetic stereo 24-bit / 192 kHz FLAC fixture with distinct left/right test tones; do not use copyrighted music as a fixture.
-4. Verify the decoder preserves sample count, sample rate, channel order, bit depth, and packed S24 sample values.
-5. Run exact-format WASAPI exclusive playback on Realtek and verify the actual initialization/output; do not infer success from a format probe.
-6. Test short files, malformed/truncated FLAC, decoder errors, buffer starvation, stop/worker cancellation, and padding-based end-of-stream drain.
-7. Repeat on the USB DAC when available, then continue the POC acceptance matrix. Do not scaffold the full UI until the audio POC is substantially validated.
+1. Investigate the Realtek `AUDCLNT_E_BUFFER_SIZE_ERROR` on the first exclusive render-buffer write. Compare exclusive event-driven and polling modes, and validate correct frame-count semantics without adding shared-mode conversion.
+2. Add synthetic 16-bit and 32-bit FLAC fixtures and assert packed PCM sample values.
+3. Test short files, malformed/truncated FLAC, decoder errors, buffer starvation, stop/worker cancellation, and padding-based end-of-stream drain.
+4. Repeat on the USB DAC when available.
+5. Complete the documented audio POC acceptance matrix before scaffolding the full UI.
 
 ## Safety and Git
 
