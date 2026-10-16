@@ -236,19 +236,116 @@ fn open_exclusive_stream(
     }
 
     let (default_period, minimum_period) = audio_client.get_device_period()?;
-    let period_hns = default_period.max(minimum_period);
+    let requested_period_hns = default_period.max(minimum_period);
     println!(
-        "WASAPI exclusive periods: default={default_period}, minimum={minimum_period}, requested={period_hns} (100 ns units)"
+        "WASAPI exclusive periods: default={default_period}, minimum={minimum_period}, requested={requested_period_hns} (100 ns units)"
     );
-    let mode = StreamMode::EventsExclusive { period_hns };
-    audio_client.initialize_client(&desired_format, &Direction::Render, &mode)?;
+    let mode = StreamMode::EventsExclusive {
+        period_hns: requested_period_hns,
+    };
+    let actual_period_hns = match audio_client.initialize_client(
+        &desired_format,
+        &Direction::Render,
+        &mode,
+    ) {
+        Ok(()) => requested_period_hns,
+        Err(error) if format!("{error:?}").contains("0x88890019") => {
+            // Windows may require the exclusive event buffer to be aligned to
+            // the endpoint's hardware period. GetBufferSize reports the next
+            // aligned frame count after AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED.
+            let aligned_frames = audio_client.get_buffer_size().map_err(|buffer_error| {
+                io::Error::other(format!(
+                    "WASAPI requested aligned-buffer retry but GetBufferSize failed after {error:?}: {buffer_error:?}"
+                ))
+            })? as u64;
+            if aligned_frames == 0 {
+                return Err(io::Error::other(
+                    "WASAPI reported a zero-frame aligned buffer after AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED",
+                )
+                .into());
+            }
+            let aligned_period_hns = aligned_buffer_duration_hns(aligned_frames, info.sample_rate)?;
+            println!(
+                "WASAPI requested buffer was not frame-aligned; retrying with {aligned_frames} frames ({aligned_period_hns} x 100 ns)"
+            );
+
+            // Microsoft requires a fresh IAudioClient after this failure.
+            drop(audio_client);
+            let mut retry_client: AudioClient = device.get_iaudioclient()?;
+            match retry_client.is_supported(&desired_format, &ShareMode::Exclusive) {
+                Ok(None) => {}
+                Ok(Some(alternative)) => {
+                    return Err(io::Error::other(format!(
+                        "WASAPI aligned-buffer retry no longer confirms the exact source format; suggested {alternative:?}"
+                    ))
+                    .into());
+                }
+                Err(support_error) => {
+                    return Err(io::Error::other(format!(
+                        "WASAPI exact-format probe failed during aligned-buffer retry: {support_error:?}"
+                    ))
+                    .into());
+                }
+            }
+            let retry_mode = StreamMode::EventsExclusive {
+                period_hns: aligned_period_hns,
+            };
+            retry_client
+                .initialize_client(&desired_format, &Direction::Render, &retry_mode)
+                .map_err(|retry_error| {
+                    io::Error::other(format!(
+                        "WASAPI initialization still failed after aligned-buffer retry ({aligned_frames} frames / {aligned_period_hns} x 100 ns): {retry_error:?}"
+                    ))
+                })?;
+            audio_client = retry_client;
+            aligned_period_hns
+        }
+        Err(error) => {
+            return Err(io::Error::other(format!(
+                "WASAPI exclusive initialization failed for exact {} Hz / {}-bit / {}-channel PCM: {error:?}",
+                info.sample_rate, info.bits_per_sample, info.channels
+            ))
+            .into());
+        }
+    };
     println!(
-        "WASAPI initialized exclusive stream; buffer frames={}",
+        "WASAPI initialized exclusive stream; buffer frames={}, actual period={actual_period_hns} (100 ns units)",
         audio_client.get_buffer_size()?
     );
     let event = audio_client.set_get_eventhandle()?;
     let render_client = audio_client.get_audiorenderclient()?;
     Ok((audio_client, render_client, event, desired_format))
+}
+
+fn aligned_buffer_duration_hns(frames: u64, sample_rate: u32) -> Result<i64, Box<dyn Error>> {
+    if sample_rate == 0 {
+        return Err(io::Error::other("cannot align a WASAPI buffer for a zero sample rate").into());
+    }
+    let duration = (frames as f64 * 10_000_000.0 / f64::from(sample_rate)).round();
+    if !duration.is_finite() || duration < 1.0 || duration > i64::MAX as f64 {
+        return Err(io::Error::other("aligned WASAPI buffer duration is out of range").into());
+    }
+    Ok(duration as i64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::aligned_buffer_duration_hns;
+
+    #[test]
+    fn aligned_duration_matches_wasapi_frame_count() {
+        assert_eq!(aligned_buffer_duration_hns(444, 44_100).unwrap(), 100_680);
+        assert_eq!(aligned_buffer_duration_hns(960, 96_000).unwrap(), 100_000);
+        assert_eq!(
+            aligned_buffer_duration_hns(1_920, 192_000).unwrap(),
+            100_000
+        );
+    }
+
+    #[test]
+    fn aligned_duration_rejects_zero_sample_rate() {
+        assert!(aligned_buffer_duration_hns(444, 0).is_err());
+    }
 }
 
 fn receive_chunk(
