@@ -74,13 +74,14 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
 - [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
-- [x] Compile native FLAC decoder and pass all 20 tests, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file playback preparation, and truncated-FLAC error reporting.
+- [x] Compile native FLAC decoder and pass all 21 tests, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file playback, truncated-FLAC error reporting, and decoder-worker cancellation.
 - [x] Add synthetic 16-bit/44.1 kHz and 24-bit/96 kHz FLAC fixtures and validate decoded width, rate, frame count, stereo samples, and STREAMINFO MD5.
 - [ ] Add a genuine 32-bit FLAC fixture from a compatible encoder/source; FFmpeg's available FLAC encoder produced 24-bit output even when given S32 input.
 - [x] Verify the decoder emits packed little-endian S24 frames; the exact 192000 Hz / packed 24-bit stereo exclusive format is accepted and the playback command completes without conversion.
 - [x] Verify a 5 ms / 192 kHz / 24-bit FLAC decodes to 960 frames and completes playback by zero-filling only the unused tail of the required 1920-frame exclusive event buffer. The playback command completes with zero starvation observations.
 - [x] Verify a truncated FLAC produces a decoder error instead of a false end-of-stream success.
-- [ ] Test worker cancellation and repeated play/stop paths.
+- [x] Verify the decoder worker exits with an error when its bounded receiver is dropped during decode. Run the 5 ms / 24-bit / 192 kHz exclusive playback command twice consecutively; both starts and stops complete successfully.
+- [ ] Test device-loss recovery and unsupported-format behavior.
 
 ## Milestone 4 — Decode and playback pipeline
 

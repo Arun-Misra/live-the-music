@@ -423,6 +423,29 @@ mod tests {
     }
 
     #[test]
+    fn decoder_worker_stops_when_consumer_is_dropped() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-192k-s24.flac"));
+        let first = receive_message(&receiver, Duration::from_secs(5))
+            .expect("metadata channel should remain connected")
+            .expect("decoder should publish metadata");
+        assert!(
+            matches!(first, DecodeMessage::Info(_)),
+            "decoder should publish metadata before PCM"
+        );
+
+        // Dropping the bounded receiver must unblock a worker waiting to send
+        // another PCM chunk, rather than leaving a thread blocked indefinitely.
+        drop(receiver);
+        let worker_result = worker
+            .join()
+            .expect("decoder worker should not panic when playback is cancelled");
+        assert!(
+            worker_result.is_err(),
+            "worker should report that playback stopped when its receiver was dropped"
+        );
+    }
+
+    #[test]
     fn decodes_short_stereo_24_bit_192khz_fixture() {
         assert_simple_stereo_fixture("test-assets/stereo-192k-s24-short.flac", 192_000, 24, 960);
     }

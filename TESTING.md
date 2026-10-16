@@ -201,6 +201,8 @@ For each manual/hardware test, record:
 - [x] Decode additional stereo 16-bit / 44.1 kHz and 24-bit / 96 kHz fixtures; verify exact source rate/width, frame counts, duplicated channel samples, and STREAMINFO MD5.
 - [x] Decode a 5 ms / 192 kHz / 24-bit FLAC (960 frames) and run it through Realtek exclusive output; the 1920-frame packet is zero-padded at the tail and playback exits successfully.
 - [x] Truncate a valid FLAC fixture and verify the decoder returns an error rather than a successful end-of-stream.
+- [x] Drop the bounded decoder receiver mid-decode and verify the worker exits rather than blocking indefinitely.
+- [x] Run two consecutive short-file exclusive playback starts/stops on Realtek; both commands exit successfully.
 - [ ] Test a genuine 32-bit FLAC fixture. The available FFmpeg encoder emits 24-bit FLAC from S32 input and cannot supply this test.
 - Verify the decoder's 24-bit samples are packed little-endian, frame-aligned, and preserve the fixture's expected sample values.
 - [x] Realtek accepts and initializes the exact 192000 Hz / packed 24-bit integer / stereo exclusive format; the full-buffer write loop and playback command complete successfully. Physical audibility remains to be confirmed.

@@ -1,7 +1,7 @@
 # LiveTheMusic — Current Status
 
 **Last updated:** 2026-10-16 (24-bit/192 kHz FLAC playback command completes on Realtek)
-**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 20 tests pass, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file handling, and truncated-file error reporting. Exact-format Realtek exclusive initialization, full-buffer writes, and playback-command completion now pass; physical audibility and digital bit-perfect verification remain pending.
+**Overall status:** The earlier WASAPI diagnostic and short lifecycle smoke test passed on Realtek. Symphonia 0.6.1 and its dependencies are fetched and locked. The native FLAC decoder/output path compiles, and all 21 tests pass, covering 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file handling, truncated-file error reporting, and decoder-worker cancellation. Exact-format Realtek exclusive initialization, full-buffer writes, and playback-command completion now pass; physical audibility and digital bit-perfect verification remain pending.
 
 ## Current objective
 
@@ -43,7 +43,7 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 
 - Rust/Cargo 1.99.1, stable MSVC toolchain, and x86_64-pc-windows-msvc target are available.
 - `wasapi 0.26.0` and its dependencies were fetched previously after explicit authorization.
-- Symphonia 0.6.1 and its 11 resolved package additions have been fetched; `Cargo.lock` is updated. `cargo check --locked` passes and `cargo test --locked` passes 20 tests.
+- Symphonia 0.6.1 and its 11 resolved package additions have been fetched; `Cargo.lock` is updated. `cargo check --locked` passes and `cargo test --locked` passes 21 tests.
 
 - The previous Windows format probe reported Realtek exclusive-mode PCM support at 24-bit / 192 kHz, but this is only capability-probe evidence, not proof that the Rust stream initializes or outputs bit-perfect audio.
 - The USB DAC did not appear in the last endpoint enumeration and remains untested.
@@ -52,7 +52,7 @@ Build a separate Windows-first LiveTheMusic desktop player with Tauri 2 + React 
 
 1. Confirm the generated left-440 Hz/right-880 Hz tones are physically audible on the selected Realtek output; record the result without claiming bit-perfect output.
 2. Add a genuine 32-bit FLAC fixture from a compatible encoder/source and assert exact packed PCM sample values. The available FFmpeg encoder emitted 24-bit FLAC from S32 input, so that output is not valid 32-bit coverage.
-3. Test stop/worker cancellation, repeated start/stop, unsupported-format behavior, and broader buffer-starvation recovery. Short-file playback and truncated-FLAC rejection now pass.
+3. Test unsupported-format behavior, device-loss recovery, and broader buffer-starvation recovery. Worker cancellation and two consecutive short-file playback starts/stops now pass.
 4. Repeat on the USB DAC when available.
 5. Complete the documented audio POC acceptance matrix before scaffolding the full UI.
 
