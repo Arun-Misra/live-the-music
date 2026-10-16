@@ -9,6 +9,7 @@ mod codec_registry;
 mod decoder_check;
 mod flac;
 mod flac_playback;
+mod media_decoder;
 mod signal;
 #[cfg(test)]
 mod wav;

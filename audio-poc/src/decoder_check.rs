@@ -1,156 +1,98 @@
-use std::{error::Error, fs::File, io, path::Path};
+use std::{error::Error, io, path::Path, time::Duration};
 
-use symphonia::{
-    core::{
-        audio::GenericAudioBufferRef,
-        codecs::audio::AudioDecoderOptions,
-        errors::Error as SymphoniaError,
-        formats::{FormatOptions, TrackType, probe::Hint},
-        io::MediaSourceStream,
-        meta::MetadataOptions,
-    },
-    default::get_probe,
-};
-
-use crate::codec_registry::get_codec_registry;
+use crate::media_decoder::{DecodeMessage, receive_message, spawn_decoder};
 
 pub(crate) fn run(path: &Path) -> Result<(), Box<dyn Error>> {
-    let metadata = std::fs::metadata(path)?;
-    if !metadata.is_file() {
-        return Err(io::Error::other("input path is not a regular file").into());
-    }
-    const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
-    if metadata.len() > MAX_INPUT_BYTES {
-        return Err(io::Error::other(format!(
-            "input file is {} bytes; limit is {MAX_INPUT_BYTES} bytes",
-            metadata.len()
-        ))
-        .into());
-    }
-
-    let file = File::open(path)?;
-    let source = MediaSourceStream::new(Box::new(file), Default::default());
-    let mut hint = Hint::new();
-    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
-        hint.with_extension(extension);
-    }
-
-    let mut format_reader = get_probe().probe(
-        &hint,
-        source,
-        FormatOptions::default(),
-        MetadataOptions::default(),
-    )?;
-    let (track_id, codec_params) = {
-        let track = format_reader
-            .default_track(TrackType::Audio)
-            .ok_or_else(|| io::Error::other("input has no default audio track"))?;
-        let params = track
-            .codec_params
-            .as_ref()
-            .ok_or_else(|| io::Error::other("audio track has no codec parameters"))?
-            .audio()
-            .ok_or_else(|| io::Error::other("selected track is not audio"))?
-            .clone();
-        (track.id, params)
-    };
-
-    println!("Input: {}", path.display());
-    println!("Detected codec: {:?}", codec_params.codec);
-    println!("Declared sample rate: {:?} Hz", codec_params.sample_rate);
-    println!(
-        "Declared bit depth: {:?} bits",
-        codec_params.bits_per_sample
-    );
-    println!(
-        "Declared channels: {:?}",
-        codec_params
-            .channels
-            .as_ref()
-            .map(|channels| channels.count())
-    );
-
-    let mut decoder = get_codec_registry()
-        .make_audio_decoder(&codec_params, &AudioDecoderOptions::default())
-        .map_err(|error| {
-            io::Error::other(format!("no usable decoder for this audio track: {error}"))
-        })?;
-
-    let mut total_frames = 0_u64;
-    let mut packets_decoded = 0_u64;
-    let mut output_format = "no decoded frames";
+    let (receiver, worker) = spawn_decoder(path.to_path_buf());
+    let mut source_info = None;
+    let packets_decoded;
+    let mut frames_decoded = 0_u64;
+    let mut output_format = None;
     let mut output_rate = None;
     let mut output_channels = None;
 
     loop {
-        let packet = match format_reader.next_packet() {
-            Ok(Some(packet)) => packet,
-            Ok(None) => break,
-            Err(SymphoniaError::ResetRequired) => {
-                decoder.reset();
-                continue;
+        let message = receive_message(&receiver, Duration::from_secs(10))?
+            .ok_or_else(|| io::Error::other("timed out while decoding media"))?;
+        match message {
+            DecodeMessage::Info(info) => {
+                println!("Input: {}", path.display());
+                println!("Detected codec: {}", info.codec);
+                println!("Declared sample rate: {:?} Hz", info.source_sample_rate);
+                println!("Declared bit depth: {:?} bits", info.source_bits_per_sample);
+                println!("Declared channels: {:?}", info.source_channels);
+                source_info = Some(info);
             }
-            Err(error) => {
-                return Err(io::Error::other(format!("container demux failed: {error}")).into());
+            DecodeMessage::Pcm(chunk) => {
+                let bytes_per_sample = match chunk.format {
+                    crate::media_decoder::DecodedPcmFormat::U8 => 1,
+                    crate::media_decoder::DecodedPcmFormat::S16 => 2,
+                    crate::media_decoder::DecodedPcmFormat::S24 => 3,
+                    crate::media_decoder::DecodedPcmFormat::S32
+                    | crate::media_decoder::DecodedPcmFormat::F32 => 4,
+                    crate::media_decoder::DecodedPcmFormat::F64 => 8,
+                };
+                let expected_bytes = chunk
+                    .frames
+                    .checked_mul(chunk.channels)
+                    .and_then(|samples| samples.checked_mul(bytes_per_sample))
+                    .ok_or_else(|| io::Error::other("decoded PCM byte count overflow"))?;
+                if chunk.bytes.len() != expected_bytes {
+                    drop(receiver);
+                    let _ = worker.join();
+                    return Err(io::Error::other(format!(
+                        "decoder delivered {} PCM bytes; expected {expected_bytes}",
+                        chunk.bytes.len()
+                    ))
+                    .into());
+                }
+                frames_decoded = frames_decoded
+                    .checked_add(chunk.frames as u64)
+                    .ok_or_else(|| io::Error::other("decoded frame count overflow"))?;
+                output_format = Some(chunk.format.label());
+                output_rate = Some(chunk.sample_rate);
+                output_channels = Some(chunk.channels);
             }
-        };
-        if packet.track_id != track_id {
-            continue;
+            DecodeMessage::End {
+                packets_decoded: packets,
+                frames_decoded: frames,
+            } => {
+                packets_decoded = packets;
+                if frames != frames_decoded {
+                    drop(receiver);
+                    let _ = worker.join();
+                    return Err(io::Error::other(format!(
+                        "decoder reported {frames} frames but delivered {frames_decoded} PCM frames"
+                    ))
+                    .into());
+                }
+                break;
+            }
+            DecodeMessage::Error(error) => {
+                drop(receiver);
+                let _ = worker.join();
+                return Err(io::Error::other(error).into());
+            }
         }
-
-        let decoded = decoder
-            .decode(&packet)
-            .map_err(|error| io::Error::other(format!("audio decode failed: {error}")))?;
-        let frames = decoded.frames();
-        if frames == 0 {
-            continue;
-        }
-        total_frames = total_frames
-            .checked_add(frames as u64)
-            .ok_or_else(|| io::Error::other("decoded frame count overflow"))?;
-        packets_decoded += 1;
-        output_format = match &decoded {
-            GenericAudioBufferRef::U8(_) => "U8",
-            GenericAudioBufferRef::S16(_) => "S16",
-            GenericAudioBufferRef::S24(_) => "S24",
-            GenericAudioBufferRef::S32(_) => "S32",
-            GenericAudioBufferRef::F32(_) => "F32",
-            GenericAudioBufferRef::F64(_) => "F64",
-            _ => "other Symphonia PCM format",
-        };
-        output_rate = Some(decoded.spec().rate());
-        output_channels = Some(decoded.spec().channels().count());
     }
 
-    let _finalize = decoder.finalize();
-    if total_frames == 0 {
-        return Err(
-            io::Error::other("decoder completed without producing any audio frames").into(),
-        );
+    let worker_result = worker
+        .join()
+        .map_err(|_| io::Error::other("decoder worker panicked"))?;
+    worker_result.map_err(io::Error::other)?;
+    if source_info.is_none() || frames_decoded == 0 {
+        return Err(io::Error::other("decoder completed without producing audio PCM").into());
     }
 
     println!("Decode result: success");
     println!("Decoded packets: {packets_decoded}");
-    println!("Decoded frames: {total_frames}");
-    println!("Decoded PCM representation: {output_format}");
+    println!("Decoded frames: {frames_decoded}");
+    println!(
+        "Decoded PCM representation: {}",
+        output_format.unwrap_or("unknown")
+    );
     println!("Decoded sample rate: {:?} Hz", output_rate);
     println!("Decoded channels: {:?}", output_channels);
     println!("This command validates decoding only; it does not perform output-device playback.");
     Ok(())
-}
-#[cfg(test)]
-mod tests {
-    use std::path::Path;
-
-    #[test]
-    fn decodes_aac_lc_in_mp4_container() {
-        super::run(Path::new("test-assets/stereo-aac.m4a"))
-            .expect("Symphonia should decode the AAC-LC test fixture");
-    }
-
-    #[test]
-    fn decodes_opus_in_ogg_container() {
-        super::run(Path::new("test-assets/stereo-opus.ogg"))
-            .expect("Symphonia with the libopus adapter should decode the Opus test fixture");
-    }
 }

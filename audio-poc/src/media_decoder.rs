@@ -1,0 +1,393 @@
+use std::{
+    fs::File,
+    io,
+    path::{Path, PathBuf},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender},
+    thread,
+    time::Duration,
+};
+
+use symphonia::{
+    core::{
+        audio::{AudioBytes, GenericAudioBufferRef},
+        codecs::audio::{AudioDecoderOptions, well_known::CODEC_ID_FLAC},
+        errors::Error as SymphoniaError,
+        formats::{FormatOptions, TrackType, probe::Hint},
+        io::MediaSourceStream,
+        meta::MetadataOptions,
+    },
+    default::get_probe,
+};
+
+use crate::codec_registry::get_codec_registry;
+
+const MAX_INPUT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+const DECODE_QUEUE_CHUNKS: usize = 4;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DecodedPcmFormat {
+    U8,
+    S16,
+    S24,
+    S32,
+    F32,
+    F64,
+}
+
+impl DecodedPcmFormat {
+    fn bytes_per_sample(self) -> usize {
+        match self {
+            Self::U8 => 1,
+            Self::S16 => 2,
+            Self::S24 => 3,
+            Self::S32 | Self::F32 => 4,
+            Self::F64 => 8,
+        }
+    }
+
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::U8 => "U8",
+            Self::S16 => "S16",
+            Self::S24 => "S24",
+            Self::S32 => "S32",
+            Self::F32 => "F32",
+            Self::F64 => "F64",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct DecodedTrackInfo {
+    pub codec: String,
+    pub source_sample_rate: Option<u32>,
+    pub source_bits_per_sample: Option<u32>,
+    pub source_channels: Option<usize>,
+}
+
+#[derive(Debug)]
+pub(crate) struct DecodedPcmChunk {
+    pub format: DecodedPcmFormat,
+    pub sample_rate: u32,
+    pub channels: usize,
+    pub frames: usize,
+    /// Interleaved bytes in the decoder's native PCM sample representation.
+    /// This is decoded PCM, not necessarily the original source representation.
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub(crate) enum DecodeMessage {
+    Info(DecodedTrackInfo),
+    Pcm(DecodedPcmChunk),
+    End {
+        packets_decoded: u64,
+        frames_decoded: u64,
+    },
+    Error(String),
+}
+
+pub(crate) fn spawn_decoder(
+    path: PathBuf,
+) -> (
+    Receiver<DecodeMessage>,
+    thread::JoinHandle<Result<(), String>>,
+) {
+    let (sender, receiver) = mpsc::sync_channel(DECODE_QUEUE_CHUNKS);
+    let worker = thread::spawn(move || decode_file(&path, sender));
+    (receiver, worker)
+}
+
+pub(crate) fn receive_message(
+    receiver: &Receiver<DecodeMessage>,
+    timeout: Duration,
+) -> io::Result<Option<DecodeMessage>> {
+    match receiver.recv_timeout(timeout) {
+        Ok(message) => Ok(Some(message)),
+        Err(RecvTimeoutError::Timeout) => Ok(None),
+        Err(RecvTimeoutError::Disconnected) => Err(io::Error::other(
+            "decoder worker exited without an end-of-stream message",
+        )),
+    }
+}
+
+fn decode_file(path: &Path, sender: SyncSender<DecodeMessage>) -> Result<(), String> {
+    let result = decode_file_inner(path, &sender);
+    if let Err(error) = &result {
+        let _ = sender.send(DecodeMessage::Error(error.clone()));
+    }
+    result
+}
+
+fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<(), String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("could not inspect input file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("input path is not a regular file".to_string());
+    }
+    if metadata.len() > MAX_INPUT_BYTES {
+        return Err(format!(
+            "input file is {} bytes; limit is {MAX_INPUT_BYTES} bytes",
+            metadata.len()
+        ));
+    }
+
+    let file = File::open(path).map_err(|error| format!("could not open input file: {error}"))?;
+    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+        hint.with_extension(extension);
+    }
+
+    let mut format_reader = get_probe()
+        .probe(
+            &hint,
+            source,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|error| format!("could not parse media container: {error}"))?;
+
+    let (track_id, codec_params) = {
+        let track = format_reader
+            .default_track(TrackType::Audio)
+            .ok_or_else(|| "input has no default audio track".to_string())?;
+        let params = track
+            .codec_params
+            .as_ref()
+            .ok_or_else(|| "audio track has no codec parameters".to_string())?
+            .audio()
+            .ok_or_else(|| "selected track is not audio".to_string())?
+            .clone();
+
+        // Symphonia 0.6.1 has a confirmed 33-bit stereo side-channel bug in
+        // 32-bit FLAC decoding. Keep the strict FLAC playback guard in effect
+        // for every decoder entry point, including this generic pipeline.
+        if params.codec == CODEC_ID_FLAC
+            && params.bits_per_sample == Some(32)
+            && params
+                .channels
+                .as_ref()
+                .is_some_and(|channels| channels.count() == 2)
+        {
+            return Err(
+                "32-bit stereo FLAC is temporarily disabled: Symphonia 0.6.1 has a confirmed 33-bit stereo side-channel bug; refusing to decode."
+                    .to_string(),
+            );
+        }
+        (track.id, params)
+    };
+
+    let info = DecodedTrackInfo {
+        codec: format!("{:?}", codec_params.codec),
+        source_sample_rate: codec_params.sample_rate,
+        source_bits_per_sample: codec_params.bits_per_sample,
+        source_channels: codec_params
+            .channels
+            .as_ref()
+            .map(|channels| channels.count()),
+    };
+    sender
+        .send(DecodeMessage::Info(info))
+        .map_err(|_| "decoding cancelled before the first packet".to_string())?;
+
+    let is_flac = codec_params.codec == CODEC_ID_FLAC;
+    let mut decoder = get_codec_registry()
+        .make_audio_decoder(&codec_params, &AudioDecoderOptions::default().verify(true))
+        .map_err(|error| format!("no usable decoder for this audio track: {error}"))?;
+
+    let mut packets_decoded = 0_u64;
+    let mut frames_decoded = 0_u64;
+    loop {
+        let packet = match format_reader.next_packet() {
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
+            Err(SymphoniaError::ResetRequired) => {
+                decoder.reset();
+                continue;
+            }
+            Err(error) => return Err(format!("container demux failed: {error}")),
+        };
+        if packet.track_id != track_id {
+            continue;
+        }
+
+        let decoded = decoder
+            .decode(&packet)
+            .map_err(|error| format!("audio decode failed: {error}"))?;
+        let frames = decoded.frames();
+        if frames == 0 {
+            continue;
+        }
+
+        let spec = decoded.spec();
+        let format = match &decoded {
+            GenericAudioBufferRef::U8(_) => DecodedPcmFormat::U8,
+            GenericAudioBufferRef::S16(_) => DecodedPcmFormat::S16,
+            GenericAudioBufferRef::S24(_) => DecodedPcmFormat::S24,
+            GenericAudioBufferRef::S32(_) => DecodedPcmFormat::S32,
+            GenericAudioBufferRef::F32(_) => DecodedPcmFormat::F32,
+            GenericAudioBufferRef::F64(_) => DecodedPcmFormat::F64,
+            _ => {
+                return Err("decoder returned an unsupported PCM sample representation".to_string());
+            }
+        };
+        let channels = spec.channels().count();
+        let expected_bytes = frames
+            .checked_mul(channels)
+            .and_then(|samples| samples.checked_mul(format.bytes_per_sample()))
+            .ok_or_else(|| "decoded PCM chunk size overflow".to_string())?;
+        let mut bytes = vec![0_u8; expected_bytes];
+        match &decoded {
+            GenericAudioBufferRef::U8(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            GenericAudioBufferRef::S16(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            GenericAudioBufferRef::S24(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            GenericAudioBufferRef::S32(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            GenericAudioBufferRef::F32(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            GenericAudioBufferRef::F64(buffer) => buffer.copy_bytes_interleaved(&mut bytes),
+            _ => unreachable!("unsupported PCM representation rejected above"),
+        }
+        if bytes.len() != expected_bytes {
+            return Err(format!(
+                "decoder produced {} PCM bytes for a chunk requiring {expected_bytes}",
+                bytes.len()
+            ));
+        }
+
+        frames_decoded = frames_decoded
+            .checked_add(frames as u64)
+            .ok_or_else(|| "decoded frame count overflow".to_string())?;
+        packets_decoded = packets_decoded
+            .checked_add(1)
+            .ok_or_else(|| "decoded packet count overflow".to_string())?;
+
+        sender
+            .send(DecodeMessage::Pcm(DecodedPcmChunk {
+                format,
+                sample_rate: spec.rate(),
+                channels,
+                frames,
+                bytes,
+            }))
+            .map_err(|_| "decoding cancelled while producing PCM".to_string())?;
+    }
+
+    let verification = decoder.finalize().verify_ok;
+    if is_flac && verification == Some(false) {
+        return Err("FLAC STREAMINFO MD5 verification failed".to_string());
+    }
+    if frames_decoded == 0 {
+        return Err("decoder completed without producing any audio frames".to_string());
+    }
+
+    sender
+        .send(DecodeMessage::End {
+            packets_decoded,
+            frames_decoded,
+        })
+        .map_err(|_| "decoding cancelled before end of stream".to_string())?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{path::PathBuf, time::Duration};
+
+    use super::{DecodeMessage, DecodedPcmFormat, receive_message, spawn_decoder};
+
+    fn collect(
+        path: &str,
+    ) -> (
+        String,
+        Vec<(DecodedPcmFormat, u32, usize, usize, Vec<u8>)>,
+        u64,
+        u64,
+    ) {
+        let (receiver, worker) = spawn_decoder(PathBuf::from(path));
+        let mut codec = String::new();
+        let mut chunks = Vec::new();
+        let (packets, frames) = loop {
+            let message = receive_message(&receiver, Duration::from_secs(10))
+                .expect("receive should succeed")
+                .expect("decoder should send messages before timeout");
+            match message {
+                DecodeMessage::Info(info) => {
+                    codec = info.codec;
+                    assert!(info.source_sample_rate.is_some());
+                    assert!(info.source_channels.is_some());
+                }
+                DecodeMessage::Pcm(chunk) => {
+                    assert_eq!(
+                        chunk.bytes.len(),
+                        chunk.frames * chunk.channels * chunk.format.bytes_per_sample()
+                    );
+                    chunks.push((
+                        chunk.format,
+                        chunk.sample_rate,
+                        chunk.channels,
+                        chunk.frames,
+                        chunk.bytes,
+                    ));
+                }
+                DecodeMessage::End {
+                    packets_decoded,
+                    frames_decoded,
+                } => break (packets_decoded, frames_decoded),
+                DecodeMessage::Error(error) => panic!("decode failed: {error}"),
+            }
+        };
+
+        worker
+            .join()
+            .expect("decoder worker should not panic")
+            .expect("decode worker should succeed");
+        (codec, chunks, packets, frames)
+    }
+
+    #[test]
+    fn streams_aac_lc_as_float_pcm_chunks() {
+        let (codec, chunks, packets, frames) = collect("test-assets/stereo-aac.m4a");
+        assert!(!codec.is_empty());
+        assert!(!chunks.is_empty());
+        assert!(packets > 0);
+        assert_eq!(frames, 46_080);
+        assert_eq!(
+            frames,
+            chunks.iter().map(|chunk| chunk.3 as u64).sum::<u64>()
+        );
+        assert!(chunks.iter().all(|chunk| {
+            chunk.0 == DecodedPcmFormat::F32 && chunk.1 == 44_100 && chunk.2 == 2
+        }));
+    }
+
+    #[test]
+    fn streams_opus_as_float_pcm_chunks() {
+        let (codec, chunks, packets, frames) = collect("test-assets/stereo-opus.ogg");
+        assert!(!codec.is_empty());
+        assert!(!chunks.is_empty());
+        assert!(packets > 0);
+        assert_eq!(frames, 48_000);
+        assert_eq!(
+            frames,
+            chunks.iter().map(|chunk| chunk.3 as u64).sum::<u64>()
+        );
+        assert!(chunks.iter().all(|chunk| {
+            chunk.0 == DecodedPcmFormat::F32 && chunk.1 == 48_000 && chunk.2 == 2
+        }));
+    }
+}
+
+#[test]
+fn rejects_32_bit_stereo_flac_before_decoding() {
+    let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-48k-s32.flac"));
+    let message = receive_message(&receiver, Duration::from_secs(10))
+        .expect("receive should succeed")
+        .expect("decoder should report the guarded input");
+    match message {
+        DecodeMessage::Error(error) => {
+            assert!(error.contains("32-bit stereo FLAC is temporarily disabled"));
+        }
+        other => panic!("expected guarded FLAC error, got {other:?}"),
+    }
+    assert!(worker.join().expect("worker should not panic").is_err());
+}
