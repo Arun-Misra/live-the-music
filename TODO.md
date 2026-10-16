@@ -52,15 +52,15 @@ This file is the actionable task list. Keep task states current; do not mark a t
 
 ## Milestone 3 — Audio proof of concept
 
-- [~] Scaffold the standalone Rust audio POC independent of Tauri (Cargo manifest and shared-mode WASAPI diagnostic source created; compile/runtime validation pending).
+- [x] Scaffold the standalone Rust audio POC independent of Tauri; fetched/locked wasapi 0.26.0, compiled and ran the harness.
 - [ ] Add structured diagnostic logging and documented error taxonomy.
-- [~] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; verify against real endpoints after the dependency build.
+- [x] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; enumerated active endpoints and selected Realtek explicitly.
 - [ ] Probe and report supported formats without falsely claiming they were negotiated.
-- [~] Implement shared-mode, event-driven stream initialization and shutdown; verify on hardware after the dependency build.
+- [x] Implement shared-mode, event-driven stream initialization and shutdown; 10-second Realtek diagnostic completed without a reported WASAPI error.
 - [ ] Open and close an exclusive-mode stream where supported.
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
-- [~] Implement a 10-second left-only, right-only, stereo, silence and low-level impulse signal sequence with PCM unit tests; compile, run unit tests and verify physical routing after the dependency build.
-- [ ] Verify frame alignment and channel ordering.
+- [~] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all 6 PCM unit tests pass, physical left/right routing awaits listening confirmation.
+- [~] Verify frame alignment and channel ordering (frame alignment and generated interleaving pass unit tests; physical channel ordering still needs confirmation).
 - [ ] Play known local WAV/PCM test assets.
 - [ ] Implement bounded PCM buffering and define producer/consumer ownership.
 - [ ] Implement start, stop, pause, resume and flush semantics.
@@ -197,7 +197,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 
 - [x] Create AUDIO_POC_SPEC.md with the standalone harness scope, signal fixtures, mode matrix, diagnostics contract, pass criteria and stop conditions.
 - [x] Verify the installed Rust stable MSVC toolchain and target using absolute executable paths.
-- [ ] Verify the exact published wasapi crate version/API and compile a minimal probe before pinning the dependency; then implement only the standalone audio POC.
+- [x] Fetch and lock wasapi 0.26.0, verify its API by compiling the actual POC, fix API mismatches, and run the endpoint-list and Realtek playback commands.
 
 ## WASAPI API research update
 

@@ -26,6 +26,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     // WASAPI is a COM API. Initialize COM on this thread and report failure.
     initialize_mta()
+        .ok()
         .map_err(|e| io::Error::other(format!("COM MTA initialization failed: {e:?}")))?;
 
     let enumerator = DeviceEnumerator::new()?;
@@ -122,8 +123,8 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
         32,
         32,
         &SampleType::Float,
-        SAMPLE_RATE,
-        CHANNELS as u16,
+        SAMPLE_RATE as usize,
+        CHANNELS,
         None,
     );
     let block_align = desired_format.get_blockalign() as usize;
@@ -132,6 +133,7 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
     println!("Device shared-mode mix format: {mix_format:?}");
     println!("Requested application stream format: {desired_format:?}");
     println!("Requested sample rate: {SAMPLE_RATE} Hz; channels: {CHANNELS}; format: float32");
+    println!("Requested block alignment: {block_align} bytes per frame");
     println!("Device period: default={default_period} x 100ns, minimum={minimum_period} x 100ns");
     println!("Opening shared-mode event-driven stream; automatic conversion enabled.");
 
