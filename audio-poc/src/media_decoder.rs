@@ -344,8 +344,45 @@ mod tests {
         (codec, chunks, packets, frames)
     }
 
+    fn assert_stereo_channels_are_preserved(
+        chunks: &[(DecodedPcmFormat, u32, usize, usize, Vec<u8>)],
+    ) {
+        let mut left_peak = 0.0_f32;
+        let mut right_peak = 0.0_f32;
+        let mut different_frames = 0_u64;
+
+        for (format, _, channels, frames, bytes) in chunks {
+            assert_eq!(*format, DecodedPcmFormat::F32);
+            assert_eq!(*channels, 2);
+            assert_eq!(bytes.len(), frames * channels * 4);
+            for frame in 0..*frames {
+                let offset = frame * 8;
+                let left = f32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
+                let right = f32::from_le_bytes(bytes[offset + 4..offset + 8].try_into().unwrap());
+                left_peak = left_peak.max(left.abs());
+                right_peak = right_peak.max(right.abs());
+                if (left - right).abs() > 1.0e-5 {
+                    different_frames += 1;
+                }
+            }
+        }
+
+        assert!(
+            left_peak > 1.0e-4,
+            "left channel should contain decoded signal"
+        );
+        assert!(
+            right_peak > 1.0e-4,
+            "right channel should contain decoded signal"
+        );
+        assert!(
+            different_frames > 0,
+            "left and right channels should not be identical"
+        );
+    }
+
     #[test]
-    fn streams_aac_lc_as_float_pcm_chunks() {
+    fn streams_aac_lc_as_float_pcm_chunks_with_distinct_stereo_channels() {
         let (codec, chunks, packets, frames) = collect("test-assets/stereo-aac.m4a");
         assert!(!codec.is_empty());
         assert!(!chunks.is_empty());
@@ -358,10 +395,11 @@ mod tests {
         assert!(chunks.iter().all(|chunk| {
             chunk.0 == DecodedPcmFormat::F32 && chunk.1 == 44_100 && chunk.2 == 2
         }));
+        assert_stereo_channels_are_preserved(&chunks);
     }
 
     #[test]
-    fn streams_opus_as_float_pcm_chunks() {
+    fn streams_opus_as_float_pcm_chunks_with_distinct_stereo_channels() {
         let (codec, chunks, packets, frames) = collect("test-assets/stereo-opus.ogg");
         assert!(!codec.is_empty());
         assert!(!chunks.is_empty());
@@ -374,20 +412,21 @@ mod tests {
         assert!(chunks.iter().all(|chunk| {
             chunk.0 == DecodedPcmFormat::F32 && chunk.1 == 48_000 && chunk.2 == 2
         }));
+        assert_stereo_channels_are_preserved(&chunks);
     }
-}
 
-#[test]
-fn rejects_32_bit_stereo_flac_before_decoding() {
-    let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-48k-s32.flac"));
-    let message = receive_message(&receiver, Duration::from_secs(10))
-        .expect("receive should succeed")
-        .expect("decoder should report the guarded input");
-    match message {
-        DecodeMessage::Error(error) => {
-            assert!(error.contains("32-bit stereo FLAC is temporarily disabled"));
+    #[test]
+    fn rejects_32_bit_stereo_flac_before_decoding() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-48k-s32.flac"));
+        let message = receive_message(&receiver, Duration::from_secs(10))
+            .expect("receive should succeed")
+            .expect("decoder should report the guarded input");
+        match message {
+            DecodeMessage::Error(error) => {
+                assert!(error.contains("32-bit stereo FLAC is temporarily disabled"));
+            }
+            other => panic!("expected guarded FLAC error, got {other:?}"),
         }
-        other => panic!("expected guarded FLAC error, got {other:?}"),
+        assert!(worker.join().expect("worker should not panic").is_err());
     }
-    assert!(worker.join().expect("worker should not panic").is_err());
 }
