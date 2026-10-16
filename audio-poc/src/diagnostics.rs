@@ -83,15 +83,36 @@ pub(crate) fn classify_error(error: &(dyn Error + 'static)) -> ErrorCategory {
 
 pub(crate) fn emit_error(command: &str, error: &(dyn Error + 'static)) {
     let category = classify_error(error);
+    let message = error.to_string();
     let mut record = String::new();
     let _ = write!(
         &mut record,
-        "{{\"event\":\"command_failed\",\"command\":{},\"category\":{},\"message\":{}}}",
+        "{{\"event\":\"command_failed\",\"command\":{},\"category\":{},\"message\":{}",
         json_string(command),
         json_string(category.as_str()),
-        json_string(&error.to_string())
+        json_string(&message)
     );
+    if let Some(hresult) = find_hresult(&message) {
+        let _ = write!(&mut record, ",\"native_hresult\":{}", json_string(&hresult));
+    }
+    record.push('}');
     eprintln!("{record}");
+}
+
+fn find_hresult(message: &str) -> Option<String> {
+    let bytes = message.as_bytes();
+    bytes.windows(10).find_map(|window| {
+        if window[0] != b'0' || window[1] != b'x' {
+            return None;
+        }
+        if !window[2..].iter().all(u8::is_ascii_hexdigit) {
+            return None;
+        }
+        Some(format!(
+            "0x{}",
+            String::from_utf8_lossy(&window[2..]).to_ascii_uppercase()
+        ))
+    })
 }
 
 pub(crate) fn emit_event(event: &str, fields: &[(&str, String)]) {
@@ -143,5 +164,15 @@ mod tests {
             classify_error(&std::io::Error::other("exact format is not supported")),
             ErrorCategory::UnsupportedFormat
         );
+    }
+
+    #[test]
+    fn extracts_native_hresult_without_confusing_other_hex_values() {
+        assert_eq!(
+            find_hresult("WASAPI initialization failed: HRESULT 0x88890008"),
+            Some("0x88890008".to_string())
+        );
+        assert_eq!(find_hresult("sample rate 0x48000 was rejected"), None);
+        assert_eq!(find_hresult("no native error code was supplied"), None);
     }
 }
