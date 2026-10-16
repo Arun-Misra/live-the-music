@@ -170,12 +170,24 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
         audio_client.start_stream()?;
         stream_started = true;
         println!("FLAC playback started.");
+        let mut last_endpoint_check = Instant::now();
 
         while current.is_some() || !queue.is_empty() || !ended {
             event.wait_for_event(1000).map_err(|error| {
+                crate::diagnostics::emit_event(
+                    "wasapi_render_event_failed",
+                    &[
+                        ("pipeline", "native_flac".to_string()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+                crate::check_selected_endpoint_active(&device, "native_flac")?;
+                last_endpoint_check = Instant::now();
+            }
 
             if test_pause_resume && !pause_resume_tested {
                 audio_client.stop_stream().map_err(|error| {
@@ -368,6 +380,7 @@ pub(crate) fn soak_continuous(
     let mut buffer_frames_observed = 0_usize;
     let mut last_progress = Instant::now();
     let mut stop_requested = false;
+    let mut last_endpoint_check = Instant::now();
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
@@ -455,11 +468,22 @@ pub(crate) fn soak_continuous(
             }
 
             event.wait_for_event(1000).map_err(|error| {
+                crate::diagnostics::emit_event(
+                    "wasapi_render_event_failed",
+                    &[
+                        ("pipeline", "continuous_flac_soak".to_string()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
                 io::Error::other(format!(
                     "WASAPI continuous soak render event failed: {error:?}"
                 ))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+                crate::check_selected_endpoint_active(&device, "continuous_flac_soak")?;
+                last_endpoint_check = Instant::now();
+            }
 
             let (frames, wrote, starved) = write_event_buffer(
                 &render_client,
@@ -804,8 +828,15 @@ fn open_exclusive_format(
             .into());
         }
         Err(error) => {
+            let detail = format!("{error:?}");
+            if detail.contains("0x8889000E") {
+                return Err(io::Error::other(format!(
+                    "WASAPI exclusive mode is not allowed by this endpoint or the current system configuration (HRESULT 0x8889000E); the {format_description} format was not evaluated. No shared-mode or resampling fallback was attempted."
+                ))
+                .into());
+            }
             return Err(io::Error::other(format!(
-                "output device rejected exact exclusive PCM format ({format_description}): {error:?}. No shared-mode or resampling fallback was attempted."
+                "output device rejected exact exclusive PCM format ({format_description}): {detail}. No shared-mode or resampling fallback was attempted."
             ))
             .into());
         }
@@ -1100,6 +1131,16 @@ fn write_event_buffer(
     render_client
         .write_to_device(buffer_frames, &bytes, None)
         .map_err(|error| {
+            crate::diagnostics::emit_event(
+                "wasapi_buffer_write_failed",
+                &[
+                    ("pipeline", "native_flac".to_string()),
+                    ("buffer_frames", buffer_frames.to_string()),
+                    ("buffer_bytes", bytes.len().to_string()),
+                    ("required_full_packet", "true".to_string()),
+                    ("error", format!("{error:?}")),
+                ],
+            );
             io::Error::other(format!(
                 "exclusive event-driven write failed for the required full packet of {buffer_frames} frames ({} bytes): {error:?}",
                 bytes.len()

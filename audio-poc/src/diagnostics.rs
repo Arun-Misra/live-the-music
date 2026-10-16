@@ -5,6 +5,7 @@ pub(crate) enum ErrorCategory {
     InvalidInput,
     EndpointUnavailable,
     UnsupportedFormat,
+    ExclusiveModeUnavailable,
     DecoderFailure,
     BufferFailure,
     StreamLifecycle,
@@ -19,6 +20,7 @@ impl ErrorCategory {
             Self::InvalidInput => "invalid_input",
             Self::EndpointUnavailable => "endpoint_unavailable",
             Self::UnsupportedFormat => "unsupported_format",
+            Self::ExclusiveModeUnavailable => "exclusive_mode_unavailable",
             Self::DecoderFailure => "decoder_failure",
             Self::BufferFailure => "buffer_failure",
             Self::StreamLifecycle => "stream_lifecycle",
@@ -32,7 +34,9 @@ impl ErrorCategory {
 pub(crate) fn classify_error(error: &(dyn Error + 'static)) -> ErrorCategory {
     let message = error.to_string().to_ascii_lowercase();
 
-    if message.contains("timed out")
+    if message.contains("0x8889000e") || message.contains("exclusive mode is not allowed") {
+        ErrorCategory::ExclusiveModeUnavailable
+    } else if message.contains("timed out")
         || message.contains("timeout")
         || message.contains("no progress")
     {
@@ -44,7 +48,10 @@ pub(crate) fn classify_error(error: &(dyn Error + 'static)) -> ErrorCategory {
         ErrorCategory::Cancelled
     } else if message.contains("no render endpoint")
         || message.contains("device unavailable")
-        || message.contains("endpoint") && message.contains("not found")
+        || message.contains("endpoint")
+            && (message.contains("not found")
+                || message.contains("not active")
+                || message.contains("no longer active"))
     {
         ErrorCategory::EndpointUnavailable
     } else if message.contains("unsupported")
@@ -94,9 +101,29 @@ pub(crate) fn emit_error(command: &str, error: &(dyn Error + 'static)) {
     );
     if let Some(hresult) = find_hresult(&message) {
         let _ = write!(&mut record, ",\"native_hresult\":{}", json_string(&hresult));
+        if let Some(explanation) = explain_hresult(&hresult) {
+            let _ = write!(
+                &mut record,
+                ",\"native_hresult_explanation\":{}",
+                json_string(explanation)
+            );
+        }
     }
     record.push('}');
     eprintln!("{record}");
+}
+
+fn explain_hresult(hresult: &str) -> Option<&'static str> {
+    match hresult.to_ascii_uppercase().as_str() {
+        "0X8889000E" => {
+            Some("exclusive mode is not allowed by the endpoint or current system configuration")
+        }
+        "0X88890008" => Some("the requested audio format is unsupported"),
+        "0X8889000A" => Some("the endpoint is already in use"),
+        "0X88890004" => Some("the endpoint was invalidated or disconnected"),
+        "0X8889000F" => Some("WASAPI could not create the endpoint"),
+        _ => None,
+    }
 }
 
 fn find_hresult(message: &str) -> Option<String> {
@@ -163,6 +190,24 @@ mod tests {
         assert_eq!(
             classify_error(&std::io::Error::other("exact format is not supported")),
             ErrorCategory::UnsupportedFormat
+        );
+    }
+
+    #[test]
+    fn classifies_exclusive_mode_denial_separately_from_format_rejection() {
+        assert_eq!(
+            classify_error(&std::io::Error::other(
+                "WASAPI exclusive initialization failed: HRESULT 0x8889000E"
+            )),
+            ErrorCategory::ExclusiveModeUnavailable
+        );
+        assert_eq!(
+            explain_hresult("0x8889000E"),
+            Some("exclusive mode is not allowed by the endpoint or current system configuration")
+        );
+        assert_eq!(
+            explain_hresult("0x88890008"),
+            Some("the requested audio format is unsupported")
         );
     }
 

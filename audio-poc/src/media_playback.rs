@@ -186,12 +186,24 @@ pub(crate) fn play(
         audio_client.start_stream()?;
         stream_started = true;
         println!("Decoded media playback started.");
+        let mut last_endpoint_check = Instant::now();
 
         while current.is_some() || !queue.is_empty() || !ended {
             event.wait_for_event(1000).map_err(|error| {
+                crate::diagnostics::emit_event(
+                    "wasapi_render_event_failed",
+                    &[
+                        ("pipeline", info.codec.clone()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+                crate::check_selected_endpoint_active(&device, &info.codec)?;
+                last_endpoint_check = Instant::now();
+            }
 
             if test_pause_resume && !pause_resume_tested {
                 audio_client.stop_stream().map_err(|error| {
@@ -529,6 +541,16 @@ fn write_event_buffer(
     render_client
         .write_to_device(buffer_frames, &bytes, None)
         .map_err(|error| {
+            crate::diagnostics::emit_event(
+                "wasapi_buffer_write_failed",
+                &[
+                    ("pipeline", "decoded_media".to_string()),
+                    ("buffer_frames", buffer_frames.to_string()),
+                    ("buffer_bytes", bytes.len().to_string()),
+                    ("required_full_packet", "true".to_string()),
+                    ("error", format!("{error:?}")),
+                ],
+            );
             io::Error::other(format!(
                 "exclusive event-driven float write failed for full packet of {buffer_frames} frames ({} bytes): {error:?}",
                 bytes.len()

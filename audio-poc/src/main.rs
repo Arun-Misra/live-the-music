@@ -389,7 +389,7 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
     println!("Sample rate | Bit depth | Probe result");
     println!("------------|-----------|-------------");
 
-    for sample_rate in [44_100_u32, 48_000, 88_200, 96_000, 176_400, 192_000] {
+    'rates: for sample_rate in [44_100_u32, 48_000, 88_200, 96_000, 176_400, 192_000] {
         for bits in [16_u16, 24_u16] {
             let format = WaveFormat::new(
                 usize::from(bits),
@@ -404,13 +404,19 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
                 Ok(Some(alternative)) => {
                     format!("not exact; suggested alternative: {alternative:?}")
                 }
+                Err(error) if format!("{error:?}").contains("0x8889000E") => {
+                    "exclusive mode not allowed (HRESULT 0x8889000E); format candidates were not tested".to_string()
+                }
                 Err(error) => format!("rejected / probe error: {error:?}"),
             };
+            let exclusive_mode_unavailable = result.contains("0x8889000E");
             println!("{sample_rate:>11} | {bits:>9} | {result}");
             let outcome = if result == "exact format probe accepted" {
                 "exact_match_accepted"
             } else if result.starts_with("not exact;") {
                 "alternative_suggested"
+            } else if exclusive_mode_unavailable {
+                "exclusive_mode_unavailable"
             } else {
                 "rejected_or_probe_error"
             };
@@ -428,10 +434,63 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
                     ("detail", result),
                 ],
             );
+            if exclusive_mode_unavailable {
+                println!(
+                    "Exclusive mode is unavailable for this endpoint/configuration; remaining format candidates were not tested."
+                );
+                break 'rates;
+            }
         }
     }
 
     Ok(())
+}
+
+fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(), Box<dyn Error>> {
+    let name = device
+        .get_friendlyname()
+        .unwrap_or_else(|_| "<unavailable>".to_string());
+    let id = device
+        .get_id()
+        .unwrap_or_else(|_| "<unavailable>".to_string());
+    match device.get_state() {
+        Ok(state) if format!("{state:?}") == "Active" => Ok(()),
+        Ok(state) => {
+            let state_text = format!("{state:?}");
+            diagnostics::emit_event(
+                "render_endpoint_inactive",
+                &[
+                    ("pipeline", pipeline.to_string()),
+                    ("endpoint_name", name.clone()),
+                    ("endpoint_id", id.clone()),
+                    ("state", state_text.clone()),
+                    (
+                        "recovery",
+                        "reselect an active endpoint and restart playback".to_string(),
+                    ),
+                ],
+            );
+            Err(io::Error::other(format!(
+                "selected render endpoint '{name}' ({id}) is no longer active (state {state_text}); reselect an active endpoint and restart playback"
+            ))
+            .into())
+        }
+        Err(error) => {
+            diagnostics::emit_event(
+                "render_endpoint_state_check_failed",
+                &[
+                    ("pipeline", pipeline.to_string()),
+                    ("endpoint_name", name.clone()),
+                    ("endpoint_id", id.clone()),
+                    ("error", format!("{error:?}")),
+                ],
+            );
+            Err(io::Error::other(format!(
+                "failed to query selected render endpoint '{name}' ({id}) state: {error:?}"
+            ))
+            .into())
+        }
+    }
 }
 
 fn choose_device(

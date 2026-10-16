@@ -75,8 +75,8 @@ cargo test --locked
 - WASAPI exclusive event writes submit one complete endpoint buffer per event, gathering decoded frames across chunks and zero-filling only a final partial buffer. Final queued audio is drained for its known duration.
 - Realtek can return `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`; code obtains the aligned frame count, releases the failed client, and retries using a fresh client and aligned duration.
 - On the tested Realtek endpoint, exclusive F32 is rejected with HRESULT `0x88890008`. AAC/Opus playback explicitly converts decoded F32 to packed S24 at the same sample rate and channel count; it does not silently resample or fall back to shared mode.
-- Structured JSON-lines diagnostics include command errors, playback completion/failure, cancellation/failure stage, native HRESULT when recognizable, and cleanup failures. Session-level starvation observations are reported; detailed device-change notifications and full buffer-error counters still need work.
-- Windows Ctrl+C/Ctrl+Break is intercepted into a cancellation flag. Both FLAC and generic media metadata waits and prebuffer/decoder-chunk waits now poll cancellation at intervals of at most 25 ms, while preserving the original overall timeout. Render loops also check cancellation after event waits. This improves responsiveness during startup, but hardware Ctrl+C cleanup and all race paths still need manual validation.
+- Structured JSON-lines diagnostics include command errors, playback completion/failure, cancellation/failure stage, cleanup failures, and known native HRESULT explanations. `0x8889000E` is classified as `exclusive_mode_unavailable` (the format candidate was not evaluated); `0x88890008` is described as unsupported format. FLAC and generic-media render loops emit explicit WASAPI event-wait and full-buffer write failure events. During active playback, the selected endpoint state is polled every five seconds; inactive endpoints and state-query failures emit structured events and return an actionable error. This is polling, not native device notifications or automatic recovery.
+- Windows Ctrl+C/Ctrl+Break is intercepted into a cancellation flag. Both FLAC and generic media metadata waits and prebuffer/decoder-chunk waits poll cancellation at intervals of at most 25 ms, while preserving the original overall timeout. Render loops also check cancellation after event waits. The user explicitly said not to spend time on manual Ctrl+C playback validation; prioritize the connected USB DAC and remaining POC acceptance work.
 
 ### Useful source files
 
@@ -93,10 +93,11 @@ cargo test --locked
 
 ## 4. Current Git and verification state
 
-Latest known Git status before the continuous-soak implementation commit: changes in `audio-poc/src/flac.rs`, `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, and this context file. They belong in one implementation commit.
+Latest known Git status before the current diagnostics implementation commit: changes in `audio-poc/src/diagnostics.rs`, `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, `audio-poc/src/media_playback.rs`, and this context file. They belong in one implementation commit.
 
 Recent commits, newest first:
-- `08c789c Make media startup cancellation responsive` (includes the refreshed context and generic media cancellation change)
+- `9239797 Add continuous FLAC output soak`
+- `08c789c Make media startup cancellation responsive`
 - `632ceeb Make FLAC startup cancellation responsive`
 - `8ee7f58 Add bounded FLAC session soak`
 - `7725fb5 Report playback failures and cleanup errors`
@@ -108,7 +109,7 @@ Recent commits, newest first:
 - `c7ec3cd Add repeated FLAC lifecycle stress test`
 - `3316840 Add exact exclusive PCM format probe`
 
-Latest validation for the continuous-soak implementation: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (47 passed, 0 failed), `cargo run --locked -- --help`, and `git diff --check` passed. A new unit test decodes the checked-in S24/192 kHz fixture through the soak preflight path and confirms its expected frame count and size bound. The only warning remains the pre-existing unused `WavFile::source_sample_rate` method. The continuous soak has not been run against hardware yet; re-run tests after changes rather than relying on these counts.
+Latest validation after endpoint/HRESULT diagnostics changes: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (48 passed, 0 failed), and `git diff --check` passed. The USB DAC probe now reports exclusive mode unavailable instead of incorrectly implying every format was rejected. Its shared-mode signal and lifecycle tests passed. The one-minute continuous FLAC soak on Realtek passed with zero observed decoder starvation. A 30-minute soak attempt did not complete because the tool execution wrapper timed out; do not report it as a pass. The only compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
 
 ### Hardware evidence
 
@@ -119,9 +120,11 @@ Latest validation for the continuous-soak implementation: `cargo fmt -- --check`
 - Exact-format probe results at 88.2/176.4 kHz are not proof of actual initialized playback at those rates.
 - AAC-LC/MP4 at 44.1 kHz and Opus/Ogg at 48 kHz completed playback on Realtek using explicit F32-to-S24 conversion. Three-session stress runs for AAC and Opus passed previously.
 - A 10-session FLAC lifecycle stress run passed previously with zero starvation observations.
-- USB DAC `Speakers (AB13X USB Audio)` was unavailable in the latest enumeration and remains untested.
+- Connected USB DAC: `Speakers (AB13X USB Audio)`, ID `{0.0.0.00000000}.{c694ed78-242f-4612-bb22-f51ff1d5693f}`. Its shared-mode mix format is 48 kHz, stereo, float32. The 10-second shared-mode left/right/stereo/silence/impulse diagnostic completed successfully, and the shared-mode pause/resume/stop/reset/restart lifecycle test passed.
+- The USB DAC's exclusive-format probe returned HRESULT `0x8889000E` on its first candidate. This means exclusive mode is not allowed by the endpoint/current system configuration, so the format candidates were not evaluated. The native source-format FLAC path correctly refuses fallback; do not claim the DAC supports or rejects specific integer PCM rates/depths. The generic shared-mode signal path works. Do not change Windows audio settings without explicit authorization.
+- A one-minute continuous S24/192 kHz FLAC soak on Realtek completed successfully: one exclusive WASAPI stream remained open for ~60.1 seconds, buffer size 1,920 frames, STREAMINFO MD5 passed, and zero decoder-starvation observations were recorded.
+- A 30-minute soak was attempted, but the command-execution wrapper timed out before a result could be captured. The still-running test process was stopped to avoid leaving audio running unattended. **The 30-minute test is incomplete and must not be marked passed.**
 - No end-to-end digital loopback comparison has been completed. Do not claim bit-perfect output.
-- No 30-minute soak has been run yet. Existing `flac-soak` reopens the stream between sessions. The new `flac-continuous-soak` keeps one output client open but has not yet been run against hardware.
 
 ## 5. Working protocol
 
@@ -135,13 +138,12 @@ Latest validation for the continuous-soak implementation: `cargo fmt -- --check`
 
 ## 6. Next work, in priority order
 
-1. Manually validate Ctrl+C during FLAC startup/prebuffering and during active playback; confirm the decoder worker is joined and the endpoint is stopped. The waits now poll cancellation, but real hardware cancellation still needs evidence.
-2. Improve observability for WASAPI event/buffer failures and endpoint/device changes. Inspect the installed `wasapi 0.26.0` API locally; do not assume device-notification support or add dependencies.
-3. Expand rapid pause/resume/stop/cancellation testing and failure-path coverage.
-4. Run `flac-continuous-soak` first for 1 minute on Realtek with the checked-in S24/192 kHz fixture, inspect progress/final JSON events and starvation counts, then run the required longer soak only after the short run behaves correctly. The command keeps one stream open and uses checksum-verified, cached decoded fixture PCM; it does not test concurrent decoding.
-5. Run the long-duration test on Realtek, and repeat key tests on the USB DAC when it becomes available.
-6. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, cancellation/shutdown, device-failure handling, long-duration stability, and limitations.
-7. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
+1. Add and test an explicit shared-mode FLAC conversion path for endpoints that disallow exclusive mode. Keep it separate from source-native playback and label the Windows mixer/conversion behavior explicitly; never silently fall back.
+2. Improve endpoint monitoring beyond the current five-second active-state polling if the installed `wasapi 0.26.0` APIs expose reliable device notifications. No new dependency or custom native layer without evidence.
+3. Run a supervised 30-minute continuous soak on Realtek. The one-minute run passed; the attempted 30-minute run was interrupted by the command wrapper and is not a result.
+4. Repeat key playback tests on the connected USB DAC using shared mode, and verify the explicit conversion path can play FLAC while preserving stereo routing.
+5. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, device-failure handling, long-duration stability, and limitations. Manual Ctrl+C playback validation is not a priority per the user.
+6. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
 
 Keep 32-bit FLAC deferred as requested. Do not begin the full UI yet.
 
