@@ -408,7 +408,7 @@ The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and r
 - Probe the exact packed 24-bit format directly. Avoid ambiguous WAVEFORMATEX fallback behavior for 24-bit samples.
 - [x] Test the generated 24-bit/192 kHz FLAC fixture on Realtek through exact-format exclusive output; the command completes without decoder starvation. Physical audibility and digital bit-perfect verification remain pending.
 - [ ] Repeat on the USB DAC when it is available.
-- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain. The 16-bit/44.1 kHz, 24-bit/96 kHz, and 24-bit/192 kHz fixture tests pass source-rate/width, frame-count, stereo-layout, and STREAMINFO MD5 checks. The exact-format Realtek playback command completes, while physical audibility and digital verification remain pending. A genuine 32-bit FLAC fixture is still needed.
+- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain. The 16-bit/44.1 kHz, 24-bit/96 kHz, 24-bit/192 kHz, and 5 ms short-file tests pass. The truncated-file test confirms decoder errors surface. Exact-format Realtek playback commands complete, while physical audibility and digital verification remain pending. A genuine 32-bit FLAC fixture is still needed.
 - Symphonia 0.6.1 and its transitive dependencies were fetched after the user's explicit authorization; the dependency versions are recorded in Cargo.lock.
 
 ### Evidence references

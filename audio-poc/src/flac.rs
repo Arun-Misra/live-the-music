@@ -422,6 +422,50 @@ mod tests {
         assert_simple_stereo_fixture("test-assets/stereo-96k-s24.flac", 96_000, 24, 9_600);
     }
 
+    #[test]
+    fn decodes_short_stereo_24_bit_192khz_fixture() {
+        assert_simple_stereo_fixture("test-assets/stereo-192k-s24-short.flac", 192_000, 24, 960);
+    }
+
+    #[test]
+    fn truncated_flac_returns_a_decoder_error() {
+        let original = std::fs::read("test-assets/stereo-44k-s16.flac")
+            .expect("the valid fixture should be readable");
+        let truncated_path = std::env::temp_dir().join(format!(
+            "livethemusic-truncated-{}.flac",
+            std::process::id()
+        ));
+        std::fs::write(&truncated_path, &original[..original.len().min(64)])
+            .expect("the truncated fixture should be written");
+
+        let (receiver, worker) = spawn_decoder(truncated_path.clone());
+        let saw_error = loop {
+            let message = receive_message(&receiver, Duration::from_secs(5))
+                .expect("decoder channel should remain connected");
+            match message {
+                Some(DecodeMessage::Error(_)) => break true,
+                Some(DecodeMessage::End { .. }) => {
+                    panic!("truncated FLAC must not be reported as successful end-of-stream")
+                }
+                Some(_) => {}
+                None => panic!("truncated FLAC decoding timed out instead of returning an error"),
+            }
+        };
+
+        drop(receiver);
+        let worker_result = worker
+            .join()
+            .expect("decoder worker should not panic on malformed input");
+        std::fs::remove_file(&truncated_path)
+            .expect("temporary truncated fixture should be removed");
+
+        assert!(saw_error, "truncated FLAC should surface a decoder error");
+        assert!(
+            worker_result.is_err(),
+            "truncated FLAC must not decode successfully"
+        );
+    }
+
     fn assert_simple_stereo_fixture(
         path: &str,
         expected_rate: u32,
