@@ -309,6 +309,363 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     Ok(())
 }
 
+const CONTINUOUS_SOAK_MAX_DECODED_BYTES: usize = 64 * 1024 * 1024;
+
+/// Runs a bounded continuous output soak using PCM decoded and checksum-verified
+/// from one FLAC file. The source is decoded once into a capped fixture buffer;
+/// a bounded producer then repeats those frames while one WASAPI client stays open.
+pub(crate) fn soak_continuous(
+    path: &Path,
+    device: Device,
+    duration: Duration,
+) -> Result<(), Box<dyn Error>> {
+    let (info, decoded_chunks) = decode_flac_for_continuous_soak(path)?;
+    let decoded_bytes: usize = decoded_chunks.iter().map(|chunk| chunk.bytes.len()).sum();
+    println!(
+        "Continuous FLAC soak source: {} Hz / {}-bit / {} channels; {} decoded chunks, {} bytes cached after checksum verification.",
+        info.sample_rate,
+        info.bits_per_sample,
+        info.channels,
+        decoded_chunks.len(),
+        decoded_bytes
+    );
+    println!(
+        "One exclusive WASAPI stream will remain initialized for at least {:.0} seconds. Ctrl+C stops the run.",
+        duration.as_secs_f64()
+    );
+
+    let (audio_client, render_client, event, negotiated_format) =
+        open_exclusive_stream(&device, &info)?;
+    println!("Exact format accepted by WASAPI: {negotiated_format:?}");
+
+    let (sender, receiver) = std::sync::mpsc::sync_channel(4);
+    let stop_producer = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let producer_stop = std::sync::Arc::clone(&stop_producer);
+    let producer = thread::spawn(move || {
+        while !producer_stop.load(std::sync::atomic::Ordering::Acquire) {
+            for chunk in &decoded_chunks {
+                if producer_stop.load(std::sync::atomic::Ordering::Acquire) {
+                    break;
+                }
+                if sender.send(DecodeMessage::Pcm(chunk.clone())).is_err() {
+                    return;
+                }
+            }
+        }
+        let _ = sender.send(DecodeMessage::End {
+            md5_verified: Some(true),
+        });
+    });
+
+    let mut started = Instant::now();
+    let mut queue = VecDeque::new();
+    let mut ended = false;
+    let mut current: Option<PcmChunk> = None;
+    let mut current_offset_frames = 0_usize;
+    let mut stream_started = false;
+    let mut written_frames = 0_u64;
+    let mut starvation_events = 0_u64;
+    let mut buffer_frames_observed = 0_usize;
+    let mut last_progress = Instant::now();
+    let mut stop_requested = false;
+
+    let playback_result = (|| -> Result<(), Box<dyn Error>> {
+        while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
+            if !receive_chunk(&receiver, &mut queue, &mut ended, Duration::from_secs(10))? {
+                return Err(
+                    io::Error::other("timed out prebuffering the continuous FLAC soak").into(),
+                );
+            }
+        }
+        if queue.is_empty() {
+            return Err(io::Error::other("continuous FLAC soak decoded no PCM frames").into());
+        }
+
+        let buffer_frames = audio_client.get_buffer_size()? as usize;
+        buffer_frames_observed = buffer_frames;
+        if buffer_frames == 0 {
+            return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
+        }
+        let initial_space = audio_client
+            .get_available_space_in_frames()
+            .map_err(|error| {
+                io::Error::other(format!("WASAPI initial buffer query failed: {error:?}"))
+            })? as usize;
+        if initial_space != buffer_frames {
+            return Err(io::Error::other(format!(
+                "exclusive event stream reported {initial_space} available frames for a {buffer_frames}-frame buffer"
+            ))
+            .into());
+        }
+
+        let (frames, wrote, starved) = write_event_buffer(
+            &render_client,
+            &receiver,
+            &info,
+            &mut queue,
+            &mut current,
+            &mut current_offset_frames,
+            &mut ended,
+            buffer_frames,
+            Duration::from_secs(2),
+        )?;
+        written_frames += frames as u64;
+        if starved {
+            starvation_events += 1;
+        }
+        if !wrote {
+            return Err(io::Error::other("could not prefill the continuous soak buffer").into());
+        }
+
+        audio_client.start_stream()?;
+        stream_started = true;
+        started = Instant::now();
+        last_progress = started;
+        crate::diagnostics::emit_event(
+            "continuous_soak_started",
+            &[
+                ("pipeline", "native_flac".to_string()),
+                ("endpoint_name", device.get_friendlyname()?),
+                ("endpoint_id", device.get_id()?),
+                ("sample_rate_hz", info.sample_rate.to_string()),
+                ("channels", info.channels.to_string()),
+                ("source_bits_per_sample", info.bits_per_sample.to_string()),
+                ("buffer_frames", buffer_frames.to_string()),
+                ("target_seconds", duration.as_secs().to_string()),
+                ("decoded_pcm_bytes", decoded_bytes.to_string()),
+                ("single_stream", "true".to_string()),
+            ],
+        );
+
+        loop {
+            crate::console_ctrl::check_cancelled()?;
+            if !stop_requested && started.elapsed() >= duration {
+                stop_requested = true;
+                stop_producer.store(true, std::sync::atomic::Ordering::Release);
+                crate::diagnostics::emit_event(
+                    "continuous_soak_target_reached",
+                    &[
+                        (
+                            "elapsed_seconds",
+                            format!("{:.3}", started.elapsed().as_secs_f64()),
+                        ),
+                        ("source_frames_queued", written_frames.to_string()),
+                    ],
+                );
+            }
+
+            event.wait_for_event(1000).map_err(|error| {
+                io::Error::other(format!(
+                    "WASAPI continuous soak render event failed: {error:?}"
+                ))
+            })?;
+            crate::console_ctrl::check_cancelled()?;
+
+            let (frames, wrote, starved) = write_event_buffer(
+                &render_client,
+                &receiver,
+                &info,
+                &mut queue,
+                &mut current,
+                &mut current_offset_frames,
+                &mut ended,
+                buffer_frames,
+                DECODE_WAIT,
+            )?;
+            written_frames += frames as u64;
+            if starved {
+                starvation_events += 1;
+            }
+            if !wrote && ended && current.is_none() && queue.is_empty() {
+                break;
+            }
+
+            if last_progress.elapsed() >= Duration::from_secs(10) {
+                crate::diagnostics::emit_event(
+                    "continuous_soak_progress",
+                    &[
+                        (
+                            "elapsed_seconds",
+                            format!("{:.3}", started.elapsed().as_secs_f64()),
+                        ),
+                        ("source_frames_queued", written_frames.to_string()),
+                        (
+                            "decoder_starvation_observations",
+                            starvation_events.to_string(),
+                        ),
+                        ("stream_open", "true".to_string()),
+                    ],
+                );
+                last_progress = Instant::now();
+            }
+        }
+
+        drain_final_event_buffer(buffer_frames, info.sample_rate);
+        Ok(())
+    })();
+
+    stop_producer.store(true, std::sync::atomic::Ordering::Release);
+    drop(receiver);
+    let producer_result = producer
+        .join()
+        .map_err(|_| io::Error::other("continuous soak PCM producer thread panicked"));
+    let stop_result = if stream_started {
+        audio_client.stop_stream().map_err(|error| {
+            io::Error::other(format!(
+                "WASAPI stop failed after continuous soak: {error:?}"
+            ))
+        })
+    } else {
+        Ok(())
+    };
+
+    if let Err(error) = &playback_result {
+        let category = crate::diagnostics::classify_error(error.as_ref());
+        crate::diagnostics::emit_event(
+            "continuous_soak_terminated",
+            &[
+                (
+                    "result",
+                    if category == crate::diagnostics::ErrorCategory::Cancelled {
+                        "cancelled"
+                    } else {
+                        "failed"
+                    }
+                    .to_string(),
+                ),
+                ("category", category.as_str().to_string()),
+                ("stream_started", stream_started.to_string()),
+                (
+                    "elapsed_seconds",
+                    format!("{:.3}", started.elapsed().as_secs_f64()),
+                ),
+                ("source_frames_queued", written_frames.to_string()),
+                (
+                    "decoder_starvation_observations",
+                    starvation_events.to_string(),
+                ),
+                ("error", error.to_string()),
+            ],
+        );
+    }
+    if let Err(error) = &stop_result {
+        crate::diagnostics::emit_event(
+            "playback_cleanup_failed",
+            &[
+                ("pipeline", "continuous_flac_soak".to_string()),
+                ("stage", "stop_stream".to_string()),
+                ("error", error.to_string()),
+            ],
+        );
+    }
+
+    playback_result?;
+    producer_result?;
+    stop_result?;
+    crate::diagnostics::emit_event(
+        "continuous_soak_completed",
+        &[
+            ("pipeline", "native_flac".to_string()),
+            ("endpoint_name", device.get_friendlyname()?),
+            ("endpoint_id", device.get_id()?),
+            ("sample_rate_hz", info.sample_rate.to_string()),
+            ("channels", info.channels.to_string()),
+            ("source_bits_per_sample", info.bits_per_sample.to_string()),
+            ("buffer_frames", buffer_frames_observed.to_string()),
+            (
+                "elapsed_seconds",
+                format!("{:.3}", started.elapsed().as_secs_f64()),
+            ),
+            ("source_frames_queued", written_frames.to_string()),
+            (
+                "decoder_starvation_observations",
+                starvation_events.to_string(),
+            ),
+            ("single_stream", "true".to_string()),
+            ("result", "success".to_string()),
+        ],
+    );
+    println!(
+        "Continuous FLAC soak completed: {:.1}s, {} source frames queued, {} decoder-starvation observations. One WASAPI stream remained open throughout.",
+        started.elapsed().as_secs_f64(),
+        written_frames,
+        starvation_events
+    );
+    Ok(())
+}
+
+fn decode_flac_for_continuous_soak(
+    path: &Path,
+) -> Result<(FlacInfo, Vec<PcmChunk>), Box<dyn Error>> {
+    flac::ensure_file_is_bounded(path)?;
+    let (receiver, worker) = spawn_decoder(path.to_path_buf());
+    let decode_result = (|| -> Result<(FlacInfo, Vec<PcmChunk>), Box<dyn Error>> {
+        let mut info: Option<FlacInfo> = None;
+        let mut chunks = Vec::new();
+        let mut decoded_bytes = 0_usize;
+        loop {
+            crate::console_ctrl::check_cancelled()?;
+            let message = receive_message_cancellable(&receiver, Duration::from_secs(30))?
+                .ok_or_else(|| io::Error::other("timed out decoding FLAC soak fixture"))?;
+            match message {
+                DecodeMessage::Info(value) => {
+                    if info.replace(value).is_some() {
+                        return Err(
+                            io::Error::other("FLAC decoder sent metadata more than once").into(),
+                        );
+                    }
+                }
+                DecodeMessage::Pcm(chunk) => {
+                    decoded_bytes = decoded_bytes
+                        .checked_add(chunk.bytes.len())
+                        .ok_or_else(|| io::Error::other("decoded FLAC fixture size overflow"))?;
+                    if decoded_bytes > CONTINUOUS_SOAK_MAX_DECODED_BYTES {
+                        return Err(io::Error::other(format!(
+                            "continuous soak fixture decodes to more than {} MiB; choose a shorter deterministic FLAC fixture",
+                            CONTINUOUS_SOAK_MAX_DECODED_BYTES / (1024 * 1024)
+                        )).into());
+                    }
+                    chunks.push(chunk);
+                }
+                DecodeMessage::End { md5_verified } => {
+                    match md5_verified {
+                        Some(true) => {
+                            println!("FLAC STREAMINFO MD5 verification passed for soak source.")
+                        }
+                        Some(false) => {
+                            return Err(io::Error::other(
+                                "FLAC STREAMINFO MD5 verification failed for soak source",
+                            )
+                            .into());
+                        }
+                        None => println!(
+                            "FLAC source has no STREAMINFO MD5 checksum; checksum verification unavailable."
+                        ),
+                    }
+                    let info = info
+                        .take()
+                        .ok_or_else(|| io::Error::other("FLAC decoder ended before metadata"))?;
+                    if chunks.is_empty() {
+                        return Err(io::Error::other(
+                            "continuous soak fixture contains no decoded PCM",
+                        )
+                        .into());
+                    }
+                    return Ok((info, chunks));
+                }
+                DecodeMessage::Error(error) => return Err(io::Error::other(error).into()),
+            }
+        }
+    })();
+    drop(receiver);
+    let worker_result = worker
+        .join()
+        .map_err(|_| io::Error::other("FLAC decoder thread panicked"));
+    let decoded = decode_result?;
+    worker_result??;
+    Ok(decoded)
+}
+
 fn open_exclusive_stream(
     device: &Device,
     info: &FlacInfo,
@@ -563,6 +920,25 @@ mod tests {
     #[test]
     fn aligned_duration_rejects_zero_sample_rate() {
         assert!(aligned_buffer_duration_hns(444, 0).is_err());
+    }
+
+    #[test]
+    fn continuous_soak_fixture_decode_is_bounded_and_verified() {
+        let (info, chunks) = super::decode_flac_for_continuous_soak(std::path::Path::new(
+            "test-assets/stereo-192k-s24.flac",
+        ))
+        .expect("the checked-in FLAC fixture should decode and pass STREAMINFO MD5");
+
+        assert_eq!(info.sample_rate, 192_000);
+        assert_eq!(info.bits_per_sample, 24);
+        assert_eq!(info.channels, 2);
+        assert_eq!(
+            chunks.iter().map(|chunk| chunk.frames as u64).sum::<u64>(),
+            384_000
+        );
+        let decoded_bytes = chunks.iter().map(|chunk| chunk.bytes.len()).sum::<usize>();
+        assert!(decoded_bytes > 0);
+        assert!(decoded_bytes <= super::CONTINUOUS_SOAK_MAX_DECODED_BYTES);
     }
 
     #[test]

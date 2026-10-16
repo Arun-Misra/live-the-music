@@ -74,7 +74,7 @@ pub(crate) struct FlacInfo {
     pub total_frames: Option<u64>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct PcmChunk {
     pub format: PcmFormat,
     pub frames: usize,

@@ -207,6 +207,32 @@ fn run() -> Result<(), Box<dyn Error>> {
             );
             Ok(())
         }
+        "flac-continuous-soak" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing FLAC path; usage: cargo run -- flac-continuous-soak <path.flac> [device] [minutes]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let minutes = args
+                .get(3)
+                .map(|value| value.parse::<u64>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid soak duration: {error}")))?
+                .unwrap_or(1);
+            if !(1..=30).contains(&minutes) {
+                return Err(io::Error::other(
+                    "continuous soak duration must be between 1 and 30 minutes",
+                )
+                .into());
+            }
+            let device = choose_device(&enumerator, filter)?;
+            flac_playback::soak_continuous(
+                std::path::Path::new(path),
+                device,
+                Duration::from_secs(minutes * 60),
+            )
+        }
         "media" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other("missing media path; usage: cargo run -- media <path> [device]")
@@ -277,6 +303,7 @@ fn print_help() {
     println!(
         "  cargo run -- flac-soak \"path to file.flac\" [\"device name substring\"] [minutes]"
     );
+    println!("  cargo run -- flac-continuous-soak <path.flac> [device] [minutes]");
     println!("  cargo run -- decode-check \"path to audio file\"");
     println!("  cargo run -- media \"path to AAC or Opus file\" [\"device name substring\"]");
     println!(
@@ -305,6 +332,9 @@ fn print_help() {
     );
     println!(
         "The flac-soak command repeats full FLAC sessions for at least the target duration (1 to 30 minutes; default 30), reopening the stream between sessions."
+    );
+    println!(
+        "The flac-continuous-soak command checksum-verifies a bounded FLAC fixture, then repeats its decoded PCM through one continuously open exclusive stream (1 to 30 minutes; default 1)."
     );
     println!(
         "The decode-check command probes and decodes supported audio without opening an output device."

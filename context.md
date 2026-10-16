@@ -1,6 +1,3 @@
-
-
-
 # LiveTheMusic — Codex Context
 
 **Snapshot date:** 2026-10-17  
@@ -46,6 +43,7 @@ cargo run --locked -- flac "path\\to\\track.flac" "Realtek"
 cargo run --locked -- flac-lifecycle "path\\to\\track.flac" "Realtek"
 cargo run --locked -- flac-stress "path\\to\\track.flac" "Realtek" 3
 cargo run --locked -- flac-soak "path\\to\\track.flac" "Realtek" 30
+cargo run --locked -- flac-continuous-soak "test-assets\\stereo-192k-s24.flac" "Realtek" 1
 cargo run --locked -- decode-check "path\\to\\track.m4a"
 cargo run --locked -- media "path\\to\\track.m4a" "Realtek"
 cargo run --locked -- media-lifecycle "path\\to\\track.ogg" "Realtek"
@@ -63,6 +61,7 @@ cargo test --locked
 - `flac-lifecycle`: FLAC playback plus pause/resume.
 - `flac-stress`: repeats full FLAC sessions with pause/resume, 1–10 iterations.
 - `flac-soak`: repeats full FLAC sessions for 1–30 minutes, reopening the output stream each time. This is a **repeated-session soak**, not a continuous-stream soak.
+- `flac-continuous-soak`: decodes a FLAC fixture once, verifies its STREAMINFO MD5 when available, caps cached decoded PCM at 64 MiB, then loops the decoded chunks through one continuously open exclusive WASAPI stream for 1–30 minutes (default 1). This validates continuous output-client stability; because decoding is completed before playback, it does not measure concurrent decoder throughput. Hardware soak has not yet been run.
 - `decode-check`: decode supported media and report metadata without opening an output device.
 - `media`: generic Symphonia stereo PCM playback for supported AAC/Opus inputs, preferring F32 exclusive output and explicitly converting F32 to packed S24 only when the endpoint rejects F32.
 - `media-lifecycle` and `media-stress`: lifecycle and repeated-session checks for generic media.
@@ -94,10 +93,10 @@ cargo test --locked
 
 ## 4. Current Git and verification state
 
-Latest known Git status on 2026-10-17 before the next edit: clean `## master` in `desktop-next/`.
+Latest known Git status before the continuous-soak implementation commit: changes in `audio-poc/src/flac.rs`, `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, and this context file. They belong in one implementation commit.
 
 Recent commits, newest first:
-- `edb93f2 Make media startup cancellation responsive`
+- `08c789c Make media startup cancellation responsive` (includes the refreshed context and generic media cancellation change)
 - `632ceeb Make FLAC startup cancellation responsive`
 - `8ee7f58 Add bounded FLAC session soak`
 - `7725fb5 Report playback failures and cleanup errors`
@@ -109,7 +108,7 @@ Recent commits, newest first:
 - `c7ec3cd Add repeated FLAC lifecycle stress test`
 - `3316840 Add exact exclusive PCM format probe`
 
-Latest local validation after the FLAC and generic media cancellation changes: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (46 passed, 0 failed), and `git diff --check` passed. The added unit test confirms the FLAC cancellable receive helper respects its deadline. Commits `632ceeb` and `edb93f2` contain the two focused changes; the nested Git worktree was clean immediately after the second commit. The only warning remains the pre-existing unused `WavFile::source_sample_rate` method. Re-run tests after changes; these counts are not a substitute for fresh test results.
+Latest validation for the continuous-soak implementation: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (47 passed, 0 failed), `cargo run --locked -- --help`, and `git diff --check` passed. A new unit test decodes the checked-in S24/192 kHz fixture through the soak preflight path and confirms its expected frame count and size bound. The only warning remains the pre-existing unused `WavFile::source_sample_rate` method. The continuous soak has not been run against hardware yet; re-run tests after changes rather than relying on these counts.
 
 ### Hardware evidence
 
@@ -122,7 +121,7 @@ Latest local validation after the FLAC and generic media cancellation changes: `
 - A 10-session FLAC lifecycle stress run passed previously with zero starvation observations.
 - USB DAC `Speakers (AB13X USB Audio)` was unavailable in the latest enumeration and remains untested.
 - No end-to-end digital loopback comparison has been completed. Do not claim bit-perfect output.
-- No 30-minute soak has been run yet. Existing `flac-soak` reopens the stream between sessions and does not satisfy the continuous-stream stability criterion.
+- No 30-minute soak has been run yet. Existing `flac-soak` reopens the stream between sessions. The new `flac-continuous-soak` keeps one output client open but has not yet been run against hardware.
 
 ## 5. Working protocol
 
@@ -139,7 +138,7 @@ Latest local validation after the FLAC and generic media cancellation changes: `
 1. Manually validate Ctrl+C during FLAC startup/prebuffering and during active playback; confirm the decoder worker is joined and the endpoint is stopped. The waits now poll cancellation, but real hardware cancellation still needs evidence.
 2. Improve observability for WASAPI event/buffer failures and endpoint/device changes. Inspect the installed `wasapi 0.26.0` API locally; do not assume device-notification support or add dependencies.
 3. Expand rapid pause/resume/stop/cancellation testing and failure-path coverage.
-4. Implement a separate **continuous-stream soak** that keeps one output stream initialized while exercising deterministic decoded audio for a bounded duration. Do not mislabel the existing repeated-session `flac-soak` as continuous. A design that simply reopens the output client between loops does not meet this requirement.
+4. Run `flac-continuous-soak` first for 1 minute on Realtek with the checked-in S24/192 kHz fixture, inspect progress/final JSON events and starvation counts, then run the required longer soak only after the short run behaves correctly. The command keeps one stream open and uses checksum-verified, cached decoded fixture PCM; it does not test concurrent decoding.
 5. Run the long-duration test on Realtek, and repeat key tests on the USB DAC when it becomes available.
 6. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, cancellation/shutdown, device-failure handling, long-duration stability, and limitations.
 7. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
