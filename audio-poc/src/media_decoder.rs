@@ -416,6 +416,32 @@ mod tests {
     }
 
     #[test]
+    fn reports_missing_input_as_a_decoder_error() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/does-not-exist.media"));
+        let message = receive_message(&receiver, Duration::from_secs(10))
+            .expect("receiving decoder error should succeed")
+            .expect("decoder should report an error");
+        match message {
+            DecodeMessage::Error(error) => {
+                assert!(error.contains("could not inspect input file"));
+            }
+            other => panic!("expected input error, got {other:?}"),
+        }
+        assert!(worker.join().expect("worker should not panic").is_err());
+    }
+
+    #[test]
+    fn decoder_worker_exits_when_consumer_is_dropped() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-aac.m4a"));
+        drop(receiver);
+        let result = worker.join().expect("decoder worker should not panic");
+        assert!(
+            result.is_err(),
+            "worker should stop when its bounded output receiver is dropped"
+        );
+    }
+
+    #[test]
     fn rejects_32_bit_stereo_flac_before_decoding() {
         let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-48k-s32.flac"));
         let message = receive_message(&receiver, Duration::from_secs(10))
