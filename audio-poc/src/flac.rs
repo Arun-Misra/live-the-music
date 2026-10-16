@@ -220,6 +220,61 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
     Ok(())
 }
 
+fn pack_s32_interleaved(
+    left: &[i32],
+    right: &[i32],
+    bits_per_sample: u32,
+) -> Result<(PcmFormat, Vec<u8>), String> {
+    if left.len() != right.len() {
+        return Err("decoded FLAC stereo planes have different frame counts".to_string());
+    }
+    let format = match bits_per_sample {
+        16 => PcmFormat::S16,
+        24 => PcmFormat::S24,
+        32 => PcmFormat::S32,
+        _ => {
+            return Err(format!(
+                "cannot pack unsupported FLAC sample width: {bits_per_sample} bits"
+            ));
+        }
+    };
+    let bytes_per_sample = (bits_per_sample / 8) as usize;
+    let capacity = left
+        .len()
+        .checked_mul(2)
+        .and_then(|samples| samples.checked_mul(bytes_per_sample))
+        .ok_or_else(|| "decoded FLAC packet size overflow".to_string())?;
+    let mut bytes = Vec::with_capacity(capacity);
+
+    for (&left_sample, &right_sample) in left.iter().zip(right) {
+        for sample in [left_sample, right_sample] {
+            let padding_bits = 32 - bits_per_sample;
+            if padding_bits > 0 {
+                let padding_mask = (1_u32 << padding_bits) - 1;
+                if (sample as u32) & padding_mask != 0 {
+                    return Err(format!(
+                        "FLAC decoder produced non-zero low-order padding bits for {bits_per_sample}-bit source PCM; refusing a potentially lossy pack"
+                    ));
+                }
+            }
+            match bits_per_sample {
+                16 => {
+                    let value = (sample >> 16) as i16;
+                    bytes.extend_from_slice(&value.to_le_bytes());
+                }
+                24 => {
+                    let value = sample >> 8;
+                    bytes.extend_from_slice(&value.to_le_bytes()[..3]);
+                }
+                32 => bytes.extend_from_slice(&sample.to_le_bytes()),
+                _ => unreachable!("bit depth validated before packing"),
+            }
+        }
+    }
+
+    Ok((format, bytes))
+}
+
 fn pack_decoded(decoded: GenericAudioBufferRef<'_>, info: &FlacInfo) -> Result<PcmChunk, String> {
     let frames = decoded.frames();
     let spec = decoded.spec();
@@ -246,49 +301,14 @@ fn pack_decoded(decoded: GenericAudioBufferRef<'_>, info: &FlacInfo) -> Result<P
         }
         GenericAudioBufferRef::S32(buffer) if matches!(info.bits_per_sample, 16 | 24 | 32) => {
             // Symphonia's FLAC decoder stores decoded samples in S32 and left-aligns
-            // sub-32-bit source samples (e.g. 24-bit PCM occupies bits 31..8).
-            // Shift them back to their encoded integer width before packing. This is
-            // an exact representation change: the discarded low bits are decoder-added zeros.
+            // sub-32-bit source samples. Repack those values without float conversion.
             let left = buffer
                 .plane(0)
                 .ok_or_else(|| "FLAC decoder omitted the left channel".to_string())?;
             let right = buffer
                 .plane(1)
                 .ok_or_else(|| "FLAC decoder omitted the right channel".to_string())?;
-            let mut bytes = Vec::with_capacity(expected_bytes);
-            for frame in 0..frames {
-                for sample in [left[frame], right[frame]] {
-                    let padding_bits = 32 - info.bits_per_sample;
-                    if padding_bits > 0 {
-                        let padding_mask = (1_u32 << padding_bits) - 1;
-                        if (sample as u32) & padding_mask != 0 {
-                            return Err(format!(
-                                "FLAC decoder produced non-zero low-order padding bits for {}-bit source PCM; refusing a potentially lossy pack",
-                                info.bits_per_sample
-                            ));
-                        }
-                    }
-                    match info.bits_per_sample {
-                        16 => {
-                            let value = (sample >> 16) as i16;
-                            bytes.extend_from_slice(&value.to_le_bytes());
-                        }
-                        24 => {
-                            let value = sample >> 8;
-                            bytes.extend_from_slice(&value.to_le_bytes()[..3]);
-                        }
-                        32 => bytes.extend_from_slice(&sample.to_le_bytes()),
-                        _ => unreachable!("bit depth validated before decoding"),
-                    }
-                }
-            }
-            let format = match info.bits_per_sample {
-                16 => PcmFormat::S16,
-                24 => PcmFormat::S24,
-                32 => PcmFormat::S32,
-                _ => unreachable!("bit depth validated before decoding"),
-            };
-            (format, bytes)
+            pack_s32_interleaved(&left[..frames], &right[..frames], info.bits_per_sample)?
         }
         _ => {
             return Err(format!(
@@ -329,7 +349,38 @@ pub(crate) fn receive_message(
 mod tests {
     use std::{path::PathBuf, time::Duration};
 
-    use super::{DecodeMessage, PcmFormat, receive_message, spawn_decoder};
+    use super::{DecodeMessage, PcmFormat, pack_s32_interleaved, receive_message, spawn_decoder};
+
+    #[test]
+    fn s32_packer_preserves_full_width_signed_samples() {
+        let (format, bytes) =
+            pack_s32_interleaved(&[i32::MIN, i32::MAX], &[0x1234_5678, -1], 32).unwrap();
+
+        assert_eq!(format, PcmFormat::S32);
+        assert_eq!(
+            bytes,
+            [
+                0x00, 0x00, 0x00, 0x80, // left frame 1: i32::MIN
+                0x78, 0x56, 0x34, 0x12, // right frame 1
+                0xff, 0xff, 0xff, 0x7f, // left frame 2: i32::MAX
+                0xff, 0xff, 0xff, 0xff, // right frame 2: -1
+            ]
+        );
+    }
+
+    #[test]
+    fn s32_packer_reconstructs_packed_s24_without_rounding() {
+        let (format, bytes) = pack_s32_interleaved(&[0x1234_5600], &[-0x1234_5600], 24).unwrap();
+
+        assert_eq!(format, PcmFormat::S24);
+        assert_eq!(bytes, [0x56, 0x34, 0x12, 0xaa, 0xcb, 0xed]);
+    }
+
+    #[test]
+    fn s32_packer_rejects_nonzero_decoder_padding_bits() {
+        let error = pack_s32_interleaved(&[0x1234_5601], &[0], 24).unwrap_err();
+        assert!(error.contains("non-zero low-order padding bits"));
+    }
 
     #[test]
     fn pcm_format_sizes_match_packed_source_samples() {
