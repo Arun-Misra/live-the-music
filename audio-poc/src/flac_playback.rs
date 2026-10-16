@@ -111,9 +111,11 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
     let mut pause_resume_tested = false;
+    let mut buffer_frames_observed = 0_usize;
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let buffer_frames = audio_client.get_buffer_size()? as usize;
+        buffer_frames_observed = buffer_frames;
         if buffer_frames == 0 {
             return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
         }
@@ -217,9 +219,34 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     stop_result?;
     worker_result.map_err(io::Error::other)?;
 
+    let elapsed_seconds = started.elapsed().as_secs_f64();
+    crate::diagnostics::emit_event(
+        "playback_completed",
+        &[
+            ("pipeline", "native_flac".to_string()),
+            ("endpoint_name", device.get_friendlyname()?),
+            ("endpoint_id", device.get_id()?),
+            ("share_mode", "exclusive".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            (
+                "format_status",
+                "initialized_exact_requested_format".to_string(),
+            ),
+            ("sample_rate_hz", info.sample_rate.to_string()),
+            ("channels", info.channels.to_string()),
+            ("source_bits_per_sample", info.bits_per_sample.to_string()),
+            ("buffer_frames", buffer_frames_observed.to_string()),
+            ("source_frames_queued", written_frames.to_string()),
+            ("elapsed_seconds", format!("{elapsed_seconds:.3}")),
+            (
+                "decoder_starvation_observations",
+                starvation_events.to_string(),
+            ),
+            ("result", "success".to_string()),
+        ],
+    );
     println!(
-        "FLAC playback completed: {written_frames} source frames queued, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
-        started.elapsed().as_secs_f64()
+        "FLAC playback completed: {written_frames} source frames queued, {elapsed_seconds:.2}s wall time, {starvation_events} decoder-starvation observations.",
     );
     if test_pause_resume && !pause_resume_tested {
         println!(

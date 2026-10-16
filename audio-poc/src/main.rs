@@ -7,6 +7,7 @@ use std::{
 
 mod codec_registry;
 mod decoder_check;
+mod diagnostics;
 mod flac;
 mod flac_playback;
 mod media_decoder;
@@ -23,6 +24,8 @@ use wasapi::{
 
 fn main() {
     if let Err(error) = run() {
+        let command = env::args().nth(1).unwrap_or_else(|| "list".to_string());
+        diagnostics::emit_error(&command, error.as_ref());
         eprintln!("ERROR: {error}");
         process::exit(1);
     }
@@ -270,6 +273,27 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
                 Err(error) => format!("rejected / probe error: {error:?}"),
             };
             println!("{sample_rate:>11} | {bits:>9} | {result}");
+            let outcome = if result == "exact format probe accepted" {
+                "exact_match_accepted"
+            } else if result.starts_with("not exact;") {
+                "alternative_suggested"
+            } else {
+                "rejected_or_probe_error"
+            };
+            diagnostics::emit_event(
+                "exclusive_format_probe",
+                &[
+                    ("endpoint_name", endpoint_name.clone()),
+                    ("endpoint_id", endpoint_id.clone()),
+                    ("share_mode", "exclusive".to_string()),
+                    ("timing_mode", "not_initialized".to_string()),
+                    ("sample_rate_hz", sample_rate.to_string()),
+                    ("channels", "2".to_string()),
+                    ("sample_format", format!("signed_integer_{bits}")),
+                    ("result", outcome.to_string()),
+                    ("detail", result),
+                ],
+            );
         }
     }
 
