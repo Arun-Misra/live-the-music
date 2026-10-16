@@ -160,9 +160,15 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
             "the bit-preserving playback path currently requires stereo FLAC; this file has {channels} channel(s). No downmix was applied."
         ));
     }
-    if !matches!(bits_per_sample, 16 | 24 | 32) {
+    if bits_per_sample == 32 {
+        return Err(
+            "32-bit stereo FLAC is temporarily disabled: Symphonia 0.6.1 has a confirmed 33-bit stereo side-channel bug that can panic or corrupt decoded audio. Refusing to decode until the decoder is patched."
+                .to_string(),
+        );
+    }
+    if !matches!(bits_per_sample, 16 | 24) {
         return Err(format!(
-            "the bit-preserving playback path currently supports 16-, 24-, and 32-bit FLAC; this file is {bits_per_sample}-bit. No bit-depth conversion was applied."
+            "the bit-preserving playback path currently supports 16- and 24-bit FLAC; this file is {bits_per_sample}-bit. No bit-depth conversion was applied."
         ));
     }
 
@@ -491,6 +497,32 @@ mod tests {
     #[test]
     fn decodes_stereo_24_bit_176400_fixture_without_resampling() {
         assert_simple_stereo_fixture("test-assets/stereo-176k4-s24.flac", 176_400, 24, 17_640);
+    }
+
+    #[test]
+    fn rejects_32_bit_stereo_flac_before_symphonia_decode() {
+        let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-48k-s32.flac"));
+        let first = receive_message(&receiver, Duration::from_secs(5))
+            .expect("decoder channel should remain connected")
+            .expect("unsupported bit depth should produce an error");
+        match first {
+            DecodeMessage::Error(error) => assert!(
+                error.contains("32-bit stereo FLAC is temporarily disabled"),
+                "unexpected unsupported-bit-depth error: {error}"
+            ),
+            other => panic!(
+                "32-bit stereo FLAC must be rejected before invoking the affected decoder; received {other:?}"
+            ),
+        }
+
+        drop(receiver);
+        assert!(
+            worker
+                .join()
+                .expect("worker should return an error instead of panicking")
+                .is_err(),
+            "32-bit stereo FLAC must not be passed to the affected Symphonia decoder"
+        );
     }
 
     #[test]
