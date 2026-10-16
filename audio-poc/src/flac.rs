@@ -588,6 +588,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn rejects_flac_with_mismatched_streaminfo_md5() {
+        let mut bytes = std::fs::read("test-assets/stereo-44k-s16.flac")
+            .expect("the valid fixture should be readable");
+        // FLAC marker (4), metadata header (4), then 18 bytes of STREAMINFO
+        // fields before the 16-byte MD5 signature.
+        const STREAMINFO_MD5_START: usize = 26;
+        assert!(bytes.len() > STREAMINFO_MD5_START);
+        bytes[STREAMINFO_MD5_START] ^= 0x01;
+
+        let corrupted_path =
+            std::env::temp_dir().join(format!("livethemusic-bad-md5-{}.flac", std::process::id()));
+        std::fs::write(&corrupted_path, bytes).expect("the bad-MD5 fixture should be written");
+
+        let (receiver, worker) = spawn_decoder(corrupted_path.clone());
+        let saw_error = loop {
+            let message = receive_message(&receiver, Duration::from_secs(5))
+                .expect("decoder channel should remain connected");
+            match message {
+                Some(DecodeMessage::Error(error)) => {
+                    assert!(
+                        error.contains("MD5 verification failed"),
+                        "unexpected integrity error: {error}"
+                    );
+                    break true;
+                }
+                Some(DecodeMessage::End { .. }) => {
+                    panic!("FLAC with a mismatched STREAMINFO MD5 must not complete successfully")
+                }
+                Some(_) => {}
+                None => panic!("bad-MD5 FLAC timed out instead of returning an error"),
+            }
+        };
+
+        drop(receiver);
+        let worker_result = worker
+            .join()
+            .expect("decoder worker should not panic on an integrity failure");
+        std::fs::remove_file(&corrupted_path).expect("temporary bad-MD5 fixture should be removed");
+
+        assert!(
+            saw_error,
+            "mismatched STREAMINFO MD5 should surface an error"
+        );
+        assert!(
+            worker_result.is_err(),
+            "mismatched STREAMINFO MD5 must not decode successfully"
+        );
+    }
+
     fn assert_simple_stereo_fixture(
         path: &str,
         expected_rate: u32,
