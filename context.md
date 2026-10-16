@@ -1,4 +1,6 @@
 
+
+
 # LiveTheMusic — Codex Context
 
 **Snapshot date:** 2026-10-17  
@@ -75,7 +77,7 @@ cargo test --locked
 - Realtek can return `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`; code obtains the aligned frame count, releases the failed client, and retries using a fresh client and aligned duration.
 - On the tested Realtek endpoint, exclusive F32 is rejected with HRESULT `0x88890008`. AAC/Opus playback explicitly converts decoded F32 to packed S24 at the same sample rate and channel count; it does not silently resample or fall back to shared mode.
 - Structured JSON-lines diagnostics include command errors, playback completion/failure, cancellation/failure stage, native HRESULT when recognizable, and cleanup failures. Session-level starvation observations are reported; detailed device-change notifications and full buffer-error counters still need work.
-- Windows Ctrl+C/Ctrl+Break is intercepted into a cancellation flag. FLAC metadata waits and prebuffer/decoder-chunk waits now poll cancellation at intervals of at most 25 ms, while preserving the original overall timeout. Render loops also check cancellation after event waits. This improves responsiveness during FLAC startup, but hardware Ctrl+C cleanup and all race paths still need manual validation.
+- Windows Ctrl+C/Ctrl+Break is intercepted into a cancellation flag. Both FLAC and generic media metadata waits and prebuffer/decoder-chunk waits now poll cancellation at intervals of at most 25 ms, while preserving the original overall timeout. Render loops also check cancellation after event waits. This improves responsiveness during startup, but hardware Ctrl+C cleanup and all race paths still need manual validation.
 
 ### Useful source files
 
@@ -95,7 +97,9 @@ cargo test --locked
 Latest known Git status on 2026-10-17 before the next edit: clean `## master` in `desktop-next/`.
 
 Recent commits, newest first:
-- Next intended commit: `Make FLAC startup cancellation responsive` (metadata and prebuffer waits poll the cancellation flag instead of waiting for the full timeout).\n- `8ee7f58 Add bounded FLAC session soak`
+- `edb93f2 Make media startup cancellation responsive`
+- `632ceeb Make FLAC startup cancellation responsive`
+- `8ee7f58 Add bounded FLAC session soak`
 - `7725fb5 Report playback failures and cleanup errors`
 - `8423806 Stop playback cleanly on Ctrl+C`
 - `bc846b1 Include native HRESULT in failure events`
@@ -105,7 +109,7 @@ Recent commits, newest first:
 - `c7ec3cd Add repeated FLAC lifecycle stress test`
 - `3316840 Add exact exclusive PCM format probe`
 
-Latest local validation after the FLAC cancellation change: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (46 passed, 0 failed), and `git diff --check` passed. The added unit test confirms the cancellable receive helper respects its deadline. The only warning remains the pre-existing unused `WavFile::source_sample_rate` method. Re-run tests after changes; these counts are not a substitute for fresh test results.
+Latest local validation after the FLAC and generic media cancellation changes: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (46 passed, 0 failed), and `git diff --check` passed. The added unit test confirms the FLAC cancellable receive helper respects its deadline. Commits `632ceeb` and `edb93f2` contain the two focused changes; the nested Git worktree was clean immediately after the second commit. The only warning remains the pre-existing unused `WavFile::source_sample_rate` method. Re-run tests after changes; these counts are not a substitute for fresh test results.
 
 ### Hardware evidence
 

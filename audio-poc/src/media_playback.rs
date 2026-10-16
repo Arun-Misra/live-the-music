@@ -24,7 +24,7 @@ pub(crate) fn play(
     test_pause_resume: bool,
 ) -> Result<(), Box<dyn Error>> {
     let (receiver, worker) = media_decoder::spawn_decoder(path.to_path_buf());
-    let first_message = match media_decoder::receive_message(&receiver, Duration::from_secs(10)) {
+    let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
         Ok(None) => {
             drop(receiver);
@@ -340,6 +340,24 @@ pub(crate) fn play(
     Ok(())
 }
 
+fn receive_message_cancellable(
+    receiver: &Receiver<DecodeMessage>,
+    timeout: Duration,
+) -> io::Result<Option<DecodeMessage>> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        crate::console_ctrl::check_cancelled()?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(None);
+        }
+        match media_decoder::receive_message(receiver, remaining.min(DECODE_WAIT))? {
+            Some(message) => return Ok(Some(message)),
+            None => continue,
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn receive_chunk(
     receiver: &Receiver<DecodeMessage>,
@@ -349,7 +367,7 @@ fn receive_chunk(
     pcm_spec: &mut Option<(u32, usize)>,
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
-    let Some(message) = media_decoder::receive_message(receiver, timeout)? else {
+    let Some(message) = receive_message_cancellable(receiver, timeout)? else {
         return Ok(false);
     };
     match message {
