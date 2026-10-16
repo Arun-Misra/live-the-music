@@ -300,28 +300,55 @@ pub(crate) fn open_exclusive_media_stream(
             )?;
             Ok((client, render, event, format, MediaPcmOutputFormat::F32))
         }
-        probe_result => {
+        Ok(Some(alternative)) => {
             println!(
-                "WASAPI did not accept exact float32 exclusive output ({probe_result:?}); trying explicit float32-to-packed-S24 conversion at the same rate and channel count."
+                "WASAPI suggested {alternative:?} instead of exact float32 exclusive output; trying explicit float32-to-packed-S24 conversion at the same rate and channel count."
             );
             drop(probe_client);
-            let integer_format = WaveFormat::new(
-                24,
-                24,
-                &SampleType::Int,
-                sample_rate as usize,
-                channels,
-                None,
-            );
-            let (client, render, event, format) = open_exclusive_format(
-                device,
-                integer_format,
-                sample_rate,
-                &format!("{sample_rate} Hz / packed 24-bit integer / {channels}-channel PCM"),
-            )?;
-            Ok((client, render, event, format, MediaPcmOutputFormat::S24))
+            open_exclusive_s24_media_stream(device, sample_rate, channels)
         }
+        Err(error) if format!("{error:?}").contains("0x88890008") => {
+            println!(
+                "WASAPI rejected exact float32 exclusive output ({error:?}); trying explicit float32-to-packed-S24 conversion at the same rate and channel count."
+            );
+            drop(probe_client);
+            open_exclusive_s24_media_stream(device, sample_rate, channels)
+        }
+        Err(error) => Err(io::Error::other(format!(
+            "float32 exclusive-format probing failed unexpectedly: {error:?}; refusing to switch output representation"
+        )).into()),
     }
+}
+
+fn open_exclusive_s24_media_stream(
+    device: &Device,
+    sample_rate: u32,
+    channels: usize,
+) -> Result<
+    (
+        AudioClient,
+        AudioRenderClient,
+        wasapi::Handle,
+        WaveFormat,
+        MediaPcmOutputFormat,
+    ),
+    Box<dyn Error>,
+> {
+    let integer_format = WaveFormat::new(
+        24,
+        24,
+        &SampleType::Int,
+        sample_rate as usize,
+        channels,
+        None,
+    );
+    let (client, render, event, format) = open_exclusive_format(
+        device,
+        integer_format,
+        sample_rate,
+        &format!("{sample_rate} Hz / packed 24-bit integer / {channels}-channel PCM"),
+    )?;
+    Ok((client, render, event, format, MediaPcmOutputFormat::S24))
 }
 
 fn open_exclusive_format(

@@ -93,6 +93,32 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             media_playback::play(std::path::Path::new(path), device, true)
         }
+        "media-stress" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing media path; usage: cargo run -- media-stress <path> [device] [iterations]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let iterations = args
+                .get(3)
+                .map(|value| value.parse::<usize>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid iteration count: {error}")))?
+                .unwrap_or(3);
+            if !(1..=10).contains(&iterations) {
+                return Err(io::Error::other("stress iterations must be between 1 and 10").into());
+            }
+            for iteration in 1..=iterations {
+                println!("\nMedia stress iteration {iteration}/{iterations}");
+                let device = choose_device(&enumerator, filter)?;
+                media_playback::play(std::path::Path::new(path), device, false)?;
+            }
+            println!(
+                "Media stress test passed: {iterations} consecutive playback sessions completed."
+            );
+            Ok(())
+        }
         "help" | "--help" | "-h" => {
             print_help();
             Ok(())
@@ -117,6 +143,9 @@ fn print_help() {
     println!(
         "  cargo run -- media-lifecycle \"path to AAC or Opus file\" [\"device name substring\"]"
     );
+    println!(
+        "  cargo run -- media-stress \"path to AAC or Opus file\" [\"device name substring\"] [iterations]"
+    );
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -136,6 +165,9 @@ fn print_help() {
         "The media command plays decoded stereo PCM through exact-format WASAPI exclusive output, preferring float32 and explicitly converting to packed S24 if required."
     );
     println!("The media-lifecycle command additionally pauses and resumes once.");
+    println!(
+        "The media-stress command repeats complete output sessions (1 to 10 times; default 3)."
+    );
 }
 
 fn list_devices(enumerator: &DeviceEnumerator) -> Result<(), Box<dyn Error>> {

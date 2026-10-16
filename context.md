@@ -29,102 +29,122 @@ The old application is a **read-only behavioral reference**. Do not modify it, c
 
 ## 3. Current implementation
 
-All of this is under `desktop-next/audio-poc/`.
+All implementation described here is under desktop-next/audio-poc/.
 
 ### CLI
 
-Run from `desktop-next/audio-poc/`:
+Run from desktop-next/audio-poc/:
 
-```powershell
-cargo run --locked -- list
-cargo run --locked -- play "Realtek"
-cargo run --locked -- lifecycle "Realtek"
-cargo run --locked -- flac "path\to\track.flac" "Realtek"
-cargo run --locked -- flac-lifecycle "path\to\track.flac" "Realtek"
-cargo fmt -- --check
-cargo check --locked
-cargo test --locked
-```
+    cargo run --locked -- list
+    cargo run --locked -- play "Realtek"
+    cargo run --locked -- lifecycle "Realtek"
+    cargo run --locked -- flac "path\to\track.flac" "Realtek"
+    cargo run --locked -- flac-lifecycle "path\to\track.flac" "Realtek"
+    cargo run --locked -- decode-check "path\to\track.m4a"
+    cargo run --locked -- media "path\to\track.m4a" "Realtek"
+    cargo run --locked -- media-lifecycle "path\to\track.ogg" "Realtek"
+    cargo run --locked -- media-stress "path\to\track.ogg" "Realtek" 3
+    cargo fmt -- --check
+    cargo check --locked
+    cargo test --locked
 
-- `list`: enumerate active output devices.
-- `play`: shared-mode 48 kHz stereo float32 diagnostic sequence (left-only 440 Hz, right-only 880 Hz, both, silence, low-level impulse).
-- `lifecycle`: exercises shared-mode pause/resume without reset, then stop/reset/restart.
-- `flac`: decode FLAC natively and request the exact source sample rate and integer PCM depth through WASAPI exclusive event-driven output.
-- `flac-lifecycle`: runs FLAC playback and additionally exercises one pause/resume transition.
-
-Use a short synthetic fixture for lifecycle checks. The 2-second 192 kHz fixture is useful for full-format playback; the 5 ms fixture is useful for quick starts/stops.
+- list: enumerate active output devices.
+- play: shared-mode 48 kHz stereo float32 diagnostic sequence (left-only 440 Hz, right-only 880 Hz, both, silence, low-level impulse).
+- lifecycle: shared-mode pause/resume without reset, then stop/reset/restart.
+- flac: native FLAC decode and exact source sample-rate/integer-depth WASAPI exclusive event-driven output.
+- flac-lifecycle: FLAC playback plus one pause/resume transition.
+- decode-check: decode a supported local media file and report source metadata, decoded PCM format, frames and packets without opening an output device.
+- media: generic Symphonia decode pipeline plus stereo AAC/Opus decoded-PCM playback through exclusive WASAPI.
+- media-lifecycle: media playback plus one pause/resume transition.
+- media-stress: repeats complete media output sessions, default 3 iterations, permitted range 1–10. It is useful for repeated start/stop and endpoint reinitialization checks.
 
 ### Decoder and audio output
 
-- Native FLAC decoder: **Symphonia 0.6.1**, locked in Cargo.lock; no FFmpeg subprocess in the FLAC runtime path.
-- The decoder runs on a worker thread and sends PCM over a bounded queue.
-- Runtime playback currently accepts stereo integer S16/S24 only. S32 packing helpers remain unit-tested, but 32-bit stereo FLAC is deliberately rejected before decode: Symphonia 0.6.1 has a confirmed 33-bit stereo side-channel bug that can panic in debug builds or corrupt audio in release builds. Re-enable S32 only after the decoder is patched and regression-tested.
-- Symphonia's FLAC decoder emits left-aligned S32 samples for sub-32-bit source data. The code checks the unused low bits, then repacks source S16/S24 values into little-endian bytes without float conversion or rounding.
-- Decoder MD5 verification is enabled. Invalid STREAMINFO MD5 is rejected, and truncated input produces a decoder error.
-- Output requests exact-format WASAPI exclusive, event-driven PCM. There is no shared-mode fallback or app-side resampling/downmix/bit-depth conversion in this path.
-- Exclusive event-driven writes must submit a **complete endpoint buffer**. The player gathers decoded frames across decoder chunks and writes one full packet per event. At EOF, it fills only the unused tail of the final packet with zeroes.
-- Realtek may return `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED` for some 44.1 kHz streams. The implementation obtains the aligned frame count, releases the failed audio client, computes an aligned period, creates a fresh client, and retries.
-- The final queued packet is drained by waiting its known duration. Do not replace this with a `GetCurrentPadding`-based drain for exclusive event mode.
+- Common decoder foundation: Symphonia 0.6.1, with AAC, ALAC, FLAC, MP3, MP4, Ogg and Vorbis features enabled, plus the symphonia-adapter-libopus adapter. E-AC-3 is not enabled; keep an adapter boundary for future support.
+- media_decoder.rs runs decoding on a worker thread and emits source metadata plus interleaved PCM chunks over a bounded queue. It validates chunk sizes, tracks frame/packet counts, verifies FLAC STREAMINFO MD5, and reports cancellation/errors through the message channel.
+- The generic decoder deliberately rejects stereo 32-bit FLAC before calling Symphonia. Symphonia 0.6.1 has a confirmed 33-bit stereo side-channel bug that can panic in debug builds or corrupt output in release builds. Keep this guard until an authorized dependency update or patch is fixed and regression-tested.
+- AAC-LC in MP4 and Opus in Ogg decode to F32 PCM. Tests assert their sample rates, frame counts, nonzero left/right channels and non-identical channel samples.
+- The source-format-preserving FLAC path supports stereo integer S16/S24. Symphonia emits left-aligned S32 for sub-32-bit FLAC; the code checks unused low bits and repacks S16/S24 without float conversion or rounding.
+- FLAC output requests exact source sample rate, integer depth and channel count through WASAPI exclusive event-driven output. No shared-mode fallback, resampling, downmix, channel remapping or bit-depth conversion is performed on this path.
+- Generic AAC/Opus playback prefers exact float32 exclusive output. On the current Realtek endpoint, WASAPI rejects exclusive float32 with 0x88890008; the app explicitly converts decoded F32 to packed signed S24 at the same sample rate and channel count. It does not fall back to shared mode or resample. The conversion sanitizes non-finite values, clamps and rounds; no dither is currently applied. This is decoded output from lossy formats, not source-bit-perfect audio.
+- The media output negotiation only attempts the S24 fallback for a reported alternative format or the explicit unsupported-format HRESULT. Unexpected format-probe errors now fail rather than silently switching representation.
+- Both playback paths use exclusive event-driven writes of complete endpoint buffers, collecting decoded frames across chunks and zero-filling the unused tail of the final buffer. The final packet is drained for its known duration.
+- Realtek may return AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED for some 44.1 kHz streams. The implementation obtains the aligned frame count, releases the failed client, computes an aligned period, creates a fresh client and retries.
 
 ### Useful source files
 
-- `audio-poc/src/main.rs` — CLI dispatch, device selection, shared-mode diagnostic and lifecycle test.
-- `audio-poc/src/signal.rs` — generated diagnostic PCM and signal unit tests.
-- `audio-poc/src/flac.rs` — FLAC probing/decoding, bounded worker, source-format validation, PCM packing, MD5 checks and decoder tests.
-- `audio-poc/src/flac_playback.rs` — exact-format exclusive WASAPI initialization, aligned-buffer retry, full-buffer event writes, EOF drain and FLAC lifecycle path.
-- `audio-poc/src/wav.rs` — retained legacy WAV parser/resampling tests and diagnostic history. **Not the intended product playback path.** It currently emits an unused-method warning in tests; do not spend time cleaning it up unless it is relevant to a task.
-- `audio-poc/test-assets/` — synthetic FLAC fixtures for format, sample-rate, short-file, stereo and malformed-input tests.
+- audio-poc/src/main.rs — CLI dispatch, device selection, shared-mode diagnostic and lifecycle tests.
+- audio-poc/src/signal.rs — generated diagnostic PCM and signal unit tests.
+- audio-poc/src/flac.rs — FLAC probing/decoding, bounded worker, source-format validation, PCM packing, MD5 checks and decoder tests.
+- audio-poc/src/codec_registry.rs — one Symphonia registry, including the Opus adapter.
+- audio-poc/src/decoder_check.rs — command-line decoder-only validation.
+- audio-poc/src/media_decoder.rs — generic bounded decoded-PCM chunk pipeline and AAC/Opus/FLAC regression tests.
+- audio-poc/src/flac_playback.rs — exact-format FLAC WASAPI output, aligned-buffer retry and shared exclusive-format negotiation helpers.
+- audio-poc/src/media_playback.rs — generic stereo F32 PCM output, explicit S24 fallback conversion, pause/resume and output lifecycle.
+- audio-poc/src/wav.rs — retained legacy WAV parser/resampling tests; not the intended product playback path. Its unused-method test warning is pre-existing and not a current priority.
+- audio-poc/test-assets/ — FLAC format fixtures and short AAC/Opus fixtures.
 
-## 4. Verified results as of this snapshot
+## 4. Verified results
 
-Latest implementation commit: `07e9588 Guard-unsafe-32-bit-stereo-FLAC-decoding`. The working tree was clean immediately after that commit.
+Snapshot date: 2026-10-17. The last committed implementation before the current stress-validation milestone was 1535e0d Verify decoded stereo channel separation. Check Git status before relying on the working-tree state.
 
-- `cargo fmt -- --check`: passed.
-- `cargo test --locked`: **33 passed, 0 failed**.
-- `cargo check --locked`: passed after the 32-bit FLAC guard.
-- The test suite covers diagnostic signal generation, retained WAV parser tests, S16/S24 decoding and packing, S32 packing helpers, source-rate/frame/channel expectations, STREAMINFO MD5 success and mismatch, truncated FLAC, mono rejection, bounded-worker cancellation, the S32 safety guard, and WASAPI aligned-duration calculations.
-- Synthetic FLAC fixtures cover S16/44.1 kHz and S24 at 44.1, 48, 88.2, 96, 176.4 and 192 kHz, plus a short 5 ms S24/192 kHz fixture. A genuine stereo S32/48 kHz FLAC fixture now exists (`test-assets/stereo-48k-s32.flac`, SHA-256 `2B8380DB378C5311D4299A3CAFD077433EB7BBEE357832A5C8EA5F7F2BEA116B`); its metadata was verified as 32-bit, but runtime decoding is intentionally rejected until the Symphonia bug is fixed.
-- Exact-format playback commands have completed on `Speakers (Realtek(R) Audio)` for S16/44.1 kHz and S24/44.1, 48, 96 and 192 kHz, without observed decoder starvation. The 44.1 kHz formats use the aligned-buffer retry. (Do not infer hardware playback was tested at 88.2/176.4 kHz just because decoder tests cover those rates.)
-- A 5 ms S24/192 kHz fixture has completed playback repeatedly, including two consecutive short-file sessions. The 2-second S24/192 kHz fixture also passed `flac-lifecycle`: pause/resume completed, all 384,000 source frames were queued, and no decoder-starvation observations were recorded. The 5 ms fixture is too short to trigger the pause/resume transition.
-- The shared-mode diagnostic's left/right routing was previously confirmed audible by the user on Realtek. That confirmation is **not** the same as confirming that the new FLAC playback is physically audible.
-- The new FLAC output has **not** been digitally compared end-to-end. Do not claim bit-perfect output.
-- The USB DAC endpoint (AB13X) was not available in the latest endpoint enumeration and remains untested.
-- A genuine 32-bit stereo fixture initially reproduced a Symphonia 0.6.1 decoder panic (`bit_width <= u32::BITS`) with a stereo side-channel frame. The current runtime guard rejects all 32-bit stereo FLAC before invoking that decoder, and a regression test verifies the actionable error instead of a worker panic. Upstream investigation: Symphonia issue #585 / PR #587; verify current upstream status before selecting an authorized dependency update or patch.
-- Test output includes a non-fatal warning that `WavFile::source_sample_rate` is unused.
+Validation for the current stress-validation milestone:
+- cargo fmt -- --check: passed.
+- cargo check --locked: passed.
+- cargo test --locked: 39 passed, 0 failed.
+- git diff --check: passed.
+- The only test-build warning is the existing unused WavFile::source_sample_rate method.
+
+Hardware checks on Speakers (Realtek(R) Audio):
+- Exact-format FLAC playback has completed for S16/44.1 kHz and S24/44.1, 48, 96 and 192 kHz. Do not infer hardware playback at 88.2/176.4 kHz from decoder tests alone.
+- The S24/192 kHz FLAC lifecycle test passed after the media output helper was generalized: exact 192 kHz/24-bit/stereo was accepted, pause/resume completed, all 384,000 source frames were queued, STREAMINFO MD5 verification passed and no decoder-starvation observations were recorded.
+- AAC-LC/MP4 playback completed at 44.1 kHz stereo, using explicit F32-to-packed-S24 conversion because the endpoint rejects exclusive float32.
+- Opus/Ogg playback completed at 48 kHz stereo with the same explicit output conversion.
+- The media-lifecycle Opus test completed pause/resume, queued all 48,000 decoded frames and observed zero decoder starvation.
+- The media-stress command passed three consecutive AAC sessions and three consecutive Opus sessions on Realtek, with clean endpoint initialization/shutdown and zero observed decoder starvation in each run.
+- Float32-to-S24 fallback is now limited to a reported alternative format or the explicit unsupported-format HRESULT; unexpected format-probe errors fail instead of triggering a representation change.
+- Decoder unit tests assert left and right channels both contain signal and are not identical for AAC and Opus fixtures. This is a PCM-data check, not physical speaker-routing confirmation.
+- The shared-mode diagnostic's left/right routing was previously confirmed audible by the user on Realtek. That does not independently confirm that the new FLAC/AAC/Opus output is physically audible.
+- The USB DAC endpoint (AB13X) was not available in the last endpoint enumeration and remains untested.
+- No end-to-end digital loopback comparison has been completed. Do not claim bit-perfect output.
+
+Known decoder limitation:
+- A genuine stereo S32/48 kHz FLAC fixture reproduced a Symphonia 0.6.1 decoder panic (bit_width <= u32::BITS) with a stereo side-channel frame. The current generic and FLAC-specific paths reject this input before decoding. Upstream investigation previously identified Symphonia issue #585 / PR #587; verify status only when external research/dependency access is authorized.
 
 ## 5. Git history and working protocol
 
-Recent relevant commits include:
+Recent implementation commits in desktop-next/audio-poc/:
 
-- `ad663d8` — Test pause and resume during native FLAC playback
-- `a24163d` — Exercise WASAPI pause and resume lifecycle
-- `0d597bc` — Reject FLAC streams with invalid MD5
-- `46a81d7` — Test high-rate FLAC playback formats
-- `2a43f21` — Test exact FLAC PCM packing
-- `04b5e38` — Expand FLAC source-format coverage
-- `31eaa58` — Retry unaligned exclusive WASAPI buffers
-- `3bc64ce` — Reject unsupported mono FLAC input
+- 1535e0d — Verify decoded stereo channel separation
+- 72715fb — Add exclusive AAC and Opus playback
+- 31ee69f — Stream generic decoded PCM chunks
+- 051c1b6 — Test AAC and Opus decoding
+- ce2c9b9 — Add a general Symphonia decode check
+- 81860d6 — Register Symphonia Opus decoder
+- d451912 — Enable Symphonia codec support
+- 5f0e343 — Guard unsafe 32 bit stereo FLAC decoding
 
 For a meaningful implementation change:
-1. Check `git status --short --branch` first.
-2. Read the relevant source and, only if useful, the specific reference documents listed below.
+1. Check git status --short --branch first.
+2. Read relevant source and, only if useful, the specific reference documents listed below.
 3. Make the smallest focused change using MCP file writes.
-4. Run `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked`, and `git diff --check` as appropriate.
-5. Run a targeted device test only when it is safe and useful. Never raise system volume or claim physical audibility without user confirmation.
-6. Stage only intended files and make a clear, human-readable Git commit for a meaningful tested milestone. Do not commit every tiny intermediate edit.
+4. Run cargo fmt -- --check, cargo check --locked, cargo test --locked and git diff --check as appropriate.
+5. Run targeted device tests only when safe and useful. Never raise system volume or claim physical audibility without user confirmation.
+6. Stage only intended files and commit a meaningful tested milestone. Commit messages should be natural, use double quotes in the Git command, and avoid dashes/underscores in subjects. Do not commit every tiny intermediate edit.
+7. Do not touch unrelated parent-repository changes, modify the old app, fetch/install dependencies, or use destructive Git commands without explicit authorization.
 
 ## 6. What to do next
 
 Priority order:
 
-1. **Resolve the Symphonia 0.6.1 32-bit stereo side-channel bug.** Keep the explicit S32 rejection in place until an authorized dependency update or patch fixes the 33-bit side-channel path. Add regression coverage for decorrelated 32-bit stereo frames and compare decoded samples against FFmpeg before restoring S32 playback.
-2. **Confirm the new FLAC path is physically audible on Realtek**, including the expected left 440 Hz / right 880 Hz routing. Successful WASAPI writes are not proof of physical audibility.
-3. Extend lifecycle validation beyond the successful 2-second pause/resume test: rapid transitions, stop/reset/restart, cancellation races, device removal/recovery, and longer-duration playback.
-4. Test unsupported endpoint formats and decoder-starvation/error paths; repeat on the USB DAC (AB13X) when available.
+1. Continue lifecycle stress work for AAC/Opus: repeated session starts/stops, cancellation, decoder errors and longer fixtures. Confirm the new stress command has clean completion and that its changes are committed.
+2. Keep the Symphonia 0.6.1 stereo S32 FLAC guard. Resolve the 33-bit side-channel bug only after authorized upstream/dependency research or a local patch, and add decorrelated S32 stereo regression coverage plus FFmpeg sample comparison before restoring S32.
+3. Confirm physical output and left/right routing for the new FLAC and generic media paths on Realtek. Successful WASAPI writes and decoded PCM assertions are not proof of physical audibility.
+4. Test unsupported endpoint formats, decoder starvation/error paths, device removal/recovery and longer-duration playback. Repeat on the USB DAC (AB13X) when available.
 5. Define a suitable end-to-end digital comparison method before making any bit-perfect claim.
 6. Once the audio POC is solid, return to the native Rust extraction pipeline and then the Tauri/React shell according to the agreed plan.
 
-Do not jump to a full UI or extraction implementation just because it is planned; keep the audio milestone evidence-based.
+Do not jump to the full UI or extraction implementation just because it is planned; keep the audio milestone evidence-based.
 
 ## 7. Reference document map
 
