@@ -17,8 +17,8 @@ mod wav;
 
 use signal::{CHANNELS, SAMPLE_RATE, SEGMENT_SECONDS, TOTAL_SECONDS, make_pcm};
 use wasapi::{
-    AudioClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat,
-    initialize_mta,
+    AudioClient, Device, DeviceEnumerator, Direction, SampleType, ShareMode, StreamMode,
+    WaveFormat, initialize_mta,
 };
 
 fn main() {
@@ -47,6 +47,11 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     match command {
         "list" => list_devices(&enumerator),
+        "probe" => {
+            let filter = args.get(1).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            probe_exclusive_pcm_formats(&device)
+        }
         "play" => {
             let filter = args.get(1).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
@@ -133,6 +138,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 fn print_help() {
     println!("LiveTheMusic standalone WASAPI audio POC");
     println!("  cargo run -- list");
+    println!("  cargo run -- probe [\"device name substring\"]");
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
     println!("  cargo run -- lifecycle [\"device name substring\"]");
@@ -147,6 +153,9 @@ fn print_help() {
         "  cargo run -- media-stress \"path to AAC or Opus file\" [\"device name substring\"] [iterations]"
     );
     println!();
+    println!(
+        "The probe command checks exact exclusive S16/S24 stereo format candidates; a positive probe is not an initialized stream."
+    );
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
         "It plays 2-second sections: left 440 Hz, right 880 Hz, both, silence, low-level impulse."
@@ -190,6 +199,48 @@ fn list_devices(enumerator: &DeviceEnumerator) -> Result<(), Box<dyn Error>> {
     println!("Default console render endpoint:");
     println!("    Name: {}", default.get_friendlyname()?);
     println!("    ID: {}", default.get_id()?);
+    Ok(())
+}
+
+fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
+    let endpoint_name = device.get_friendlyname()?;
+    let endpoint_id = device.get_id()?;
+    let client: AudioClient = device.get_iaudioclient()?;
+    let mix_format = client.get_mixformat()?;
+
+    println!("Exclusive PCM format probe (capability check only; no stream is initialized)");
+    println!("Endpoint: {endpoint_name}");
+    println!("Endpoint ID: {endpoint_id}");
+    println!("Windows shared-mode mix format: {mix_format:?}");
+    println!("Probe mode: WASAPI exclusive, stereo integer PCM");
+    println!(
+        "An exact-match result is not proof that a later stream initialization or playback succeeds."
+    );
+    println!();
+    println!("Sample rate | Bit depth | Probe result");
+    println!("------------|-----------|-------------");
+
+    for sample_rate in [44_100_u32, 48_000, 88_200, 96_000, 176_400, 192_000] {
+        for bits in [16_u16, 24_u16] {
+            let format = WaveFormat::new(
+                usize::from(bits),
+                usize::from(bits),
+                &SampleType::Int,
+                sample_rate as usize,
+                2,
+                None,
+            );
+            let result = match client.is_supported(&format, &ShareMode::Exclusive) {
+                Ok(None) => "exact format probe accepted".to_string(),
+                Ok(Some(alternative)) => {
+                    format!("not exact; suggested alternative: {alternative:?}")
+                }
+                Err(error) => format!("rejected / probe error: {error:?}"),
+            };
+            println!("{sample_rate:>11} | {bits:>9} | {result}");
+        }
+    }
+
     Ok(())
 }
 
