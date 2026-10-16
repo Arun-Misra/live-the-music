@@ -129,9 +129,11 @@ pub(crate) fn play(
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
     let mut pause_resume_tested = false;
+    let mut buffer_frames_observed = 0_usize;
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let buffer_frames = audio_client.get_buffer_size()? as usize;
+        buffer_frames_observed = buffer_frames;
         if buffer_frames == 0 {
             return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
         }
@@ -244,9 +246,40 @@ pub(crate) fn play(
         }
     }
 
+    let elapsed_seconds = started.elapsed().as_secs_f64();
+    crate::diagnostics::emit_event(
+        "playback_completed",
+        &[
+            ("pipeline", info.codec.clone()),
+            ("endpoint_name", device.get_friendlyname()?),
+            ("endpoint_id", device.get_id()?),
+            ("share_mode", "exclusive".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            (
+                "format_status",
+                "initialized_selected_exact_format".to_string(),
+            ),
+            ("sample_rate_hz", sample_rate.to_string()),
+            ("channels", channels.to_string()),
+            (
+                "output_format",
+                match output_format {
+                    MediaPcmOutputFormat::F32 => "float32".to_string(),
+                    MediaPcmOutputFormat::S24 => "packed_s24".to_string(),
+                },
+            ),
+            ("buffer_frames", buffer_frames_observed.to_string()),
+            ("decoded_frames_queued", written_frames.to_string()),
+            ("elapsed_seconds", format!("{elapsed_seconds:.3}")),
+            (
+                "decoder_starvation_observations",
+                starvation_events.to_string(),
+            ),
+            ("result", "success".to_string()),
+        ],
+    );
     println!(
-        "Media playback completed: {written_frames} decoded frames queued, {:.2}s wall time, {starvation_events} decoder-starvation observations.",
-        started.elapsed().as_secs_f64()
+        "Media playback completed: {written_frames} decoded frames queued, {elapsed_seconds:.2}s wall time, {starvation_events} decoder-starvation observations.",
     );
     if test_pause_resume && !pause_resume_tested {
         println!("Media lifecycle test ended before a pause/resume cycle was needed.");
