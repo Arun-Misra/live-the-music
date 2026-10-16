@@ -222,6 +222,47 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
         Ok(())
     };
 
+    if let Err(error) = &playback_result {
+        let category = crate::diagnostics::classify_error(error.as_ref());
+        crate::diagnostics::emit_event(
+            "playback_terminated",
+            &[
+                ("pipeline", "native_flac".to_string()),
+                (
+                    "result",
+                    if category == crate::diagnostics::ErrorCategory::Cancelled {
+                        "cancelled".to_string()
+                    } else {
+                        "failed".to_string()
+                    },
+                ),
+                ("stage", "playback_session".to_string()),
+                ("category", category.as_str().to_string()),
+                ("stream_started", stream_started.to_string()),
+                ("frames_queued", written_frames.to_string()),
+                (
+                    "elapsed_seconds",
+                    format!("{:.3}", started.elapsed().as_secs_f64()),
+                ),
+                (
+                    "decoder_starvation_observations",
+                    starvation_events.to_string(),
+                ),
+                ("error", error.to_string()),
+            ],
+        );
+    }
+    if let Err(error) = &stop_result {
+        crate::diagnostics::emit_event(
+            "playback_cleanup_failed",
+            &[
+                ("pipeline", "native_flac".to_string()),
+                ("stage", "stop_stream".to_string()),
+                ("error", error.to_string()),
+            ],
+        );
+    }
+
     drop(receiver);
     let worker_result = worker
         .join()
