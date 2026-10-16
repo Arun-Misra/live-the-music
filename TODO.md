@@ -74,8 +74,9 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
 - [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
-- [x] Compile native FLAC decoder and pass all 16 tests, including a synthetic stereo 24-bit/192 kHz fixture with correct sample count, channel distinction, packed S24 size, and STREAMINFO MD5 verification when present.
-- [ ] Add dedicated synthetic 16-bit and 32-bit FLAC fixtures and validate their exact packed PCM bytes.
+- [x] Compile native FLAC decoder and pass all 18 tests, covering 16-bit/44.1 kHz, 24-bit/96 kHz, and stereo 24-bit/192 kHz fixtures with frame counts, PCM widths, channel checks, and STREAMINFO MD5 verification.
+- [x] Add synthetic 16-bit/44.1 kHz and 24-bit/96 kHz FLAC fixtures and validate decoded width, rate, frame count, stereo samples, and STREAMINFO MD5.
+- [ ] Add a genuine 32-bit FLAC fixture from a compatible encoder/source; FFmpeg's available FLAC encoder produced 24-bit output even when given S32 input.
 - [x] Verify the decoder emits packed little-endian S24 frames; the exact 192000 Hz / packed 24-bit stereo exclusive format is accepted and the playback command completes without conversion.
 - [ ] Verify short-file handling, worker cancellation, end-of-stream drain, and repeated play/stop paths.
 

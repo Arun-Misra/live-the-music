@@ -37,10 +37,13 @@ cargo fmt -- --check
 
 ## Pending verification
 
-- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 16 tests.
+- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 18 tests.
 
 - Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. Rust decoded all 384000 frames, preserved distinct channels, packed 6-byte stereo S24 frames, and passed STREAMINFO MD5 verification.
+- `test-assets/stereo-44k-s16.flac` is a 0.1-second 44.1 kHz stereo S16 fixture (4410 frames), SHA-256 `40b9f3e961b6274503715f0958672bd0d2e3660bf553d1a893bc801ee89f717e`.
+- `test-assets/stereo-96k-s24.flac` is a 0.1-second 96 kHz stereo S24 fixture (9600 frames), SHA-256 `c9a192c721055ca6c1cef71d2caf6411a5ab7d7dff67f5cb459727636e0011c0`. Both additional fixtures decode with exact source rate/width, identical duplicated channels, expected frame counts, and verified STREAMINFO MD5.
 - Symphonia's FLAC decoder emits left-aligned S32 samples even for 24-bit FLAC; the POC checks that the low padding bits are zero, then shifts and packs three little-endian bytes per sample. The fixture test verifies packing size and decoder MD5. Realtek accepts and initializes the exact exclusive 24-bit/192 kHz format; full-buffer writes and the playback command now complete with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
+- A 32-bit FLAC fixture is still pending. FFmpeg's available FLAC encoder emitted 24-bit FLAC even when given S32 input; do not count that output as 32-bit coverage.
 - Test malformed/truncated FLAC, short files, decoder errors, worker cancellation, final-buffer drain, and repeat start/stop.
 - The USB DAC remains untested.
 

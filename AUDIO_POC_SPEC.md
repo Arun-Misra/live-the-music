@@ -131,9 +131,10 @@ The WhatsApp screen-share comparison is a separate compatibility observation, no
 
 ## FLAC-specific acceptance addendum
 
-- Decode the generated stereo 24-bit/192 kHz FLAC through Symphonia without resampling; verify 384000 frames, distinct channels, packed 6-byte stereo frames, and STREAMINFO MD5 when present. This currently passes.
+- [x] Decode the generated stereo 24-bit/192 kHz FLAC through Symphonia without resampling; verify 384000 frames, distinct channels, packed 6-byte stereo frames, and STREAMINFO MD5.
+- [x] Decode stereo 16-bit/44.1 kHz (4410 frames) and 24-bit/96 kHz (9600 frames) fixtures; verify source rate/width, packed frame size, duplicated stereo samples, and STREAMINFO MD5.
 - Preserve 24-bit samples as packed S24 PCM and retain 192000 Hz for 24/192 files.
 - [x] Realtek accepted the exact 192000 Hz / packed 24-bit integer / stereo format, initialized an event-driven exclusive stream with a 1920-frame buffer, and completed the full-buffer write/playback run with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
 - Use a bounded producer/consumer queue; decoder/file I/O stays off the WASAPI output loop.
 - [x] Exclusive event-driven mode requires exactly one full endpoint-buffer packet per event. Gather decoded frames across chunk boundaries, write one full packet, and wait one packet duration at end-of-stream; `GetCurrentPadding` is not useful for draining this mode.
-- Symphonia 0.6.1 and its Cargo dependencies are fetched and locked. `cargo check --locked` passes; `cargo test --locked` passes 16 tests. The 24-bit/192 kHz fixture's STREAMINFO MD5 verification passes, and the Realtek playback command completes successfully.
+- Symphonia 0.6.1 and its Cargo dependencies are fetched and locked. `cargo check --locked` passes; `cargo test --locked` passes 18 tests. All three fixture STREAMINFO MD5 checks pass, and the Realtek 24-bit/192 kHz playback command completes successfully. A genuine 32-bit FLAC fixture remains outstanding.

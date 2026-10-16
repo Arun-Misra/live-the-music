@@ -46,10 +46,10 @@ This is a provisional architecture decision, not a claim that the stack automati
 - [x] Passed the short WASAPI stop/reset/restart smoke test on Realtek.
 - [x] Pinned and tested `wasapi 0.26.0`; the audio POC previously passed 14 tests before the FLAC decoder work began.
 - [x] Implemented native FLAC decode and exact-format exclusive WASAPI output for stereo 16/24/32-bit integer PCM, with a bounded decoder queue.
-- [x] Fetched Symphonia 0.6.1 and its Cargo dependencies after authorization; adapted to the 0.6.1 API, compiled, and passed 16 unit tests including a stereo 24-bit/192 kHz FLAC decode with STREAMINFO MD5 verification.
+- [x] Fetched Symphonia 0.6.1 and its Cargo dependencies after authorization; adapted to the 0.6.1 API, compiled, and passed 18 unit tests covering stereo 16-bit/44.1 kHz, 24-bit/96 kHz, and 24-bit/192 kHz FLAC fixtures, including STREAMINFO MD5 verification.
 - [x] Generate a synthetic 24-bit/192 kHz FLAC fixture with distinct left/right tones; metadata verified with ffprobe.
 - [x] Ran the synthetic stereo 24-bit/192 kHz fixture through exact-format Realtek exclusive output; full event-buffer writes and stream completion succeeded with no decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
-- [ ] Test unsupported-format behavior, short files, end-of-stream drain, repeat start/stop, and the external USB DAC when available.
+- [ ] Test unsupported-format behavior, short/malformed files, worker cancellation, repeat start/stop, and the external USB DAC when available. A 32-bit FLAC fixture is still pending; the available FFmpeg FLAC encoder produced 24-bit FLAC even when given S32 input.
 - [ ] Complete the audio POC acceptance matrix before building the full Tauri/React UI.
 
 The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. The native FLAC path compiles and its 24-bit/192 kHz synthetic fixture passes decoder, channel-order, frame-count, packed-S24-size, and STREAMINFO MD5 checks. Realtek accepted the exact exclusive format, full-buffer writes completed, and the playback command exited successfully with no decoder-starvation observations. Physical audibility and digital bit-perfect verification remain unconfirmed. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.

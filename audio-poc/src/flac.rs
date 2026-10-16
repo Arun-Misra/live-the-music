@@ -412,6 +412,107 @@ mod tests {
         );
     }
 
+    #[test]
+    fn decodes_stereo_16_bit_44100_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-44k-s16.flac", 44_100, 16, 4_410);
+    }
+
+    #[test]
+    fn decodes_stereo_24_bit_96000_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-96k-s24.flac", 96_000, 24, 9_600);
+    }
+
+    fn assert_simple_stereo_fixture(
+        path: &str,
+        expected_rate: u32,
+        expected_bits: u32,
+        expected_frames: u64,
+    ) {
+        let (receiver, worker) = spawn_decoder(PathBuf::from(path));
+        let first = receive_message(&receiver, Duration::from_secs(10))
+            .expect("metadata channel should remain connected")
+            .expect("decoder should publish metadata");
+        let info = match first {
+            DecodeMessage::Info(info) => info,
+            DecodeMessage::Error(error) => panic!("fixture decode failed: {error}"),
+            other => panic!("expected FLAC metadata, received {other:?}"),
+        };
+        assert_eq!(info.sample_rate, expected_rate);
+        assert_eq!(info.bits_per_sample, expected_bits);
+        assert_eq!(info.channels, 2);
+
+        let expected_format = match expected_bits {
+            16 => PcmFormat::S16,
+            24 => PcmFormat::S24,
+            32 => PcmFormat::S32,
+            _ => panic!("test fixture bit depth is unsupported"),
+        };
+        let bytes_per_sample = (expected_bits / 8) as usize;
+        let bytes_per_frame = bytes_per_sample * 2;
+        let mut total_frames = 0_u64;
+        let mut left_peak = 0_i32;
+        let mut right_peak = 0_i32;
+        let mut matching_channel_frames = 0_u64;
+
+        loop {
+            let message = receive_message(&receiver, Duration::from_secs(10))
+                .expect("metadata channel should remain connected")
+                .expect("decoder should produce packets or end-of-stream");
+            match message {
+                DecodeMessage::Pcm(chunk) => {
+                    assert_eq!(chunk.format, expected_format);
+                    assert_eq!(chunk.bytes.len(), chunk.frames * bytes_per_frame);
+                    total_frames += chunk.frames as u64;
+
+                    for frame in chunk.bytes.chunks_exact(bytes_per_frame) {
+                        let left = read_sample_le(&frame[..bytes_per_sample], expected_bits);
+                        let right = read_sample_le(&frame[bytes_per_sample..], expected_bits);
+                        left_peak = left_peak.max(left.abs());
+                        right_peak = right_peak.max(right.abs());
+                        if left == right {
+                            matching_channel_frames += 1;
+                        }
+                    }
+                }
+                DecodeMessage::End { md5_verified } => {
+                    assert_eq!(
+                        md5_verified,
+                        Some(true),
+                        "fixture STREAMINFO MD5 should verify"
+                    );
+                    break;
+                }
+                DecodeMessage::Error(error) => panic!("fixture decode failed: {error}"),
+                DecodeMessage::Info(_) => panic!("decoder sent metadata twice"),
+            }
+        }
+
+        assert_eq!(total_frames, expected_frames);
+        assert!(left_peak > 0, "left channel should contain audio");
+        assert!(right_peak > 0, "right channel should contain audio");
+        assert_eq!(
+            matching_channel_frames, total_frames,
+            "the mono test signal should remain duplicated identically into both channels"
+        );
+
+        drop(receiver);
+        assert!(
+            worker
+                .join()
+                .expect("decoder worker should not panic")
+                .is_ok()
+        );
+    }
+
+    fn read_sample_le(bytes: &[u8], bits: u32) -> i32 {
+        match bits {
+            16 => i32::from(i16::from_le_bytes([bytes[0], bytes[1]])),
+            24 => read_s24_le(bytes),
+            32 => i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
+            _ => unreachable!("fixture bit depth validated before decode"),
+        }
+    }
+
     fn read_s24_le(bytes: &[u8]) -> i32 {
         let value = i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
         if value & 0x0080_0000 != 0 {

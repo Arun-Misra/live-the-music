@@ -197,7 +197,9 @@ For each manual/hardware test, record:
 
 ## 12. Native FLAC / high-resolution acceptance gate
 
-- Decode a generated stereo 24-bit / 192 kHz FLAC without resampling or float32 conversion. Verify frame count, stereo channel distinction, exact packed S24 frame size, and STREAMINFO MD5 when present. The current synthetic fixture passes this decoder-side check.
+- [x] Decode the stereo 24-bit / 192 kHz fixture without resampling or float32 conversion; verify frame count, stereo distinction, packed S24 frame size, and STREAMINFO MD5.
+- [x] Decode additional stereo 16-bit / 44.1 kHz and 24-bit / 96 kHz fixtures; verify exact source rate/width, frame counts, duplicated channel samples, and STREAMINFO MD5.
+- [ ] Test a genuine 32-bit FLAC fixture. The available FFmpeg encoder emits 24-bit FLAC from S32 input and cannot supply this test.
 - Verify the decoder's 24-bit samples are packed little-endian, frame-aligned, and preserve the fixture's expected sample values.
 - [x] Realtek accepts and initializes the exact 192000 Hz / packed 24-bit integer / stereo exclusive format; the full-buffer write loop and playback command complete successfully. Physical audibility remains to be confirmed.
 - If the endpoint rejects the exact source format, playback must stop with a clear error; it must not silently fall back to 48 kHz shared-mode float output.
