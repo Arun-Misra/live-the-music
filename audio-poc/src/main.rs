@@ -80,6 +80,32 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             flac_playback::play_lifecycle(std::path::Path::new(path), device)
         }
+        "flac-stress" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing FLAC path; usage: cargo run -- flac-stress <path.flac> [device] [iterations]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let iterations = args
+                .get(3)
+                .map(|value| value.parse::<usize>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid iteration count: {error}")))?
+                .unwrap_or(3);
+            if !(1..=10).contains(&iterations) {
+                return Err(io::Error::other("stress iterations must be between 1 and 10").into());
+            }
+            for iteration in 1..=iterations {
+                println!("\nFLAC stress iteration {iteration}/{iterations}");
+                let device = choose_device(&enumerator, filter)?;
+                flac_playback::play_lifecycle(std::path::Path::new(path), device)?;
+            }
+            println!(
+                "FLAC stress test passed: {iterations} consecutive playback and pause/resume sessions completed."
+            );
+            Ok(())
+        }
         "media" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other("missing media path; usage: cargo run -- media <path> [device]")
@@ -144,6 +170,9 @@ fn print_help() {
     println!("  cargo run -- lifecycle [\"device name substring\"]");
     println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- flac-lifecycle \"path to file.flac\" [\"device name substring\"]");
+    println!(
+        "  cargo run -- flac-stress \"path to file.flac\" [\"device name substring\"] [iterations]"
+    );
     println!("  cargo run -- decode-check \"path to audio file\"");
     println!("  cargo run -- media \"path to AAC or Opus file\" [\"device name substring\"]");
     println!(
@@ -166,6 +195,9 @@ fn print_help() {
     );
     println!(
         "The flac-lifecycle command additionally pauses and resumes the exclusive stream once."
+    );
+    println!(
+        "The flac-stress command repeats FLAC playback sessions with a pause/resume cycle (1 to 10 times; default 3)."
     );
     println!(
         "The decode-check command probes and decodes supported audio without opening an output device."
