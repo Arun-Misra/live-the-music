@@ -34,7 +34,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     let display_path = path.clone();
     let (receiver, worker) = spawn_decoder(path);
 
-    let first_message = match receive_message(&receiver, Duration::from_secs(10)) {
+    let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
         Ok(None) => {
             drop(receiver);
@@ -564,6 +564,39 @@ mod tests {
     fn aligned_duration_rejects_zero_sample_rate() {
         assert!(aligned_buffer_duration_hns(444, 0).is_err());
     }
+
+    #[test]
+    fn cancellable_receive_respects_its_deadline() {
+        use std::{sync::mpsc, time::Instant};
+
+        let (_sender, receiver) = mpsc::channel();
+        let started = Instant::now();
+        let message =
+            super::receive_message_cancellable(&receiver, std::time::Duration::from_millis(40))
+                .expect("an empty but connected decoder channel should time out normally");
+
+        assert!(message.is_none());
+        assert!(started.elapsed() >= std::time::Duration::from_millis(40));
+        assert!(started.elapsed() < std::time::Duration::from_millis(250));
+    }
+}
+
+fn receive_message_cancellable(
+    receiver: &Receiver<DecodeMessage>,
+    timeout: Duration,
+) -> io::Result<Option<DecodeMessage>> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        crate::console_ctrl::check_cancelled()?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Ok(None);
+        }
+        match receive_message(receiver, remaining.min(DECODE_WAIT))? {
+            Some(message) => return Ok(Some(message)),
+            None => continue,
+        }
+    }
 }
 
 fn receive_chunk(
@@ -572,7 +605,7 @@ fn receive_chunk(
     ended: &mut bool,
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
-    let Some(message) = receive_message(receiver, timeout)? else {
+    let Some(message) = receive_message_cancellable(receiver, timeout)? else {
         return Ok(false);
     };
     match message {
