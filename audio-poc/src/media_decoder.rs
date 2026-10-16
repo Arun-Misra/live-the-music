@@ -431,8 +431,61 @@ mod tests {
     }
 
     #[test]
+    fn truncated_media_returns_a_decoder_error() {
+        let original = std::fs::read("test-assets/stereo-aac.m4a")
+            .expect("the valid AAC fixture should be readable");
+        let truncated_path = std::env::temp_dir().join(format!(
+            "livethemusic-truncated-media-{}.m4a",
+            std::process::id()
+        ));
+        std::fs::write(&truncated_path, &original[..original.len().min(64)])
+            .expect("the truncated fixture should be written");
+
+        let (receiver, worker) = spawn_decoder(truncated_path.clone());
+        let error = loop {
+            let message = receive_message(&receiver, Duration::from_secs(5))
+                .expect("decoder channel should remain connected");
+            match message {
+                Some(DecodeMessage::Error(error)) => break error,
+                Some(DecodeMessage::End { .. }) => {
+                    panic!("truncated media must not be reported as successful end-of-stream")
+                }
+                Some(_) => {}
+                None => panic!("truncated media timed out instead of returning an error"),
+            }
+        };
+
+        drop(receiver);
+        let worker_result = worker
+            .join()
+            .expect("decoder worker should not panic on malformed input");
+        std::fs::remove_file(&truncated_path)
+            .expect("temporary truncated fixture should be removed");
+        assert!(
+            error.contains("could not parse media container")
+                || error.contains("container demux failed")
+                || error.contains("audio decode failed"),
+            "unexpected malformed-media error: {error}"
+        );
+        assert!(
+            worker_result.is_err(),
+            "truncated media must not decode successfully"
+        );
+    }
+
+    #[test]
     fn decoder_worker_exits_when_consumer_is_dropped() {
         let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/stereo-aac.m4a"));
+        let first = receive_message(&receiver, Duration::from_secs(5))
+            .expect("decoder channel should remain connected")
+            .expect("decoder should publish metadata");
+        assert!(
+            matches!(first, DecodeMessage::Info(_)),
+            "decoder should publish metadata before PCM"
+        );
+
+        // The receiver is dropped only after the worker has started decoding.
+        // Its next bounded send must fail rather than leave a worker blocked.
         drop(receiver);
         let result = worker.join().expect("decoder worker should not panic");
         assert!(
