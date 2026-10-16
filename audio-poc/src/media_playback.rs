@@ -24,8 +24,19 @@ pub(crate) fn play(
     test_pause_resume: bool,
 ) -> Result<(), Box<dyn Error>> {
     let (receiver, worker) = media_decoder::spawn_decoder(path.to_path_buf());
-    let first_message = media_decoder::receive_message(&receiver, Duration::from_secs(10))?
-        .ok_or_else(|| io::Error::other("timed out waiting for decoded media metadata"))?;
+    let first_message = match media_decoder::receive_message(&receiver, Duration::from_secs(10)) {
+        Ok(Some(message)) => message,
+        Ok(None) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other("timed out waiting for decoded media metadata").into());
+        }
+        Err(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(error.into());
+        }
+    };
     let info = match first_message {
         DecodeMessage::Info(info) => info,
         DecodeMessage::Error(error) => {

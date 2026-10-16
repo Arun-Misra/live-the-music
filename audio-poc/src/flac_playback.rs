@@ -34,8 +34,19 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     let display_path = path.clone();
     let (receiver, worker) = spawn_decoder(path);
 
-    let first_message = receive_message(&receiver, Duration::from_secs(10))?
-        .ok_or_else(|| io::Error::other("timed out waiting for FLAC stream metadata"))?;
+    let first_message = match receive_message(&receiver, Duration::from_secs(10)) {
+        Ok(Some(message)) => message,
+        Ok(None) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other("timed out waiting for FLAC stream metadata").into());
+        }
+        Err(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(error.into());
+        }
+    };
     let info = match first_message {
         DecodeMessage::Info(info) => info,
         DecodeMessage::Error(error) => {
