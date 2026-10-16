@@ -43,7 +43,7 @@ Create or generate deterministic fixtures with documented origin/license:
 - Different known tones in left and right channels.
 - Impulse/transient signal.
 - Low-amplitude and full-scale test signals.
-- PCM WAV fixtures at selected sample rates, channel counts, and sample formats.
+- Generated FLAC fixtures with known left/right signals, including stereo 24-bit / 192 kHz and representative 16/24/32-bit source samples. WAV is not the product playback requirement.
 
 Do not check in copyrighted music or undocumented test media. Keep a fixture manifest with generation parameters, hashes, and licenses.
 
@@ -51,12 +51,12 @@ Do not check in copyrighted music or undocumented test media. Keep a fixture man
 
 For each test endpoint:
 - Record OS version, device identity, driver version if available, connection type, and current Windows mix format.
-- Enumerate supported candidates separately from actual stream negotiation.
+- Enumerate supported candidates separately from actual stream negotiation. For high-resolution FLAC, probe the exact packed 24-bit integer / 192 kHz / stereo format and verify actual exclusive initialization.
 - Attempt shared mode and record whether raw stream properties were requested/applied.
 - Attempt exclusive mode only where supported.
 - Compare event-driven and polling timing modes where the selected backend exposes both; do not assume one mode is universally better.
 - Include the exact WhatsApp screen-share/captured-audio scenario and compare the received recording with local playback; this is a compatibility test, not a presumed audio-engine diagnosis.
-- Record requested and negotiated sample rate, channel count/layout, sample format, valid bits where applicable, and buffer size.
+- Record source, decoded, requested, and actual stream sample rate, channel count/layout, sample format, valid bits where applicable, and buffer size. Fail rather than silently substitute a different format in the source-native mode.
 - Verify stereo channel mapping using diagnostic signals.
 - Test device busy, unsupported format, invalid configuration, device removal, and device reappearance.
 - Ensure failed initialization returns a useful error and leaves no leaked resource.
@@ -101,7 +101,7 @@ A “bit-perfect” label requires a separate acceptance test. At minimum:
 1. Document source format and how it is known.
 2. Document decoder output format.
 3. Document all conversion, gain, DSP, channel mapping and resampling stages.
-4. Record the actual device stream format.
+4. Record the actual device stream format, including whether 24-bit PCM is packed or padded in a 32-bit container.
 5. Use a suitable digital loopback or hardware/driver-supported capture method.
 6. Compare output to the expected signal with a documented comparison procedure, allowing only explicitly justified differences.
 7. State the limitations of the capture method; analog loopback cannot establish exact digital sample equality.
@@ -195,3 +195,13 @@ For each manual/hardware test, record:
 - [ ] License and dependency review complete.
 - [ ] No unresolved critical audio, lifecycle, or security issue.
 - [ ] All public quality claims are supported by documented tests.
+
+## 12. Native FLAC / high-resolution acceptance gate
+
+- Decode a generated stereo 24-bit / 192 kHz FLAC without resampling or float32 conversion.
+- Verify the decoder's 24-bit samples are packed little-endian, frame-aligned, and preserve the fixture's expected sample values.
+- Verify WASAPI accepts the exact 192000 Hz / packed 24-bit integer / stereo exclusive format. Do not treat a positive probe alone as successful initialization.
+- If the endpoint rejects the exact source format, playback must stop with a clear error; it must not silently fall back to 48 kHz shared-mode float output.
+- Confirm no system-volume changes, channel swaps, or stale samples occur.
+- Test the final buffer drain using WASAPI padding and a timeout, not a fixed delay.
+- A passing playback test is not itself a bit-perfect claim. Digital output comparison and limitations must be recorded separately.

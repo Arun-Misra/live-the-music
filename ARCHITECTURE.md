@@ -55,7 +55,7 @@ The first implementation should favor a transparent, minimally processed referen
 
 ### Decoder and stream input
 
-Read stream/file bytes, demultiplex and decode, report source and decoded format metadata, respond to cancellation and seek, and feed PCM into a bounded queue. Network reads, demux, and decode must be separated from the timing-sensitive output loop.
+Read stream/file bytes, demultiplex and decode, report source and decoded format metadata, respond to cancellation and seek, and feed PCM into a bounded queue. FLAC is the first local format; use Symphonia provisionally, preserve native integer sample format and sample rate, and do not make WAV the product playback requirement. Network reads, demux, and decode must be separated from the timing-sensitive output loop.
 
 ### Rust-native extraction pipeline
 
@@ -90,7 +90,7 @@ Expose only a narrow, typed set of commands. Emit structured events for playback
 4. Rust rejects a response that no longer belongs to the current request/session.
 5. Rust starts the input/decoder pipeline.
 6. Decoder produces PCM with explicit format metadata.
-7. Any required conversion is explicit, frame-aligned, and tested.
+7. Prefer exact source-format output when supported. Any required conversion is explicit, frame-aligned, and tested; no automatic shared-mode fallback may be presented as lossless or bit-perfect.
 8. PCM enters a bounded queue.
 9. WASAPI output consumes queued frames and submits them to the device.
 10. Rust publishes state, progress, output mode, errors, and diagnostics to the UI.
@@ -145,7 +145,7 @@ Track these separately:
 
 A label such as “24-bit/96 kHz” must identify the stage it describes. Do not infer hardware output from source metadata or a successful format probe.
 
-Exclusive mode alone is not proof of bit-perfect output. Verification requires a documented signal path and a suitable digital test method. Gain, normalization, EQ, resampling, or channel remixing must be disclosed and tested.
+For 24-bit/192 kHz FLAC, attempt the exact 24-bit integer / 192 kHz stereo format in WASAPI exclusive mode; if the endpoint rejects it, report the failure rather than silently resampling or narrowing. Exclusive mode alone is not proof of bit-perfect output. Verification requires a documented signal path and a suitable digital test method. Gain, normalization, EQ, resampling, or channel remixing must be disclosed and tested.
 
 ## 7. Error and observability model
 

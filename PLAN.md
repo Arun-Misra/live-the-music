@@ -2,7 +2,7 @@
 
 **Document status:** v1.0 — initial planning baseline  
 **Date:** 2026-10-16  
-**Implementation status:** Planning only; no app code yet  
+**Implementation status:** Standalone WASAPI POC tested; native FLAC playback implementation in progress
 **Primary target:** Windows desktop first  
 **Project principle:** Prove the audio path before investing in the complete product UI.
 
@@ -138,7 +138,7 @@ Tasks:
 - Open/close a selected WASAPI endpoint with explicit shared/exclusive configuration.
 - Report device ID, negotiated mode, sample rate, channels, sample format, buffer size and HRESULT/OS errors where available.
 - Play generated left-only, right-only, stereo, silence and impulse test signals.
-- Play known local PCM/WAV test assets.
+- Play generated FLAC fixtures, including 24-bit/192 kHz, using source-format-first output. WAV is not a product playback requirement.
 - Implement explicit sample-format conversion and frame alignment checks only where needed.
 - Add bounded producer/consumer buffering; keep decoding and I/O away from the timing-sensitive output loop.
 - Implement pause/resume/stop and clean shutdown.
@@ -157,10 +157,10 @@ Exit criteria:
 **Goal:** Connect stream/file input to the native output with clear signal semantics.
 
 Tasks:
-- Select and document decoder integration.
+- Provisionally use Symphonia for native Rust FLAC demux/decode; verify its exact API/version and license after dependency-fetch authorization.
 - Define source stream → demux/decode → optional conversion → bounded PCM queue → WASAPI output.
-- Preserve sample-rate/channel/sample-format metadata across each stage.
-- Make conversion explicit and testable; do not silently narrow bit depth.
+- Preserve source sample rate, channel layout and integer sample format across decode and output negotiation. Do not resample or narrow bit depth silently.
+- Prefer exact-format WASAPI exclusive output when the endpoint accepts the source PCM format; fail clearly rather than silently falling back. Any shared-mode conversion fallback must be an explicit future mode with an honest signal-path report.
 - Define seek and cancellation semantics so stale decoder output cannot be written after a new track or seek.
 - Expose playback clock/progress and buffering state.
 - Add integration tests for common sample rates, channel layouts, end-of-stream, malformed input, decoder failure and stream interruption.

@@ -13,7 +13,7 @@ The current leading architecture is:
 - **Tauri 2 + React + TypeScript** for the desktop shell and interface.
 - **Rust** for application coordination, audio pipeline, Windows audio integration, diagnostics, and the native playback core.
 - **Rust-native extraction pipeline** inside the Rust core, behind internal provider/runtime interfaces. Rebuild direct InnerTube requests, stream resolution, signature and n-parameter handling, fallback providers, optional lossless add-on integration, and account/session behavior without a Kotlin/JVM service. Treat the old Kotlin implementation as a read-only behavioral reference, not a runtime dependency.
-- **FFmpeg** as a candidate decoding/conversion dependency, to be integrated only after licensing, distribution, format, and pipeline requirements are verified.
+- **Symphonia** as the provisional native Rust FLAC decoder. The first playback path preserves 16/24/32-bit integer PCM and source sample rate, then requests an exact-format WASAPI exclusive stream. Other codecs, shared-mode fallback, and any conversion path require separate explicit decisions.
 
 This is a provisional architecture decision, not a claim that the stack automatically guarantees bit-perfect or real-time playback. The project must prove its audio path through tests and measurements.
 
@@ -41,19 +41,18 @@ This is a provisional architecture decision, not a claim that the stack automati
 
 ## Current state
 
-- [x] Created a dedicated `desktop-next/` directory.
-- [x] Recorded the provisional architecture and implementation plan.
-- [x] Complete the initial source-level inventory of the existing desktop's main features and extraction/audio paths.
-- [~] Validate the proposed stack and dependency/licensing choices; local builds and legal review remain outstanding.
-- [~] Reconfirm the Rust-native extraction direction and define the MVP; Kotlin/JVM is not part of the target runtime architecture.
-- [x] Define the standalone audio POC scope and acceptance criteria.
-- [x] Create the first isolated Rust audio POC scaffold under `audio-poc/` (WASAPI shared-mode output, endpoint listing/selection, diagnostic signal generator and unit tests).
-- [x] Add explicit scope for the optional lossless add-on and YouTube History Writer as native Rust modules, preserving their capabilities without retaining Kotlin/JVM runtime dependencies.
-- [x] Inspect the existing add-on client/models/resolver/cache source read-only. The rewrite scope includes its manifest/search/stream endpoints, HMAC signing behavior, quality/matching rules, Atmos/spatial support, DASH/progressive cache path and fallback behavior.
-- [~] Compile/run the audio POC and verify hardware routing. `cargo fmt --check` passes; `cargo test --offline` could not resolve `wasapi` because it is not cached. No network dependency fetch was attempted.
-- [ ] Fetch the pinned WASAPI dependency and run compile/unit tests, then continue the audio acceptance matrix before building the full UI.
+- [x] Created the isolated `desktop-next/` project and recorded the architecture, feature inventory, safety rules, and delivery plan.
+- [x] Built and ran the standalone Rust/WASAPI diagnostic on Realtek; the user confirmed the left/right signal routing.
+- [x] Passed the short WASAPI stop/reset/restart smoke test on Realtek.
+- [x] Pinned and tested `wasapi 0.26.0`; the audio POC previously passed 14 tests before the FLAC decoder work began.
+- [x] Implemented the first native FLAC decoder/output path in source: bounded producer queue, source-format metadata, 16/24/32-bit integer PCM packets, and exact-format exclusive WASAPI negotiation.
+- [ ] Fetch Symphonia only after explicit authorization, then compile and fix the FLAC decoder integration.
+- [x] Generate a synthetic 24-bit/192 kHz FLAC fixture with distinct left/right tones; metadata verified with ffprobe.
+- [ ] Verify 24/192 output with a digital comparison method before making any bit-perfect claim.
+- [ ] Test unsupported-format behavior, short files, end-of-stream drain, repeat start/stop, and the external USB DAC when available.
+- [ ] Complete the audio POC acceptance matrix before building the full Tauri/React UI.
 
-The first POC source files now exist, but no successful build or hardware test has been recorded. Work remains confined to `desktop-next/`; the existing application source was not intentionally modified. The workspace has pre-existing changes, so Git status cannot independently prove file-by-file attribution.
+The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. The current FLAC path is not yet compiled or hardware-verified. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.
 
 ## Product naming
 

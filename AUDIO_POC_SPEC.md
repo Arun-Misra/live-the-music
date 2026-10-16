@@ -1,12 +1,12 @@
 # LiveTheMusic — Standalone Audio POC Specification
 
-**Status:** Rust stable/MSVC toolchain verified; ready for implementation after exact wasapi crate API/version verification  
+**Status:** WASAPI signal/lifecycle POC passed on Realtek; native FLAC decode and exact-format exclusive playback implementation is in progress
 **Date:** 2026-10-16  
-**Scope:** Windows-only audio backend experiment. This is not the application, Tauri shell, decoder integration, or native extraction pipeline.
+**Scope:** Windows-only audio backend experiment. This is not the application, Tauri shell, or native extraction pipeline. It now includes the first local FLAC decode-to-WASAPI experiment; the full decoder pipeline remains unverified.
 
 ## Objective
 
-Prove that the chosen Rust WASAPI backend can open, report, write to, stop, flush, drain and close real Windows output devices with observable errors and correct stereo routing before integrating a decoder, network extraction, or the full UI.
+Prove that the Rust WASAPI backend can open, report, write to, stop, flush, drain and close real Windows output devices with observable errors and correct stereo routing. Then prove native FLAC decoding and exact source-format output, including 24-bit / 192 kHz, before integrating network extraction or the full UI.
 
 The POC should be disposable or reusable as a test harness. It must not modify the existing application.
 
@@ -16,7 +16,9 @@ The POC should be disposable or reusable as a test harness. It must not modify t
 - No YouTube extraction, InnerTube requests, player-script execution or account sessions.
 - No FFmpeg integration or stream URL playback.
 - No DSP, EQ, volume normalization, resampling or dithering.
-- No claim of bit-perfect output.
+- No claim of bit-perfect output until a digital comparison test passes.
+- FLAC is the first local playback format. The WAV parser/fixture is a legacy diagnostic artifact, not the product playback target.
+- The source-native mode must preserve sample rate and integer sample format; exact-format exclusive output failure is reported, never silently converted.
 - No custom C/WASAPI fallback unless a tested crate limitation is demonstrated and separately approved.
 
 ## Proposed structure
@@ -26,7 +28,9 @@ Create only after the Rust toolchain is ready:
 - audio-poc/Cargo.toml — minimal dependency list. Current docs.rs identifies wasapi 0.26.0 as the leading candidate, but some indexed method pages show older version metadata; verify the exact crate archive/API and compile it before pinning.
 - audio-poc/src/main.rs — CLI arguments, device/mode selection and test orchestration.
 - audio-poc/src/output.rs — WASAPI adapter, initialization and stream lifecycle.
-- audio-poc/src/signals.rs — deterministic signal generator and frame conversion.
+- audio-poc/src/signal.rs — deterministic WASAPI diagnostic signal generator.
+- audio-poc/src/flac.rs — native FLAC decode worker and bounded PCM message queue.
+- audio-poc/src/flac_playback.rs — exact-format exclusive WASAPI playback and padding-based drain.
 - audio-poc/src/diagnostics.rs — structured log/event output with no sensitive values.
 - audio-poc/tests/ — pure tests for signal layout, frame arithmetic and mode/config parsing.
 
@@ -124,3 +128,12 @@ The WhatsApp screen-share comparison is a separate compatibility observation, no
 - https://docs.rs/wasapi/latest/wasapi/enum.StreamMode.html
 - https://docs.rs/wasapi/latest/wasapi/struct.AudioClientProperties.html
 - https://github.com/HEnquist/wasapi-rs
+
+## FLAC-specific acceptance addendum
+
+- Decode stereo 16/24/32-bit integer FLAC through the provisional Symphonia integration.
+- Preserve 24-bit samples as packed S24 PCM and retain 192000 Hz for 24/192 files.
+- Request the exact source PCM format through WASAPI exclusive mode. Do not automatically substitute the 48 kHz float32 diagnostic stream.
+- Use a bounded producer/consumer queue; decoder/file I/O stays off the WASAPI output loop.
+- Use the WASAPI padding query to confirm end-of-stream drain, with a bounded timeout.
+- Symphonia is not cached in the current environment; do not fetch dependencies without explicit authorization.

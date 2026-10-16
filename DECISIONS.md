@@ -380,3 +380,38 @@ Store the canonical display name in `branding.json` and provide `scripts/rename-
 - Keep Git commits as checkpoints; do not create routine backup copies.
 - Preserve historical references to the original application's data paths when changing them would make the documented legacy behavior incorrect.
 - If future platform-specific app identifiers, installer metadata, signing identities, or external service configuration cannot be handled safely as text replacements, add explicit mapping and tests rather than guessing.
+
+---
+
+## ADR-019 — Native FLAC first, source-format-first output
+
+**Status:** Accepted direction; implementation and device verification pending
+**Date:** 2026-10-16
+
+### Context
+
+The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and requires robust playback without avoidable quality loss. The earlier WAV path decoded to float32 and linearly resampled everything to 48 kHz; that was useful only as an output smoke test and is not an acceptable product playback path.
+
+### Decision
+
+- FLAC is the first local playback format. WAV parsing remains only as a legacy diagnostic/test artifact; do not treat WAV as the product format requirement.
+- Use Symphonia 0.6.1 provisionally for native Rust FLAC demuxing/decoding, subject to a successful build, API validation, license review, and tests.
+- Preserve source sample rate, stereo channel order, and integer sample depth through the decoder. Use the decoder's packed S24 output for 24-bit FLAC instead of routing it through float32.
+- Request an exact-format WASAPI exclusive stream using the source sample rate and bit depth. In particular, 24-bit / 192 kHz stereo should request packed 24-bit integer PCM at 192000 Hz.
+- Do not silently substitute shared mode, resample to 48 kHz, remap channels, or reduce bit depth if exact-format output fails. Return an actionable error. An optional shared-mode fallback may be added later only as an explicit user-visible mode with conversion disclosure.
+- Use a bounded decoder-worker queue so file I/O and decoding are separated from the WASAPI output loop. Drain using WASAPI padding rather than a fixed sleep.
+- Do not claim bit-perfect playback until an appropriate digital verification test confirms the end-to-end path.
+
+### Known constraints and acceptance
+
+- The first implementation intentionally supports stereo 16/24/32-bit integer FLAC. Unsupported channel layouts or bit depths must fail clearly, not be silently converted.
+- Probe the exact packed 24-bit format directly. Avoid ambiguous WAVEFORMATEX fallback behavior for 24-bit samples.
+- Test a generated 24-bit/192 kHz FLAC fixture on Realtek; repeat on the USB DAC when it is available.
+- Test sample byte order, frame alignment, left/right routing, malformed/truncated files, decoder errors, worker shutdown, short files, and end-of-stream drain.
+- Symphonia is not currently cached in the local Cargo registry. Fetching it and its transitive dependencies requires explicit user authorization; no fetch was performed by this decision.
+
+### Evidence references
+
+- Symphonia 0.6.1 FLAC support and native sample buffer APIs: https://docs.rs/symphonia/latest/symphonia/index.html
+- Symphonia 24-bit sample type and packed byte representation: https://docs.rs/symphonia-core/latest/symphonia_core/audio/sample/index.html
+- WASAPI 0.26.0 exclusive-format negotiation: https://docs.rs/wasapi/latest/wasapi/struct.AudioClient.html

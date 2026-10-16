@@ -5,9 +5,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod flac;
+mod flac_playback;
 mod signal;
+#[cfg(test)]
 mod wav;
-mod wav_playback;
 
 use signal::{CHANNELS, SAMPLE_RATE, SEGMENT_SECONDS, TOTAL_SECONDS, make_pcm};
 use wasapi::{
@@ -44,13 +46,13 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             run_lifecycle_test(device)
         }
-        "wav" => {
+        "flac" => {
             let path = args.get(1).ok_or_else(|| {
-                io::Error::other("missing WAV path; usage: cargo run -- wav <path> [device]")
+                io::Error::other("missing FLAC path; usage: cargo run -- flac <path.flac> [device]")
             })?;
             let filter = args.get(2).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
-            wav_playback::play(std::path::Path::new(path), device)
+            flac_playback::play(std::path::Path::new(path), device)
         }
         "help" | "--help" | "-h" => {
             print_help();
@@ -69,7 +71,7 @@ fn print_help() {
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
     println!("  cargo run -- lifecycle [\"device name substring\"]");
-    println!("  cargo run -- wav \"path to file.wav\" [\"device name substring\"]");
+    println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
     println!();
     println!("The play diagnostic uses shared-mode WASAPI and a 48 kHz stereo float stream.");
     println!(
@@ -78,7 +80,9 @@ fn print_help() {
     println!(
         "The lifecycle test plays short left/right sections with stop-reset-restart between them."
     );
-    println!("The wav command accepts bounded RIFF/WAVE PCM or IEEE-float files.");
+    println!(
+        "The flac command decodes FLAC natively and requests exact-format WASAPI exclusive playback."
+    );
 }
 
 fn list_devices(enumerator: &DeviceEnumerator) -> Result<(), Box<dyn Error>> {

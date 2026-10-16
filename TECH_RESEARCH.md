@@ -40,7 +40,7 @@ The proof of concept must test:
 4. Device enumeration, default-device change, device removal and reopen.
 5. Actual stream format, buffer size, channel ordering, error propagation and cancellation.
 6. Built-in Realtek analog output and the external USB DAC when available.
-7. Left-only, right-only, stereo, silence and known local PCM/WAV fixtures.
+7. Left-only, right-only, stereo, silence and generated FLAC fixtures, including 24-bit / 192 kHz.
 8. The WhatsApp screen-share/capture comparison as a separate compatibility scenario.
 
 Do not treat event mode as automatically superior. The crate docs note device-specific exclusive-mode limitations, including stuttering with some standard Windows USB audio drivers in exclusive event mode; polling may be more compatible but less efficient. Record the exact endpoint, mode and timing mode for each result.
@@ -95,7 +95,7 @@ Sources:
 The current desktop implementation launches FFmpeg as a subprocess. FfmpegLocator checks, in order, the configured path, LASTWAVE_FFMPEG, PATH, and known WinGet directories; the inspected locator does not itself bundle an FFmpeg binary. StreamInput also supports decoding inline base64 DASH manifests into a URL or temporary MPD file.
 
 Provisional approach:
-- For the isolated audio POC, use a known local FFmpeg path or known local PCM/WAV fixtures; do not package a binary yet.
+- For the isolated audio POC, use the generated local FLAC fixture for decoder/output validation. FFmpeg is used only to generate synthetic test assets, not as the initial runtime decoder.
 - Select subprocess versus library integration only after codec/seek/latency needs and test fixtures are documented.
 - If distributing FFmpeg, identify the exact build, configure flags, enabled codecs/filters, source offer/notice obligations and update process. Do not assume every third-party Windows build has the same license configuration.
 
@@ -178,3 +178,17 @@ Sources:
 Important version caveat: the crate landing page search result reports 0.26.0, while some indexed method pages still identify themselves as 0.25.0 (and the StreamOption page as 0.24.0). Treat 0.26.0 as the leading candidate, not a locked dependency, until the exact crate archive/API is checked locally and compiled. Do not write against a method signature based only on mismatched docs pages.
 
 The API appears to provide fallible Result-returning calls for key operations such as current padding, buffer size, format probing and stream lifecycle, which is directionally suitable for typed error propagation. This still requires a compile-time and runtime POC; documentation alone does not prove the required device-notification or raw-property path behaves correctly on the target endpoints.
+
+## 10. Native FLAC decoding and high-resolution output (2026-10-16)
+
+Symphonia 0.6.1 is the provisional first decoder candidate. Its official docs describe a pure-Rust decoding/demuxing framework with FLAC codec support, metadata support for FLAC Vorbis comments, and signed 24-bit sample support via an `i24` type whose byte representation can be packed. This avoids making an external FFmpeg process a runtime dependency for the first local FLAC path. The dependency has been added to the POC manifest but has **not** been fetched: `cargo check --offline` reports that Symphonia is not cached. Do not run an online fetch until explicitly authorized.
+
+The initial playback path preserves stereo 16/24/32-bit integer PCM and the source sample rate. It probes the exact integer PCM format and requests WASAPI exclusive output. A 24-bit / 192 kHz source must request 24-bit packed PCM at 192000 Hz, not the current diagnostic path's fixed 48 kHz float32 stream. If the device refuses the exact format, the initial path fails explicitly rather than silently resampling or narrowing. A future shared-mode fallback would be a separately disclosed mode, not a bit-perfect path.
+
+Important WASAPI caveat: do not use an ambiguous 24-bit WAVEFORMATEX fallback that could confuse packed 24-bit samples with 24 valid bits in a 32-bit container. Probe and initialize the exact format that the decoder actually supplies, and record the accepted stream mode and format. The previous Windows capability program reported that the Realtek endpoint accepts 24-bit exclusive PCM at 192 kHz, but actual WASAPI initialization and audible playback still need to be tested in this Rust POC. The USB DAC remains untested.
+
+References:
+- https://docs.rs/symphonia/latest/symphonia/index.html
+- https://docs.rs/symphonia-core/latest/symphonia_core/audio/sample/index.html
+- https://docs.rs/wasapi/latest/wasapi/struct.AudioClient.html
+- https://github.com/HEnquist/wasapi-rs/issues/62

@@ -35,9 +35,10 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Compare candidate Rust WASAPI crates for maintenance, API coverage, shared/exclusive modes, event callbacks, device notifications and error visibility.
 - [ ] Choose minimum supported Windows version and document it.
 - [ ] Decide whether a maintained WASAPI crate is sufficient or a small audited native fallback is justified by a demonstrated gap.
-- [ ] Compare FFmpeg library bindings, FFmpeg subprocess and narrower decoder options.
+- [x] Select Symphonia provisionally for native FLAC decoding; validate the exact 0.6.1 API, decoder behavior, license, and deployment after dependency fetch is authorized.
+- [ ] Decide future codec coverage beyond FLAC; do not add a runtime FFmpeg subprocess to the initial FLAC path.
 - [ ] Document required codecs, sample formats, channel layouts and sample rates from actual source requirements.
-- [ ] Decide how resampling and format conversion will be performed and verified.
+- [ ] Define an explicit, separately tested conversion fallback for devices that cannot accept source-native PCM. The initial FLAC path must fail clearly rather than silently resample or narrow bit depth.
 - [ ] Inventory current extraction behavior as a reference: direct InnerTube, player-script deciphering, fallback paths, add-on, headers, account/session and browser-backed features.
 - [ ] Compare Rust HTTP/async client options and define timeout/retry/cancellation policy.
 - [ ] Compare JavaScript runtime options for player-script execution (QuickJS-based crates vs V8/deno_core); measure size/startup and test real player scripts before choosing.
@@ -61,7 +62,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
 - [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
 - [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
-- [x] Implement bounded local RIFF/WAVE parsing and play a 44.1 kHz stereo PCM16 fixture through Realtek; 14 unit tests pass. User confirmation of the fixture's audible channel separation remains pending.
+- [x] Keep the original bounded WAV parser/fixture as diagnostic history only; WAV is not the product playback target. The earlier WAV run was API-level only.
 - [ ] Implement bounded PCM buffering and define producer/consumer ownership.
 - [~] Exercise start/stop/reset/restart semantics; the new short two-stage Realtek lifecycle smoke test passed. Pause/resume and broader repeated-transition tests remain.
 - [ ] Implement clean shutdown and device-loss handling.
@@ -71,6 +72,11 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Run the same tests on an external USB DAC when available.
 - [ ] Document results, limitations and exact test setup.
 - [ ] Pass the audio POC exit criteria before building the full UI.
+- [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
+- [ ] Obtain explicit authorization to fetch Symphonia and its transitive Cargo dependencies; offline Cargo resolution confirms it is not cached.
+- [ ] Compile and test native FLAC decoding for 16/24/32-bit stereo, including a synthetic 24-bit/192 kHz fixture.
+- [ ] Verify the decoder emits packed little-endian S24 samples and that the exact WASAPI exclusive format is accepted without conversion.
+- [ ] Verify short-file handling, worker cancellation, end-of-stream drain, and repeated play/stop paths.
 
 ## Milestone 4 — Decode and playback pipeline
 
@@ -78,14 +84,14 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Implement local file/fixture input to decoder.
 - [ ] Keep network and decoder blocking work away from the WASAPI output loop.
 - [ ] Add explicit conversion only where required by the device or selected pipeline.
-- [~] Add/maintain WAV tests for PCM8/16/24/32 and IEEE float32/64 decoding; fixture-driven S16/S24/float end-to-end decoder tests remain.
+- [~] Retain WAV parser tests only as diagnostic history; product decoder tests now target native FLAC S16/S24/S32 output and exact WASAPI format negotiation.
 - [x] Add WAV unit tests for 44.1-to-48 kHz resampling, mono duplication, stereo channel order and frame alignment.
 - [x] Add WAV parser rejection tests for partial frames, unsupported encoding, oversized/invalid RIFF boundaries and non-finite float samples.
 - [ ] Define seek behavior and prevent stale audio from a previous session.
-- [~] WAV playback handles end-of-input and performs a short final-buffer drain delay before stopping; robust padding-based drain and end-of-stream tests remain.
+- [x] The product FLAC path uses WASAPI padding-based drain with a bounded timeout; runtime behavior still needs compile/hardware validation. The old WAV playback source is not part of the CLI.
 - [ ] Expose buffering state, playback position and output format.
 - [~] Generated a low-level 44.1 kHz stereo fixture with distinct left/right tones and ran it through Realtek successfully at the API level; user listening confirmation and higher-quality resampling verification remain.
-- [ ] Document exactly what is and is not verified as bit-perfect; the WAV path resamples to 48 kHz and converts samples to float32, so it is not bit-perfect.
+- [ ] Document exactly what is and is not verified as bit-perfect; the legacy WAV diagnostic path resamples to 48 kHz float32, while the new FLAC source-native path remains uncompiled and unverified.
 
 ## Milestone 5 — Native Rust extraction pipeline
 
@@ -149,7 +155,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 ## Blocked / pending decisions
 
 - [ ] Final choice of WASAPI crate / native fallback.
-- [ ] Final decoder integration approach and FFmpeg distribution model.
+- [~] Symphonia 0.6.1 is the provisional native FLAC decoder; dependency fetch, API/build validation and license review are pending. FFmpeg is not in the initial FLAC runtime path.
 - [ ] Approved MVP feature set.
 - [ ] Native extractor MVP scope, JS-runtime choice, provider/fallback coverage, optional lossless add-on protocol integration and authentication roadmap.
 - [ ] Account/session and secret-storage approach.
