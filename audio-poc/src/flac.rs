@@ -484,6 +484,16 @@ mod tests {
     }
 
     #[test]
+    fn decodes_stereo_24_bit_88200_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-88k2-s24.flac", 88_200, 24, 8_820);
+    }
+
+    #[test]
+    fn decodes_stereo_24_bit_176400_fixture_without_resampling() {
+        assert_simple_stereo_fixture("test-assets/stereo-176k4-s24.flac", 176_400, 24, 17_640);
+    }
+
+    #[test]
     fn rejects_mono_flac_without_implicit_downmix_or_duplication() {
         let (receiver, worker) = spawn_decoder(PathBuf::from("test-assets/mono-44k-s16.flac"));
         let first = receive_message(&receiver, Duration::from_secs(5))
