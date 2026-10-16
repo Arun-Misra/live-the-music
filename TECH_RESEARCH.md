@@ -1,4 +1,4 @@
-# LastWave Next — Technology Research Notes
+# LiveTheMusic — Technology Research Notes
 
 **Research date:** 2026-10-16  
 **Status:** Preliminary evidence; choices remain provisional until a local proof of concept and license review.
@@ -157,7 +157,7 @@ These are inspection findings, not a claim that any one caused the previously ob
 
 The current FFmpeg engine logs the first 400 characters of the full joined process command. The command may contain a signed stream URL and a -headers argument with request headers; because the header argument is assembled before the input URL, long or sensitive values can enter that log prefix. This is a source-level exposure risk; it does not prove a particular user's token or cookie was actually emitted in a specific log.
 
-For LastWave Next, construct a safe diagnostic summary from allowlisted fields (executable identity, operation, output format, sample rate, channel count and redacted argument categories). Never log the raw command, signed URLs, request headers, cookies, OAuth tokens, add-on secrets or Last.fm credentials.
+For LiveTheMusic, construct a safe diagnostic summary from allowlisted fields (executable identity, operation, output format, sample rate, channel count and redacted argument categories). Never log the raw command, signed URLs, request headers, cookies, OAuth tokens, add-on secrets or Last.fm credentials.
 
 ### Last.fm behavior and UI call-site gap
 

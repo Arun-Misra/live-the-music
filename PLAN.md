@@ -1,4 +1,4 @@
-# LastWave Next — Project Plan
+# LiveTheMusic — Project Plan
 
 **Document status:** v1.0 — initial planning baseline  
 **Date:** 2026-10-16  
@@ -292,7 +292,7 @@ A task is not done merely because code compiles.
 
 1. Work only inside `desktop-next/` by default.
 2. Inspect before editing. For new artifacts, use file-creation operations; for existing files, use the workspace MCP write function after reading them.
-3. Preserve backups before editing existing files. Never replace or clean up old backups without explicit authorization.
+3. Use Git commits as checkpoints for meaningful, tested milestones. Do not create routine .bak files; inspect status and stage only intended paths.
 4. Make small, reviewable changes. Avoid broad scripted replacements.
 5. After each phase, run the narrowest relevant tests, then the wider suite.
 6. Do not run commands just to read source files; use workspace file read/search tools.

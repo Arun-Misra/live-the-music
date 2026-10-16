@@ -1,4 +1,4 @@
-# LastWave Next — Testing and Acceptance Plan
+# LiveTheMusic — Testing and Acceptance Plan
 
 **Purpose:** Define observable pass/fail criteria before implementation. Test results must state the software revision, OS version, device, configuration, and exact test method.
 

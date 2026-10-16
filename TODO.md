@@ -1,4 +1,4 @@
-# LastWave Next — Task Board
+# LiveTheMusic — Task Board
 
 This file is the actionable task list. Keep task states current; do not mark a task complete without evidence.
 
@@ -11,6 +11,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Write phased project plan, exit criteria and risk register.
 - [x] Write task board, architecture document, decisions log and testing plan.
 - [x] Verify core planning documents exist and read successfully.
+- [x] Rename the new app identity to LiveTheMusic and add reusable PowerShell rename tooling backed by `branding.json`.
 - [x] Preserve pre-inventory versions of FEATURE_INVENTORY.md, TODO.md, DECISIONS.md and STATUS.md.
 - [ ] Verify file-level workspace changes and confirm no old-app files were modified by this planning work.
 
@@ -190,7 +191,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [x] Trace media cache location, 4 GiB budget, 30-day age limit and oldest-first eviction.
 - [x] Trace codec/container mapping, remux/copy behavior, title/artist/album tags and YouTube/Opus MP3 fallback.
 - [ ] Decide whether local media cache is MVP and define cache clearing/size controls.
-- [ ] Define download/export atomicity, cancellation, collision handling and source/quality disclosure for LastWave Next.
+- [ ] Define download/export atomicity, cancellation, collision handling and source/quality disclosure for LiveTheMusic.
 
 ## Audio POC specification
 

@@ -1,10 +1,10 @@
-# LastWave Next — Architecture
+# LiveTheMusic — Architecture
 
 **Status:** Proposed architecture; choices remain subject to proof-of-concept evidence.
 
 ## 1. System overview
 
-The target is a native Rust application core in the Tauri process. Kotlin/JVM is not a runtime dependency of LastWave Next; the existing Kotlin implementation is a read-only reference for behavior and regression cases.
+The target is a native Rust application core in the Tauri process. Kotlin/JVM is not a runtime dependency of LiveTheMusic; the existing Kotlin implementation is a read-only reference for behavior and regression cases.
 
     ┌───────────────────────────────────────────────────────────────┐
     │                     Tauri Desktop Process                      │
@@ -187,10 +187,10 @@ This is a target layout, not an instruction to create every directory immediatel
     ├── apps/
     │   └── desktop/                   Tauri + React + TypeScript shell
     ├── crates/
-    │   ├── lastwave-core/             Playback coordinator, state, contracts
-    │   ├── lastwave-audio/            WASAPI output and PCM queue
-    │   ├── lastwave-decoder/          Decoder/input abstraction
-    │   └── lastwave-extractor/        Native HTTP/providers/player-script runtime
+    │   ├── livethemusic-core/             Playback coordinator, state, contracts
+    │   ├── livethemusic-audio/            WASAPI output and PCM queue
+    │   ├── livethemusic-decoder/          Decoder/input abstraction
+    │   └── livethemusic-extractor/        Native HTTP/providers/player-script runtime
     ├── test-assets/
     │   └── README.md                  Fixture sources and licenses
     ├── tests/

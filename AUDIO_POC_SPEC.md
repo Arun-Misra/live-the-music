@@ -1,4 +1,4 @@
-# LastWave Next — Standalone Audio POC Specification
+# LiveTheMusic — Standalone Audio POC Specification
 
 **Status:** Rust stable/MSVC toolchain verified; ready for implementation after exact wasapi crate API/version verification  
 **Date:** 2026-10-16  
@@ -8,7 +8,7 @@
 
 Prove that the chosen Rust WASAPI backend can open, report, write to, stop, flush, drain and close real Windows output devices with observable errors and correct stereo routing before integrating a decoder, network extraction, or the full UI.
 
-The POC should be disposable or reusable as a test harness. It must not modify the existing LastWave application.
+The POC should be disposable or reusable as a test harness. It must not modify the existing application.
 
 ## Non-goals
 

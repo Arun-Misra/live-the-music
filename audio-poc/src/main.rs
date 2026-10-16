@@ -50,7 +50,7 @@ fn run() -> Result<(), Box<dyn Error>> {
 }
 
 fn print_help() {
-    println!("LastWave standalone WASAPI audio POC");
+    println!("LiveTheMusic standalone WASAPI audio POC");
     println!("  cargo run -- list");
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");

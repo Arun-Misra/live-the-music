@@ -125,7 +125,7 @@ Git status reports branch main, many modified paths, many untracked paths, no st
 
 ## Diagnostic redaction risk found during inventory
 
-FfmpegAudioEngine currently logs a truncated joined FFmpeg command (up to 400 characters). The command includes stream input and may include request headers; depending on argument lengths, a signed URL or request value may enter logs. This was not changed in the existing app. LastWave Next should log argument categories and redacted host/path metadata instead of raw command-line text.
+FfmpegAudioEngine currently logs a truncated joined FFmpeg command (up to 400 characters). The command includes stream input and may include request headers; depending on argument lengths, a signed URL or request value may enter logs. This was not changed in the existing app. LiveTheMusic should log argument categories and redacted host/path metadata instead of raw command-line text.
 
 ## Additional native lifecycle/error findings
 

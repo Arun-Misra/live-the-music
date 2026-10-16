@@ -1,7 +1,7 @@
-# LastWave Next — Current Status
+# LiveTheMusic — Current Status
 
 **Last updated:** 2026-10-16 (first Rust audio POC scaffold)  
-**Overall status:** Planning and feature scope documented; first standalone Rust/WASAPI audio POC source scaffold created; dependency build and hardware validation pending.
+**Overall status:** Product renamed to LiveTheMusic with reusable rename tooling; planning and feature scope documented; first standalone Rust/WASAPI audio POC source scaffold created; dependency build and hardware validation pending.
 
 ## Current objective
 
@@ -24,9 +24,16 @@ Create a separate desktop application with Tauri 2 + React + TypeScript and a Ru
 - [x] Compiled and ran the standard-library-only signal module tests directly with `rustc`: 6 passed, 0 failed (channel isolation, stereo layout, silence, impulse and frame alignment).
 - [x] Reviewed current docs.rs WASAPI API surface; 0.26.0 is the candidate, but indexed method pages show older version metadata, so local verification remains required.
 - [x] Added ADR-011 for the complete extraction chain, ADR-012 for credential handling, ADR-013 for the provisional WASAPI candidate, ADR-014 for diagnostics redaction, and ADR-015 for typed audio errors.
-- [x] Preserved pre-edit backups for planning documents changed during inventory and technology review.
+- [x] Established Git checkpoints as the recovery workflow; routine .bak files are not used.
 - [x] Confirmed the Visual Studio vcvars64.bat path referenced by the current Gradle build exists.
 - [x] Read the workspace Git status without changing it.
+
+## Product naming
+
+- [x] Renamed the new project identity to `LiveTheMusic` across current app-facing documentation and the audio POC.
+- [x] Added `branding.json` as the canonical product-name setting and `scripts/rename-product.ps1` to update future text references, package identifiers, and matching paths.
+- [x] Verified the rename script parses and its `-WhatIf` preview works without applying changes.
+- [x] Preserved documented `LastWave` paths where they describe the original application's existing on-disk data, not the new app's identity.
 
 ## Current technical direction (not yet implemented)
 

@@ -1,4 +1,4 @@
-# LastWave Next — Architecture Decisions
+# LiveTheMusic — Architecture Decisions
 
 This log records accepted decisions, provisional decisions, rejected alternatives, and unresolved questions. Update it when evidence changes a choice. Do not silently change a major architectural assumption.
 
@@ -318,7 +318,7 @@ The new audio core must distinguish ordinary backpressure/temporarily full buffe
 The user wants to rebuild extraction as well as playback, is not comfortable with Kotlin, and is building this application for personal use. A Kotlin/JVM service would retain an unwanted runtime, packaging and lifecycle boundary instead of meeting that goal.
 
 ### Decision
-The target runtime will be Tauri 2 + React/TypeScript + Rust, with extraction implemented inside the Rust application as modular providers and a typed pipeline. Kotlin, NewPipeExtractor and InnerTubeX will not be runtime dependencies of LastWave Next. The existing application is a read-only behavioral reference.
+The target runtime will be Tauri 2 + React/TypeScript + Rust, with extraction implemented inside the Rust application as modular providers and a typed pipeline. Kotlin, NewPipeExtractor and InnerTubeX will not be runtime dependencies of LiveTheMusic. The existing application is a read-only behavioral reference.
 
 The Rust extractor should evaluate Rust HTTP/async primitives, structured response parsing, provider/fallback traits, player-script discovery and transformation, and an optional embedded JavaScript runtime only if the actual YouTube player logic requires execution. The exact JS engine is undecided; compare compatibility, binary size, startup, API stability and maintenance before selection. Do not assume V8 or QuickJS automatically reproduces browser behavior.
 
@@ -342,7 +342,7 @@ The Rust extractor should evaluate Rust HTTP/async primitives, structured respon
 The existing desktop application has an optional lossless add-on integration and a separate YouTube History Writer. The add-on participates in search/result merging and may provide preferred-quality streams; the history writer records plays to the signed-in YouTube account through browser/session-dependent behavior. These are distinct from ordinary anonymous YouTube stream resolution and from local playback history.
 
 ### Decision
-Preserve both capabilities in LastWave Next, but reimplement them as native Rust modules. The old implementation is a read-only behavioral reference, not a runtime dependency. The add-on must remain optional: the app must still search and play YouTube tracks when no add-on is configured or the add-on is unavailable. Preserve protocol compatibility, but do not copy the legacy source's committed default signing-secret value into new source; accept an explicit credential and store it securely where feasible. YouTube history writing remains an explicit opt-in account side effect and must never block audio output.
+Preserve both capabilities in LiveTheMusic, but reimplement them as native Rust modules. The old implementation is a read-only behavioral reference, not a runtime dependency. The add-on must remain optional: the app must still search and play YouTube tracks when no add-on is configured or the add-on is unavailable. Preserve protocol compatibility, but do not copy the legacy source's committed default signing-secret value into new source; accept an explicit credential and store it securely where feasible. YouTube history writing remains an explicit opt-in account side effect and must never block audio output.
 
 ### Implementation sequence
 1. Read-only inventory completed: `AddonClient.kt`, `AddonModels.kt`, `LosslessResolver.kt` and `MediaCache.kt` establish `manifest.json`, `/search`, `/stream/{id}`, HMAC-SHA256 `X-LW-TS`/`X-LW-Sign` request signing, `X-LW-Intent` stream/download intent, matching/quality ladder, Atmos/spatial modes, DASH/progressive stream handling and media cache behavior.
@@ -361,3 +361,22 @@ Preserve both capabilities in LastWave Next, but reimplement them as native Rust
 - DASH/progressive-cache tests cover ordered segment assembly, concurrent segment failures/retries, incomplete-file exclusion, cache hits before metered resolve calls, expiry/eviction, and FLAC/MP4 fallback correctness.
 - Local playback history, pending remote-history entries and remote YouTube history writes remain distinct.
 - Remote history writing is disabled by default, observable, retryable and independent of the real-time audio path.
+
+---
+
+## ADR-018 — Keep product naming centralized and repeatably renameable
+
+**Status:** Accepted
+**Date:** 2026-10-16
+
+### Context
+The user wants the product name to be changeable later without manually hunting through every document, source file, package identifier, or path. The current product name is LiveTheMusic.
+
+### Decision
+Store the canonical display name in `branding.json` and provide `scripts/rename-product.ps1`. The script derives common display/PascalCase/kebab-case/snake_case/lowercase forms, updates supported text files, and renames matching paths while excluding Git metadata and generated build directories. It supports `-WhatIf` for a preview.
+
+### Safety and maintenance
+- Inspect the diff and run relevant tests after every rename.
+- Keep Git commits as checkpoints; do not create routine backup copies.
+- Preserve historical references to the original application's data paths when changing them would make the documented legacy behavior incorrect.
+- If future platform-specific app identifiers, installer metadata, signing identities, or external service configuration cannot be handled safely as text replacements, add explicit mapping and tests rather than guessing.

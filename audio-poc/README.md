@@ -1,6 +1,6 @@
-# LastWave standalone audio POC
+# LiveTheMusic standalone audio POC
 
-This crate is the first implementation step for LastWave Next. It is intentionally separate from Tauri and the old desktop app.
+This crate is the first implementation step for LiveTheMusic. It is intentionally separate from Tauri and the old desktop app.
 
 ## Commands
 
