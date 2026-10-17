@@ -1098,21 +1098,46 @@ async fn play_lossless_addon(
                 && stream.data_url.is_none()
                 && stream.url.as_deref().is_some_and(|value| is_http(value)))
         {
-            let url = livethemusic_extractor::addon_dash::start_progressive_dash(
+            match livethemusic_extractor::addon_dash::start_progressive_dash(
                 Arc::clone(&client),
                 &stream,
                 AddonIntent::Stream,
                 &cache_key,
-            )
-            .map_err(|error| error.to_string())?;
-            return Ok((
-                PathBuf::from(url),
-                Some(stream),
-                cache_key,
-                false,
-                resolved_id,
-                true,
-            ));
+            ) {
+                Ok(url) => {
+                    return Ok((
+                        PathBuf::from(url),
+                        Some(stream),
+                        cache_key,
+                        false,
+                        resolved_id,
+                        true,
+                    ));
+                }
+                Err(progressive_error) => {
+                    // Kotlin falls back to a complete materialization if its
+                    // progressive loopback cannot be started. Keep the same
+                    // fallback instead of failing a stream that can still be fetched.
+                    let path = livethemusic_extractor::addon_dash::materialize_dash(
+                        &client,
+                        &stream,
+                        AddonIntent::Stream,
+                    )
+                    .map_err(|fallback_error| {
+                        format!(
+                            "Progressive DASH setup failed ({progressive_error}); complete download fallback failed ({fallback_error})."
+                        )
+                    })?;
+                    return Ok((
+                        path,
+                        Some(stream),
+                        cache_key,
+                        false,
+                        resolved_id,
+                        false,
+                    ));
+                }
+            }
         }
 
         let media_url = stream
@@ -1126,22 +1151,41 @@ async fn play_lossless_addon(
             })?;
         let format = stream.format.as_deref().or(stream.codec.as_deref());
         let extension = addon_stream_container_extension(format, media_url);
-        let url = livethemusic_extractor::addon_dash::start_progressive_media(
+        match livethemusic_extractor::addon_dash::start_progressive_media(
             Arc::clone(&client),
             media_url,
             AddonIntent::Stream,
             &cache_key,
             extension,
-        )
-        .map_err(|error| error.to_string())?;
-        Ok((
-            PathBuf::from(url),
-            Some(stream),
-            cache_key,
-            false,
-            resolved_id,
-            true,
-        ))
+        ) {
+            Ok(url) => Ok((
+                PathBuf::from(url),
+                Some(stream),
+                cache_key,
+                false,
+                resolved_id,
+                true,
+            )),
+            Err(progressive_error) => {
+                // The legacy player could hand a direct media URL to its decoder.
+                // Our native path downloads it fully if the loopback streamer fails.
+                let path = client
+                    .download_media(media_url, format, AddonIntent::Stream)
+                    .map_err(|fallback_error| {
+                        format!(
+                            "Progressive media setup failed ({progressive_error}); complete download fallback failed ({fallback_error})."
+                        )
+                    })?;
+                Ok((
+                    path,
+                    Some(stream),
+                    cache_key,
+                    false,
+                    resolved_id,
+                    false,
+                ))
+            }
+        }
     })
     .await
     .map_err(|error| format!("Add-on download worker failed: {error}"))??;
