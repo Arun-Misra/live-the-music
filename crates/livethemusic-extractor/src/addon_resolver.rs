@@ -161,7 +161,7 @@ fn verified_match_score(
     let max_fuzz = (target_title.encode_utf16().count() / 5).clamp(1, 2);
     let fuzzy = artist_exact && distance <= max_fuzz;
     let descriptor = artist_exact
-        && target_title.chars().count() >= 4
+        && target_title.encode_utf16().count() >= 4
         && (candidate_title.starts_with(&target_title)
             || target_title.starts_with(&candidate_title))
         && {
@@ -676,8 +676,10 @@ fn is_atmos_or_spatial(track: &AddonTrack) -> bool {
 }
 
 fn levenshtein(left: &str, right: &str) -> usize {
-    let a = left.chars().collect::<Vec<_>>();
-    let b = right.chars().collect::<Vec<_>>();
+    // Kotlin String indexing and length use UTF-16 code units. Match that
+    // representation to preserve fuzzy scores for supplementary symbols.
+    let a = left.encode_utf16().collect::<Vec<_>>();
+    let b = right.encode_utf16().collect::<Vec<_>>();
     let mut previous = (0..=b.len()).collect::<Vec<_>>();
     for (i, ca) in a.iter().enumerate() {
         let mut current = vec![i + 1; b.len() + 1];
@@ -792,6 +794,12 @@ mod tests {
             normalize_title("Song feat. Guest Artist (Official Video)", "Main Artist"),
             "song"
         );
+    }
+
+    #[test]
+    fn levenshtein_matches_kotlin_utf16_code_unit_counting() {
+        assert_eq!(super::levenshtein("😀", ""), 2);
+        assert_eq!(super::levenshtein("a😀", "a"), 2);
     }
 
     #[test]
