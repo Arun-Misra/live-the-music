@@ -2,9 +2,9 @@ use crate::addon::{AddonError, AddonQuality, AddonTrack};
 use crate::addon_client::AddonClient;
 use std::collections::HashSet;
 
-/// Reproduces the legacy resolver's query ladder and conservative metadata matching.
-/// Search is unmetered; the caller still makes at most one metered /stream request.
-pub fn resolve_candidate(
+/// Reproduces the legacy resolver's query ladder and conservative metadata matching,
+/// returning every verified candidate in preference order so playback can skip decoy IDs.
+pub fn resolve_candidates(
     client: &AddonClient,
     title: &str,
     artist: &str,
@@ -12,9 +12,9 @@ pub fn resolve_candidate(
     album: Option<&str>,
     quality: AddonQuality,
     atmos: bool,
-) -> Result<Option<AddonTrack>, AddonError> {
+) -> Result<Vec<AddonTrack>, AddonError> {
     if title.trim().is_empty() || artist.trim().is_empty() || quality == AddonQuality::YoutubeOnly {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let clean_title = clean_for_search(title);
     let clean_artist = clean_for_search(artist);
@@ -88,25 +88,42 @@ pub fn resolve_candidate(
             });
         }
 
-        // Mirror targetCandidates: prefer the requested mode when available,
-        // otherwise retain the best verified candidate instead of failing.
-        let preferred_mode = if atmos {
-            scored.iter().any(|(_, track)| is_atmos_or_spatial(track))
-        } else {
-            scored.iter().any(|(_, track)| !is_atmos_or_spatial(track))
-        };
-        if preferred_mode {
-            scored.retain(|(_, track)| {
-                if atmos {
-                    is_atmos_or_spatial(track)
-                } else {
-                    !is_atmos_or_spatial(track)
-                }
-            });
-        }
-        return Ok(scored.into_iter().next().map(|(_, track)| track));
+        // Keep every verified candidate. Prefer the requested mode, but do not
+        // discard alternatives: playback must be able to skip dummy/decoy IDs and
+        // continue to another verified match if the preferred candidate is unusable.
+        scored.sort_by_key(|(_, track)| {
+            std::cmp::Reverse(if atmos {
+                is_atmos_or_spatial(track)
+            } else {
+                !is_atmos_or_spatial(track)
+            })
+        });
+        return Ok(scored.into_iter().map(|(_, track)| track).collect());
     }
-    Ok(None)
+    Ok(Vec::new())
+}
+
+/// Compatibility wrapper for call sites that only need the highest-ranked match.
+pub fn resolve_candidate(
+    client: &AddonClient,
+    title: &str,
+    artist: &str,
+    duration_seconds: Option<u64>,
+    album: Option<&str>,
+    quality: AddonQuality,
+    atmos: bool,
+) -> Result<Option<AddonTrack>, AddonError> {
+    Ok(resolve_candidates(
+        client,
+        title,
+        artist,
+        duration_seconds,
+        album,
+        quality,
+        atmos,
+    )?
+    .into_iter()
+    .next())
 }
 
 fn verified_match_score(
