@@ -377,58 +377,14 @@ fn clean_for_search(value: &str) -> String {
 }
 
 fn artist_identities(track: &AddonTrack) -> Vec<String> {
-    let mut identities = Vec::new();
-    for value in [
-        Some(track.artist.as_str()),
-        track.performer_name.as_deref(),
-        track.album_artist_name.as_deref(),
-        track.performers_text.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        if !value.trim().is_empty() {
-            identities.push(value.to_owned());
-        }
+    // The Kotlin AddonTrack model exposes one primary artist string. Its
+    // TidalCandidateItem maps that same string to performerName, albumArtistName,
+    // and performers; unknown JSON fields do not participate in matching.
+    if track.artist.trim().is_empty() {
+        Vec::new()
+    } else {
+        vec![track.artist.clone()]
     }
-    if let Some(performers) = &track.performers {
-        match performers {
-            serde_json::Value::String(value) if !value.trim().is_empty() => {
-                identities.push(value.clone());
-            }
-            serde_json::Value::Array(values) => {
-                for value in values {
-                    match value {
-                        serde_json::Value::String(value) if !value.trim().is_empty() => {
-                            identities.push(value.clone());
-                        }
-                        serde_json::Value::Object(object) => {
-                            for key in ["name", "artist", "performerName", "displayName"] {
-                                if let Some(serde_json::Value::String(value)) = object.get(key) {
-                                    if !value.trim().is_empty() {
-                                        identities.push(value.clone());
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            serde_json::Value::Object(object) => {
-                for key in ["name", "artist", "performerName", "displayName"] {
-                    if let Some(serde_json::Value::String(value)) = object.get(key) {
-                        if !value.trim().is_empty() {
-                            identities.push(value.clone());
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    identities
 }
 
 fn verified_artist_match(expected: &str, track: &AddonTrack) -> bool {
@@ -679,26 +635,19 @@ fn identity_variant(title: &str, artist: &str) -> HashSet<&'static str> {
 }
 
 fn mode_flags(track: &AddonTrack) -> (bool, bool) {
+    // Match the Kotlin resolver's AddonTrack mapping: only the atmos flag and
+    // audioModes are used to classify candidate mode, not extra unknown fields.
     let mut atmos = track.atmos.unwrap_or(false);
     let mut spatial = false;
-    let mut modes = track.audio_modes.clone().unwrap_or_default();
-    modes.extend(track.media_metadata_tags.iter().cloned());
-    if let Some(metadata) = &track.media_metadata {
-        modes.extend(metadata.tags.iter().cloned());
-    }
-    if let Some(quality) = &track.audio_quality {
-        modes.push(quality.clone());
-    }
-    for mode in modes {
-        let mode = mode.to_ascii_lowercase();
-        if mode.contains("dolby") || mode.contains("atmos") {
-            atmos = true;
-        }
-        if mode.contains("360")
-            || mode.contains("sony")
-            || (mode.contains("spatial") && !mode.contains("atmos"))
-        {
-            spatial = true;
+    if let Some(modes) = &track.audio_modes {
+        for mode in modes {
+            let mode = mode.to_ascii_uppercase();
+            if mode.contains("DOLBY") || mode.contains("ATMOS") {
+                atmos = true;
+            }
+            if mode.contains("360") || mode.contains("SPATIAL") {
+                spatial = true;
+            }
         }
     }
     (atmos, spatial)
@@ -730,7 +679,7 @@ fn levenshtein(left: &str, right: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::{normalize_text, normalize_title, verified_artist_match, verified_match_score};
-    use crate::addon::{AddonMediaMetadata, AddonTrack};
+    use crate::addon::AddonTrack;
 
     fn track(title: &str, artist: &str, duration: Option<f64>, album: Option<&str>) -> AddonTrack {
         AddonTrack {
@@ -866,19 +815,24 @@ mod tests {
         ));
         let mut album_artist = track("Song", "", None, None);
         album_artist.album_artist_name = Some("AURORA".into());
-        assert!(verified_artist_match("AURORA", &album_artist));
+        assert!(!verified_artist_match("AURORA", &album_artist));
     }
 
     #[test]
     fn spatial_and_atmos_tags_are_considered_for_mode_preference() {
         let mut spatial = track("Song", "Artist", None, None);
-        spatial.media_metadata = Some(AddonMediaMetadata {
-            tags: vec!["Sony 360 Reality Audio".into()],
-        });
+        spatial.audio_modes = Some(vec!["Sony 360 Reality Audio".into()]);
         assert!(super::is_atmos_or_spatial(&spatial));
 
         let mut atmos = track("Song", "Artist", None, None);
-        atmos.audio_quality = Some("DOLBY ATMOS".into());
+        atmos.audio_modes = Some(vec!["DOLBY ATMOS".into()]);
         assert!(super::is_atmos_or_spatial(&atmos));
+
+        let mut extra_fields_only = track("Song", "", None, None);
+        extra_fields_only.audio_quality = Some("DOLBY ATMOS".into());
+        extra_fields_only.media_metadata = Some(crate::addon::AddonMediaMetadata {
+            tags: vec!["Sony 360 Reality Audio".into()],
+        });
+        assert!(!super::is_atmos_or_spatial(&extra_fields_only));
     }
 }
