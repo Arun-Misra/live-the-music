@@ -303,6 +303,14 @@ fn search_youtube_music(
 }
 
 #[tauri::command]
+fn search_youtube_music_for_playback(
+    query: String,
+) -> Result<Vec<livethemusic_extractor::YouTubeSearchResult>, String> {
+    livethemusic_extractor::search_youtube_music_for_playback(&query)
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 fn cancel_youtube_search() {
     livethemusic_extractor::cancel_search();
 }
@@ -1052,6 +1060,7 @@ pub fn run() {
             get_player_snapshot,
             set_playback_volume,
             search_youtube_music,
+            search_youtube_music_for_playback,
             cancel_youtube_search,
             play_youtube_music,
             check_lossless_addon,

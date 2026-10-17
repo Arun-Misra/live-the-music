@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { checkLosslessAddon, playLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchLosslessAddon, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, playYouTubeMusic, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
+import { checkLosslessAddon, playLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchYouTubeMusicForPlayback, searchLosslessAddon, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, playYouTubeMusic, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "stop" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "volumeMute" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -377,7 +377,7 @@ export default function App() {
         // add-on result. Retry a targeted native search before declaring fallback failed.
         if (desktop && !youtubeFallback) {
           try {
-            const freshResults = await searchYouTubeMusic(
+            const freshResults = await searchYouTubeMusicForPlayback(
               `${addonTrack.title} ${addonTrack.artist || ""}`.trim()
             );
             youtubeFallback = freshResults.find((item) =>

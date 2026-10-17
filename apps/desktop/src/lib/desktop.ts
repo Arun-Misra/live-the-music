@@ -169,6 +169,12 @@ export async function searchYouTubeMusic(query: string): Promise<YouTubeSearchRe
   return invoke<YouTubeSearchResult[]>("search_youtube_music", { query });
 }
 
+/** Search in a separate cancellation domain so UI search edits cannot cancel playback fallback. */
+export async function searchYouTubeMusicForPlayback(query: string): Promise<YouTubeSearchResult[]> {
+  if (!isTauri()) throw new Error("YouTube Music search is available only in the desktop app.");
+  return invoke<YouTubeSearchResult[]>("search_youtube_music_for_playback", { query });
+}
+
 
 export type AddonHealth = {
   connected: boolean;

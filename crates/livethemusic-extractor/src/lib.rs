@@ -18,7 +18,11 @@ const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RESULTS: usize = 50;
 const SONGS_FILTER: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
 static SEARCH_GENERATION: AtomicU64 = AtomicU64::new(0);
+static PLAYBACK_SEARCH_GENERATION: AtomicU64 = AtomicU64::new(0);
 static PLAYER_GENERATION: AtomicU64 = AtomicU64::new(0);
+const PLAYBACK_SEARCH_TAG: u64 = 1 << 62;
+const PLAYER_TAG: u64 = 1 << 63;
+const GENERATION_VALUE_MASK: u64 = !(PLAYBACK_SEARCH_TAG | PLAYER_TAG);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +72,21 @@ pub fn cancel_search() {
 }
 
 pub fn search_youtube_music(query: &str) -> Result<Vec<YouTubeSearchResult>, SearchError> {
+    search_youtube_music_with_generation(query, false)
+}
+
+/// Separate cancellation domain for playback fallback lookup. A user editing the
+/// search box must not invalidate the query needed to continue a selected track.
+pub fn search_youtube_music_for_playback(
+    query: &str,
+) -> Result<Vec<YouTubeSearchResult>, SearchError> {
+    search_youtube_music_with_generation(query, true)
+}
+
+fn search_youtube_music_with_generation(
+    query: &str,
+    for_playback: bool,
+) -> Result<Vec<YouTubeSearchResult>, SearchError> {
     let query = query.trim();
     if query.is_empty() {
         return Ok(Vec::new());
@@ -79,7 +98,11 @@ pub fn search_youtube_music(query: &str) -> Result<Vec<YouTubeSearchResult>, Sea
             format!("Search queries are limited to {MAX_QUERY_CHARS} characters."),
         ));
     }
-    let generation = SEARCH_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    let generation = if for_playback {
+        (PLAYBACK_SEARCH_GENERATION.fetch_add(1, Ordering::AcqRel) + 1) | PLAYBACK_SEARCH_TAG
+    } else {
+        SEARCH_GENERATION.fetch_add(1, Ordering::AcqRel) + 1
+    };
     #[cfg(windows)]
     {
         let filtered = windows_http::post_search(query, generation, Some(SONGS_FILTER))?;
@@ -94,7 +117,7 @@ pub fn search_youtube_music(query: &str) -> Result<Vec<YouTubeSearchResult>, Sea
     }
     #[cfg(not(windows))]
     {
-        let _ = generation;
+        let _ = (generation, for_playback);
         Err(SearchError::new(
             "platform_unsupported",
             "http_request",
@@ -118,7 +141,7 @@ pub fn resolve_youtube_audio_stream(video_id: &str) -> Result<YouTubeAudioStream
             "YouTube video ID is invalid.",
         ));
     }
-    let generation = PLAYER_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    let generation = (PLAYER_GENERATION.fetch_add(1, Ordering::AcqRel) + 1) | PLAYER_TAG;
     #[cfg(windows)]
     {
         windows_http::resolve_audio_stream(video_id, generation)
@@ -135,13 +158,20 @@ pub fn resolve_youtube_audio_stream(video_id: &str) -> Result<YouTubeAudioStream
 }
 
 fn ensure_current(generation: u64) -> Result<(), SearchError> {
-    if SEARCH_GENERATION.load(Ordering::Acquire) == generation {
+    let tagged = generation & !GENERATION_VALUE_MASK;
+    let value = generation & GENERATION_VALUE_MASK;
+    let current = match tagged {
+        PLAYBACK_SEARCH_TAG => PLAYBACK_SEARCH_GENERATION.load(Ordering::Acquire) == value,
+        PLAYER_TAG => PLAYER_GENERATION.load(Ordering::Acquire) == value,
+        _ => SEARCH_GENERATION.load(Ordering::Acquire) == generation,
+    };
+    if current {
         Ok(())
     } else {
         Err(SearchError::new(
             "request_cancelled",
             "cancel",
-            "The search was superseded by a newer request.",
+            "The request was superseded by a newer request.",
         ))
     }
 }
@@ -726,6 +756,26 @@ mod tests {
     #[test]
     fn empty_query_returns_without_network_access() {
         assert!(super::search_youtube_music("   ").unwrap().is_empty());
+    }
+
+    #[test]
+    fn ui_search_cancellation_does_not_invalidate_playback_requests() {
+        use super::{
+            PLAYBACK_SEARCH_GENERATION, PLAYBACK_SEARCH_TAG, PLAYER_GENERATION, PLAYER_TAG,
+            SEARCH_GENERATION, ensure_current,
+        };
+        SEARCH_GENERATION.store(41, super::Ordering::Release);
+        PLAYBACK_SEARCH_GENERATION.store(7, super::Ordering::Release);
+        PLAYER_GENERATION.store(9, super::Ordering::Release);
+
+        ensure_current(41).unwrap();
+        ensure_current(PLAYBACK_SEARCH_TAG | 7).unwrap();
+        ensure_current(PLAYER_TAG | 9).unwrap();
+
+        SEARCH_GENERATION.store(42, super::Ordering::Release);
+        assert!(ensure_current(41).is_err());
+        ensure_current(PLAYBACK_SEARCH_TAG | 7).unwrap();
+        ensure_current(PLAYER_TAG | 9).unwrap();
     }
 
     #[test]
