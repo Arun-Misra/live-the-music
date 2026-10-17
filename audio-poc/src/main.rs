@@ -135,6 +135,31 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             run_lifecycle_test(device)
         }
+        "lifecycle-stress" => {
+            let filter = args.get(1).map(String::as_str);
+            let iterations = args
+                .get(2)
+                .map(|value| value.parse::<usize>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid iteration count: {error}")))?
+                .unwrap_or(10);
+            if !(1..=20).contains(&iterations) {
+                return Err(io::Error::other(
+                    "lifecycle stress iterations must be between 1 and 20",
+                )
+                .into());
+            }
+            for iteration in 1..=iterations {
+                console_ctrl::check_cancelled()?;
+                println!("\nShared-mode lifecycle stress iteration {iteration}/{iterations}");
+                let device = choose_device(&enumerator, filter)?;
+                run_lifecycle_test(device)?;
+            }
+            println!(
+                "Lifecycle stress passed: {iterations} complete pause/resume and stop/reset/restart cycles."
+            );
+            Ok(())
+        }
         "flac" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other("missing FLAC path; usage: cargo run -- flac <path.flac> [device]")
@@ -317,6 +342,7 @@ fn print_help() {
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
     println!("  cargo run -- lifecycle [\"device name substring\"]");
+    println!("  cargo run -- lifecycle-stress [\"device name substring\"] [iterations]");
     println!("  cargo run -- flac \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- flac-shared \"path to file.flac\" [\"device name substring\"]");
     println!("  cargo run -- flac-lifecycle \"path to file.flac\" [\"device name substring\"]");
@@ -350,6 +376,9 @@ fn print_help() {
         "It plays 2-second sections: left 440 Hz, right 880 Hz, both, silence, low-level impulse."
     );
     println!("The lifecycle test exercises pause/resume without reset, then stop-reset-restart.");
+    println!(
+        "The lifecycle-stress command repeats shared-mode pause/resume and stop/reset/restart cycles (1 to 20 times; default 10)."
+    );
     println!(
         "The flac command decodes FLAC natively and requests exact-format WASAPI exclusive playback."
     );
@@ -590,6 +619,8 @@ pub(crate) fn open_shared_float_stream(
 
 fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
     let (audio_client, render_client, event) = open_shared_float_stream(&device)?;
+    let endpoint_name = device.get_friendlyname()?;
+    let endpoint_id = device.get_id()?;
     println!("Requested block alignment: 8 bytes per stereo float32 frame");
     println!("Opening shared-mode event-driven stream; automatic conversion enabled.");
 
@@ -604,46 +635,114 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
 
     audio_client.start_stream()?;
     println!("Diagnostic started. Keep volume low; the impulse section includes a brief click.");
+    diagnostics::emit_event(
+        "diagnostic_playback_started",
+        &[
+            ("endpoint_name", endpoint_name.clone()),
+            ("endpoint_id", endpoint_id.clone()),
+            ("share_mode", "shared".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            ("sample_rate_hz", SAMPLE_RATE.to_string()),
+            ("channels", CHANNELS.to_string()),
+            ("sample_format", "float32".to_string()),
+        ],
+    );
 
     let started = Instant::now();
     let total_frames = SAMPLE_RATE as u64 * TOTAL_SECONDS;
     let mut last_section = u64::MAX;
+    let mut last_endpoint_check = Instant::now();
 
-    while frame_cursor < total_frames {
-        if let Err(error) = event.wait_for_event(1000) {
-            let _ = audio_client.stop_stream();
-            return Err(io::Error::other(format!("WASAPI event wait failed: {error:?}")).into());
-        }
-
-        let elapsed_section = (frame_cursor / SAMPLE_RATE as u64) / SEGMENT_SECONDS;
-        if elapsed_section != last_section {
-            last_section = elapsed_section;
-            match elapsed_section {
-                0 => println!("0–2s: LEFT only, 440 Hz"),
-                1 => println!("2–4s: RIGHT only, 880 Hz"),
-                2 => println!("4–6s: stereo, left 440 Hz + right 880 Hz"),
-                3 => println!("6–8s: silence"),
-                4 => println!("8–10s: low-level impulse at the start, then silence"),
-                _ => {}
+    let playback_result = (|| -> Result<(), Box<dyn Error>> {
+        while frame_cursor < total_frames {
+            console_ctrl::check_cancelled()?;
+            if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+                check_selected_endpoint_active(&device, "signal_diagnostic")?;
+                last_endpoint_check = Instant::now();
             }
+
+            if let Err(error) = event.wait_for_event(1000) {
+                return Err(
+                    io::Error::other(format!("WASAPI event wait failed: {error:?}")).into(),
+                );
+            }
+
+            let elapsed_section = (frame_cursor / SAMPLE_RATE as u64) / SEGMENT_SECONDS;
+            if elapsed_section != last_section {
+                last_section = elapsed_section;
+                match elapsed_section {
+                    0 => println!("0–2s: LEFT only, 440 Hz"),
+                    1 => println!("2–4s: RIGHT only, 880 Hz"),
+                    2 => println!("4–6s: stereo, left 440 Hz + right 880 Hz"),
+                    3 => println!("6–8s: silence"),
+                    4 => println!("8–10s: low-level impulse at the start, then silence"),
+                    _ => {}
+                }
+            }
+
+            let available = audio_client.get_available_space_in_frames()? as usize;
+            if available == 0 {
+                continue;
+            }
+            let remaining = (total_frames - frame_cursor) as usize;
+            let frames_to_write = available.min(remaining);
+            let pcm = make_pcm(frames_to_write, frame_cursor);
+            render_client.write_to_device(frames_to_write, &pcm, None)?;
+            frame_cursor += frames_to_write as u64;
         }
 
-        let available = audio_client.get_available_space_in_frames()? as usize;
-        if available == 0 {
-            continue;
+        thread::sleep(Duration::from_millis(150));
+        Ok(())
+    })();
+
+    // Always attempt to stop the stream, including on cancellation, device loss,
+    // buffer failures, and render errors.
+    let stop_result = audio_client.stop_stream();
+    if let Err(error) = playback_result {
+        diagnostics::emit_event(
+            "diagnostic_playback_stopping_after_error",
+            &[
+                ("endpoint_name", endpoint_name.clone()),
+                ("endpoint_id", endpoint_id.clone()),
+                ("error", error.to_string()),
+            ],
+        );
+        if let Err(stop_error) = stop_result {
+            diagnostics::emit_event(
+                "stream_cleanup_failed",
+                &[
+                    ("pipeline", "signal_diagnostic".to_string()),
+                    ("operation", "stop_stream".to_string()),
+                    ("endpoint_name", endpoint_name),
+                    ("endpoint_id", endpoint_id),
+                    ("error", format!("{stop_error:?}")),
+                ],
+            );
         }
-        let remaining = (total_frames - frame_cursor) as usize;
-        let frames_to_write = available.min(remaining);
-        let pcm = make_pcm(frames_to_write, frame_cursor);
-        render_client.write_to_device(frames_to_write, &pcm, None)?;
-        frame_cursor += frames_to_write as u64;
+        return Err(error);
     }
+    stop_result.map_err(|error| {
+        io::Error::other(format!(
+            "WASAPI stop failed after signal diagnostic: {error:?}"
+        ))
+    })?;
 
-    thread::sleep(Duration::from_millis(150));
-    audio_client.stop_stream()?;
     println!(
         "Diagnostic completed in {:.2}s.",
         started.elapsed().as_secs_f64()
+    );
+    diagnostics::emit_event(
+        "diagnostic_playback_completed",
+        &[
+            ("endpoint_name", endpoint_name),
+            ("endpoint_id", endpoint_id),
+            ("frames_written", frame_cursor.to_string()),
+            (
+                "elapsed_seconds",
+                format!("{:.3}", started.elapsed().as_secs_f64()),
+            ),
+            ("result", "success".to_string()),
+        ],
     );
     Ok(())
 }
@@ -660,6 +759,8 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
         ("left-only 440 Hz", 0_u64),
         ("right-only 880 Hz", frames_per_segment),
     ] {
+        check_selected_endpoint_active(&device, "shared_lifecycle")?;
+        console_ctrl::check_cancelled()?;
         let target_frame = first_frame + frames_per_stage;
         let initial_frames = audio_client.get_available_space_in_frames()? as usize;
         if initial_frames == 0 {
@@ -678,6 +779,7 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
             let mut pause_resume_tested = false;
             let pause_at_frame = first_frame + frames_per_stage / 2;
             while frame_cursor < target_frame {
+                console_ctrl::check_cancelled()?;
                 event.wait_for_event(1000).map_err(|error| {
                     io::Error::other(format!(
                         "WASAPI event wait failed during lifecycle test: {error:?}"
@@ -719,7 +821,31 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
         let stop_result = audio_client.stop_stream();
         let reset_result = audio_client.reset_stream();
 
-        stage_result?;
+        if let Err(stage_error) = stage_result {
+            if let Err(error) = stop_result {
+                diagnostics::emit_event(
+                    "stream_cleanup_failed",
+                    &[
+                        ("pipeline", "shared_lifecycle".to_string()),
+                        ("stage", stage_name.to_string()),
+                        ("operation", "stop_stream".to_string()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
+            }
+            if let Err(error) = reset_result {
+                diagnostics::emit_event(
+                    "stream_cleanup_failed",
+                    &[
+                        ("pipeline", "shared_lifecycle".to_string()),
+                        ("stage", stage_name.to_string()),
+                        ("operation", "reset_stream".to_string()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
+            }
+            return Err(stage_error);
+        }
         stop_result.map_err(|error| {
             io::Error::other(format!("WASAPI stop failed after {stage_name}: {error:?}"))
         })?;

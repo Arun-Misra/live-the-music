@@ -54,22 +54,22 @@ This file is the actionable task list. Keep task states current; do not mark a t
 ## Milestone 3 — Audio proof of concept
 
 - [x] Scaffold the standalone Rust audio POC independent of Tauri; fetched/locked wasapi 0.26.0, compiled and ran the harness.
-- [ ] Add structured diagnostic logging and documented error taxonomy.
+- [x] Add structured diagnostic logging and documented error taxonomy; playback errors include categories/native HRESULT explanations and output reports are JSON-line events.
 - [x] Implement active render-device enumeration and explicit selection by endpoint ID or friendly-name substring; enumerated active endpoints and selected Realtek explicitly.
-- [ ] Probe and report supported formats without falsely claiming they were negotiated.
+- [x] Probe format candidates separately from actual initialization; `probe`, `device-format`, and `waveout-probe` explicitly distinguish WASAPI negotiation, Windows shared-mode properties, and legacy WinMM query results.
 - [x] Implement shared-mode, event-driven stream initialization and shutdown; 10-second Realtek diagnostic completed without a reported WASAPI error.
 - [x] Fixed exclusive event-buffer semantics: WASAPI requires one full endpoint-buffer packet per event, so decoded FLAC frames are gathered across decoder chunks and written in one full-buffer call. Realtek accepted and played the synthetic 24-bit/192 kHz fixture through command completion; physical audibility and digital bit-perfect verification remain pending.
-- [ ] Report actual negotiated rate, channels, sample format, buffer size and mode.
+- [x] Report source/decoded/output formats, initialized WASAPI format, buffer frames, endpoint identity, mode, conversion path and bit-perfect verification status for FLAC and generic media playback.
 - [x] Implement and run the 10-second left-only, right-only, stereo, silence and low-level impulse sequence; all six PCM unit tests pass and the user confirmed the diagnostic stages work audibly.
 - [x] Verify generated frame alignment/channel interleaving through unit tests and confirm audible left/right routing on the tested Realtek endpoint.
 - [x] Keep the original bounded WAV parser/fixture as diagnostic history only; WAV is not the product playback target. The earlier WAV run was API-level only.
-- [ ] Implement bounded PCM buffering and define producer/consumer ownership.
-- [~] Exercise start/stop/reset/restart semantics; the new short two-stage Realtek lifecycle smoke test passed. Pause/resume and broader repeated-transition tests remain.
-- [ ] Implement clean shutdown and device-loss handling.
-- [ ] Instrument underruns, buffer errors, timeouts and device changes.
-- [ ] Test rapid pause/resume/stop and cancellation races.
-- [ ] Run a long-duration stability test on built-in output.
-- [ ] Run the same tests on an external USB DAC when available.
+- [x] Implement bounded PCM buffering and define producer/consumer ownership: FLAC/media decoding runs on a worker with a bounded channel, separate from the event-driven output loop.
+- [x] Exercise pause/resume/stop/reset/restart semantics; ten shared-mode lifecycle stress iterations passed on both Realtek and the AB13X USB DAC.
+- [~] Implement clean shutdown and device-loss detection: signal diagnostic always attempts to stop after completion/error/cancellation; lifecycle cleanup reports stop/reset failures; playback loops poll endpoint state and fail clearly when inactive. Native device-change notifications and automatic recovery remain open.
+- [~] Instrument decoder-starvation observations, buffer/timeouts, endpoint-state failures, HRESULT categories, and cleanup errors. Native device-change notifications and richer output-loop underrun telemetry remain open.
+- [~] Run repeated pause/resume/stop/reset/restart cycles on both endpoints and cover bounded decoder cancellation/deadline behavior in tests. Dedicated stop-during-buffering and broader cancellation race coverage remain open.
+- [~] Run long-duration stability on built-in output: one-minute continuous S24/192 kHz Realtek soak passed; the 30-minute run remains incomplete because the command wrapper timed out.
+- [~] Run shared-mode diagnostics and ten lifecycle stress iterations on the AB13X USB DAC; shared S16/44.1 and S24/192 FLAC playback completed. Continuous long-duration USB soak and exclusive-mode capability remain unverified.
 - [ ] Document results, limitations and exact test setup.
 - [ ] Pass the audio POC exit criteria before building the full UI.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
