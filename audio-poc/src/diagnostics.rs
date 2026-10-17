@@ -131,6 +131,8 @@ fn is_endpoint_invalidated_message(message: &str) -> bool {
         || message.contains("endpoint invalidated")
         || message.contains("device removed")
         || message.contains("endpoint disconnected")
+        || message.contains("no longer active")
+        || message.contains("endpoint is not active")
 }
 
 pub(crate) fn is_endpoint_invalidated_error(error: &(dyn Error + 'static)) -> bool {
@@ -232,6 +234,12 @@ mod tests {
         assert_eq!(
             classify_error(&std::io::Error::other(
                 "render endpoint disconnected while writing"
+            )),
+            ErrorCategory::EndpointUnavailable
+        );
+        assert_eq!(
+            classify_error(&std::io::Error::other(
+                "selected render endpoint is no longer active"
             )),
             ErrorCategory::EndpointUnavailable
         );

@@ -85,11 +85,134 @@ fn main() {
         eprintln!("WARNING: could not install the Ctrl+C handler: {error}");
     }
     if let Err(error) = run() {
+        if diagnostics::is_endpoint_invalidated_error(error.as_ref()) {
+            report_endpoint_recovery_candidates();
+        }
         let command = env::args().nth(1).unwrap_or_else(|| "list".to_string());
         diagnostics::emit_error(&command, error.as_ref());
         eprintln!("ERROR: {error}");
         process::exit(1);
     }
+}
+
+fn report_endpoint_recovery_candidates() {
+    if let Err(error) = initialize_mta().ok() {
+        diagnostics::emit_event(
+            "endpoint_recovery_scan_failed",
+            &[(
+                "reason",
+                format!("COM MTA initialization failed: {error:?}"),
+            )],
+        );
+        return;
+    }
+    let enumerator = match DeviceEnumerator::new() {
+        Ok(enumerator) => enumerator,
+        Err(error) => {
+            diagnostics::emit_event(
+                "endpoint_recovery_scan_failed",
+                &[(
+                    "reason",
+                    format!("could not create device enumerator: {error:?}"),
+                )],
+            );
+            return;
+        }
+    };
+    let default_id = enumerator
+        .get_default_device(&Direction::Render)
+        .ok()
+        .and_then(|device| device.get_id().ok());
+    let collection = match enumerator.get_device_collection(&Direction::Render) {
+        Ok(collection) => collection,
+        Err(error) => {
+            diagnostics::emit_event(
+                "endpoint_recovery_scan_failed",
+                &[(
+                    "reason",
+                    format!("could not enumerate render endpoints: {error:?}"),
+                )],
+            );
+            return;
+        }
+    };
+    let count = match collection.get_nbr_devices() {
+        Ok(count) => count,
+        Err(error) => {
+            diagnostics::emit_event(
+                "endpoint_recovery_scan_failed",
+                &[(
+                    "reason",
+                    format!("could not count render endpoints: {error:?}"),
+                )],
+            );
+            return;
+        }
+    };
+
+    let mut candidates = 0_usize;
+    for index in 0..count {
+        let device = match collection.get_device_at_index(index) {
+            Ok(device) => device,
+            Err(error) => {
+                diagnostics::emit_event(
+                    "endpoint_recovery_candidate_skipped",
+                    &[
+                        ("index", index.to_string()),
+                        ("reason", format!("could not open endpoint: {error:?}")),
+                    ],
+                );
+                continue;
+            }
+        };
+        let state = match device.get_state() {
+            Ok(state) if format!("{state:?}") == "Active" => format!("{state:?}"),
+            Ok(_) => continue,
+            Err(error) => {
+                diagnostics::emit_event(
+                    "endpoint_recovery_candidate_skipped",
+                    &[
+                        ("index", index.to_string()),
+                        (
+                            "reason",
+                            format!("could not query endpoint state: {error:?}"),
+                        ),
+                    ],
+                );
+                continue;
+            }
+        };
+        let name = device
+            .get_friendlyname()
+            .unwrap_or_else(|_| "<unavailable>".to_string());
+        let id = device
+            .get_id()
+            .unwrap_or_else(|_| "<unavailable>".to_string());
+        candidates += 1;
+        diagnostics::emit_event(
+            "endpoint_recovery_candidate",
+            &[
+                ("endpoint_name", name),
+                ("endpoint_id", id.clone()),
+                ("state", state),
+                (
+                    "is_default",
+                    (default_id.as_deref() == Some(id.as_str())).to_string(),
+                ),
+                (
+                    "selection_policy",
+                    "candidate only; no automatic endpoint switch".to_string(),
+                ),
+            ],
+        );
+    }
+    diagnostics::emit_event(
+        "endpoint_recovery_scan_completed",
+        &[
+            ("active_candidate_count", candidates.to_string()),
+            ("automatic_rebind", "false".to_string()),
+        ],
+    );
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
