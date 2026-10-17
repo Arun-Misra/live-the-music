@@ -156,7 +156,7 @@ Latest integration validation: audio POC library tests pass (42), existing CLI t
 - The footer progress track is now an interactive seek slider.
 - Previous/next and end-of-track auto-advance work from the local playback queue; when that queue is empty, the scanned local library is used as the playback list. Queue state is still React-owned, not yet a Rust-authoritative queue.
 - Volume/mute use per-app software gain in the native PCM output path. They do not change Windows system volume. At 100%, PCM bytes are left untouched; lower settings modify samples, so output is no longer bit-identical to source PCM.
-- Shuffle/repeat and keyboard transport shortcuts are intentionally not implemented.
+- Shuffle chooses a different queued/library track for next/previous; repeat cycles off, queue, and current-track modes. Keyboard transport shortcuts are intentionally not implemented.
 - Decoder seek tests, software-gain tests, player-core tests, Tauri tests, and the frontend production build passed after these changes. Hardware/UI verification is still required.
 
 Keep 32-bit FLAC deferred. Do not claim bit-perfect output or report playback position until those behaviors are actually measured and implemented.

@@ -77,10 +77,12 @@ export default function App() {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState<Track>(demoTracks[0]);
   const [playing, setPlaying] = useState(false);
+  const [shuffleEnabled, setShuffleEnabled] = useState(false);
+  const [repeatMode, setRepeatMode] = useState<"off" | "all" | "one">("off");
   const [liked, setLiked] = useState<string[]>(["3"]);
   const [progress, setProgress] = useState(29);
-  const [volume, setVolume] = useState(72);
-  const volumeBeforeMute = useRef(72);
+  const [volume, setVolume] = useState(100);
+  const volumeBeforeMute = useRef(100);
   const [scrubPositionMs, setScrubPositionMs] = useState<number | null>(null);
   const scrubPositionRef = useRef<number | null>(null);
   const lastAutoAdvanceSession = useRef<number>(0);
@@ -92,7 +94,7 @@ export default function App() {
     getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error)));
     getAudioEngineStatus().then(setEngineStatus).catch((error: unknown) => setStatusError(String(error)));
     getPlayerSnapshot().then(setPlayerSnapshot).catch((error: unknown) => setStatusError(String(error)));
-    if (desktop) setPlaybackVolume(72).catch((error: unknown) => setStatusError(String(error)));
+    if (desktop) setPlaybackVolume(100).catch((error: unknown) => setStatusError(String(error)));
   }, []);
   useEffect(() => {
     if (!desktop) return;
@@ -294,6 +296,10 @@ export default function App() {
       await playLocalLibraryTrack(track);
       return;
     }
+    if (desktop && localFilePath.trim() && track.id === localFilePath.trim()) {
+      await startLocalPlayback();
+      return;
+    }
     if (desktop) {
       setToast("Native playback needs a real local audio file; illustrative sample tracks do not contain audio.");
     } else {
@@ -311,32 +317,64 @@ export default function App() {
       return;
     }
     const currentIndex = source.findIndex((track) => track.id === current.id || (desktop && track.id === playerSnapshot?.track?.id));
-    const nextIndex = currentIndex < 0
-      ? (offset > 0 ? 0 : source.length - 1)
-      : (currentIndex + offset + source.length) % source.length;
+    if (shuffleEnabled && source.length > 1) {
+      const choices = source.map((_, index) => index).filter((index) => index !== currentIndex);
+      const chosen = choices[Math.floor(Math.random() * choices.length)];
+      await chooseTrack(source[chosen]);
+      return;
+    }
+    let nextIndex: number;
+    if (currentIndex < 0) {
+      nextIndex = offset > 0 ? 0 : source.length - 1;
+    } else {
+      nextIndex = currentIndex + offset;
+      if (nextIndex < 0 || nextIndex >= source.length) {
+        if (repeatMode !== "all") {
+          setToast(offset > 0 ? "End of queue." : "Beginning of queue.");
+          return;
+        }
+        nextIndex = (nextIndex + source.length) % source.length;
+      }
+    }
     await chooseTrack(source[nextIndex]);
   }
 
   useEffect(() => {
     if (!desktop || playerSnapshot?.state !== "ended" || playerSnapshot.sessionId === 0) return;
     if (lastAutoAdvanceSession.current === playerSnapshot.sessionId) return;
+    lastAutoAdvanceSession.current = playerSnapshot.sessionId;
+    if (repeatMode === "one") {
+      void chooseTrack(current);
+      return;
+    }
     const source = queue.length > 0
       ? queue.filter((track) => localLibraryScan?.tracks.some((item) => item.path === track.id))
       : libraryTracks;
-    const currentIsQueued = source.some((track) => track.id === current.id);
-    if (source.length === 0 || (source.length === 1 && currentIsQueued)) return;
-    lastAutoAdvanceSession.current = playerSnapshot.sessionId;
+    const currentIndex = source.findIndex((track) => track.id === current.id);
+    if (source.length === 0) return;
+    if (!shuffleEnabled && repeatMode !== "all" && currentIndex >= 0 && currentIndex === source.length - 1) return;
+    if (source.length === 1 && currentIndex >= 0 && repeatMode !== "all") return;
     void playQueueOffset(1);
-  }, [desktop, playerSnapshot?.state, playerSnapshot?.sessionId, queue, libraryTracks, localLibraryScan, current.id]);
+  }, [desktop, playerSnapshot?.state, playerSnapshot?.sessionId, queue, libraryTracks, localLibraryScan, current.id, repeatMode, shuffleEnabled]);
 
   async function previewControl(action: string) {
+    if (action === "shuffle") {
+      const next = !shuffleEnabled;
+      setShuffleEnabled(next);
+      setToast(next ? "Shuffle enabled." : "Shuffle disabled.");
+      return;
+    }
+    if (action === "repeat") {
+      const next = repeatMode === "off" ? "all" : repeatMode === "all" ? "one" : "off";
+      setRepeatMode(next);
+      setToast(next === "off" ? "Repeat disabled." : next === "all" ? "Repeat queue enabled." : "Repeat current track enabled.");
+      return;
+    }
     if (desktop) {
       if (action === "next" || action === "previous") {
         await playQueueOffset(action === "next" ? 1 : -1);
       } else if (action === "toggle") {
         await toggleNativePauseResume();
-      } else if (action === "shuffle" || action === "repeat") {
-        setToast("Shuffle and repeat modes are not implemented yet.");
       }
       return;
     }
@@ -344,9 +382,9 @@ export default function App() {
     if (action === "next" || action === "previous") {
       const index = demoTracks.findIndex((track) => track.id === current.id);
       const offset = action === "next" ? 1 : -1;
-      await chooseTrack(demoTracks[(index + offset + demoTracks.length) % demoTracks.length]);
+      const nextIndex = (index + offset + demoTracks.length) % demoTracks.length;
+      await chooseTrack(demoTracks[nextIndex]);
     }
-    if (action === "shuffle" || action === "repeat") setToast("This control is a UI preview only.");
   }
 
   async function browseLocalFile() {
@@ -456,7 +494,7 @@ export default function App() {
   }
 
   function toggleMute() {
-    const next = volume > 0 ? 0 : (volumeBeforeMute.current || 72);
+    const next = volume > 0 ? 0 : (volumeBeforeMute.current || 100);
     if (volume > 0) volumeBeforeMute.current = volume;
     handleVolumeChange(next);
   }
@@ -565,10 +603,10 @@ export default function App() {
 
     <footer className="player-bar">
       <div className="now-playing"><Artwork track={current}/><div className="now-playing-copy"><strong>{desktop && playerSnapshot?.track ? playerSnapshot.track.title : current.title}</strong><span>{desktop && playerSnapshot?.track ? playerSnapshot.track.artist : current.artist}</span></div><button className={"like-button now-playing-like " + (liked.includes(current.id) ? "is-liked" : "")} aria-label="Like current track" onClick={() => setLiked((items) => items.includes(current.id) ? items.filter((id) => id !== current.id) : [...items,current.id])}><Icon name="heart" size={16}/></button></div>
-      <div className="player-center"><div className="player-controls"><button className="player-secondary" aria-label={desktop ? "Stop playback" : "Shuffle"} title={desktop ? "Stop playback" : "Shuffle"} onClick={() => desktop ? void stopNativePlayback() : void previewControl("shuffle")} disabled={desktop ? (!canStopNative || nativeActionBusy) : false}><Icon name={desktop ? "stop" : "shuffle"} size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => void previewControl("previous")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={transportIsPlaying ? "Pause playback" : "Play playback"} onClick={() => void previewControl("toggle")} disabled={nativeActionBusy}><Icon name={transportIsPlaying ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => void previewControl("next")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="next" size={19}/></button><button className="player-secondary" aria-label="Repeat (not implemented)" title="Repeat is not implemented yet" onClick={() => void previewControl("repeat")} disabled={desktop}><Icon name="repeat" size={17}/></button></div>
+      <div className="player-center"><div className="player-controls"><button className={"player-secondary " + (shuffleEnabled ? "is-active" : "")} aria-label={shuffleEnabled ? "Disable shuffle" : "Enable shuffle"} title={shuffleEnabled ? "Shuffle on" : "Shuffle off"} onClick={() => void previewControl("shuffle")}><Icon name="shuffle" size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => void previewControl("previous")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={transportIsPlaying ? "Pause playback" : "Play playback"} onClick={() => void previewControl("toggle")} disabled={nativeActionBusy}><Icon name={transportIsPlaying ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => void previewControl("next")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="next" size={19}/></button><button className={"player-secondary " + (repeatMode !== "off" ? "is-active" : "")} aria-label={"Repeat " + repeatMode} title={"Repeat " + repeatMode} onClick={() => void previewControl("repeat")}><Icon name="repeat" size={17}/></button></div>
         <div className="progress-row"><span>{desktop ? (nativeTrackActive ? formatPlaybackTime(displayedPositionMs) : "—:—") : playing ? formatPlaybackTime(72_000) : "0:00"}</span><div className="progress-track"><div className="progress-fill" style={{width: desktop ? (nativeDurationMs ? Math.min(100, displayedPositionMs / nativeDurationMs * 100) : 0) + "%" : progress + "%"}}/><span className="progress-thumb" style={{left: desktop ? (nativeDurationMs ? Math.min(100, displayedPositionMs / nativeDurationMs * 100) : 0) + "%" : progress + "%"}}/>{desktop && <input className="progress-seek-input" type="range" min="0" max={nativeDurationMs ?? 0} step="250" value={Math.min(nativeDurationMs ?? 0, displayedPositionMs)} aria-label="Seek playback position" disabled={!nativeTrackActive || !playerSnapshot || !["playing", "paused"].includes(playerSnapshot.state) || nativeDurationMs == null || nativeDurationMs <= 0 || nativeActionBusy} onChange={(event) => { const value = Number(event.currentTarget.value); scrubPositionRef.current = value; setScrubPositionMs(value); }} onPointerUp={() => void commitSeek()} onPointerCancel={() => { scrubPositionRef.current = null; setScrubPositionMs(null); }} onKeyUp={() => void commitSeek()}/>}</div><span>{desktop ? (nativeDurationMs == null ? "—:—" : formatPlaybackTime(nativeDurationMs)) : current.duration}</span></div>
       </div>
-      <div className="player-right"><span className={"audio-state " + (desktop && !status?.playbackAvailable ? "audio-state--pending" : "")}><span/>{desktop ? (playerSnapshot?.state === "playing" ? "Playing" : playerSnapshot?.state === "paused" ? "Paused" : playerSnapshot?.state === "seeking" ? "Seeking" : playerSnapshot?.state === "buffering" ? "Buffering" : playerSnapshot?.state === "stopping" ? "Stopping" : playerSnapshot?.state === "failed" ? "Playback failed" : playerSnapshot?.state === "ended" ? "Ended" : "Local playback") : "Preview only"}</span><button className={"player-secondary queue-toggle " + (queueOpen ? "is-active" : "")} aria-label={"Open playback queue, " + queue.length + " tracks"} aria-expanded={queueOpen} onClick={() => setQueueOpen((open) => !open)}><Icon name="queue" size={17}/>{queue.length > 0 && <span className="queue-count">{queue.length}</span>}</button><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><button className="player-secondary" aria-label={volume === 0 ? "Unmute playback" : "Mute playback"} title={volume === 0 ? "Unmute" : "Mute"} onClick={toggleMute}><Icon name={volume === 0 ? "volumeMute" : "volume"} size={17}/></button><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Playback volume"/></div>
+      <div className="player-right"><span className={"audio-state " + (desktop && !status?.playbackAvailable ? "audio-state--pending" : "")}><span/>{desktop ? (playerSnapshot?.state === "playing" ? "Playing" : playerSnapshot?.state === "paused" ? "Paused" : playerSnapshot?.state === "seeking" ? "Seeking" : playerSnapshot?.state === "buffering" ? "Buffering" : playerSnapshot?.state === "stopping" ? "Stopping" : playerSnapshot?.state === "failed" ? "Playback failed" : playerSnapshot?.state === "ended" ? "Ended" : "Local playback") : "Preview only"}</span><button className="player-secondary" aria-label="Stop playback" title="Stop playback" onClick={() => void stopNativePlayback()} disabled={!canStopNative || nativeActionBusy}><Icon name="stop" size={16}/></button><button className={"player-secondary queue-toggle " + (queueOpen ? "is-active" : "")} aria-label={"Open playback queue, " + queue.length + " tracks"} aria-expanded={queueOpen} onClick={() => setQueueOpen((open) => !open)}><Icon name="queue" size={17}/>{queue.length > 0 && <span className="queue-count">{queue.length}</span>}</button><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><button className="player-secondary" aria-label={volume === 0 ? "Unmute playback" : "Mute playback"} title={volume === 0 ? "Unmute" : "Mute"} onClick={toggleMute}><Icon name={volume === 0 ? "volumeMute" : "volume"} size={17}/></button><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Playback volume"/></div>
     </footer>
     {queueOpen && <aside className="queue-panel" aria-label="Playback queue"><div className="queue-panel-header"><div><span className="eyebrow">{desktop ? "LOCAL PLAYBACK" : "PREVIEW ONLY"}</span><h2>Up next <span>{queue.length}</span></h2></div><button className="icon-button icon-button--small" aria-label="Close queue" onClick={() => setQueueOpen(false)}>×</button></div><p className="queue-panel-note">{desktop ? "Queue controls play scanned local audio files. YouTube stream playback is not connected yet." : "Illustrative queue · preview only"}</p>{queue.length === 0 ? <div className="queue-empty"><Icon name="queue" size={22}/><strong>Your queue is clear</strong><span>Add playable tracks with the + button in the collection.</span></div> : <div className="queue-list">{queue.map((track, index) => <div className="queue-row" key={track.id + "-" + index}><Artwork track={track}/><button className="queue-row-copy" onClick={() => void chooseTrack(track)}><strong>{track.title}</strong><span>{track.artist}</span></button><button className="queue-remove-button" aria-label={"Remove " + track.title + " from queue"} onClick={() => setQueue((items) => items.filter((_, itemIndex) => itemIndex !== index))}>×</button></div>)}</div>}<div className="queue-panel-footer"><button className="text-button" onClick={() => setQueue([])} disabled={queue.length === 0}>Clear queue</button><span>{desktop ? "Local files" : "Sample data"}</span></div></aside>}
     {toast && <div className="toast" role="status"><span className="toast-dot"/>{toast}</div>}
