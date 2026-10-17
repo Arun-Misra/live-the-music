@@ -1,5 +1,6 @@
 pub mod addon;
 pub mod addon_client;
+pub mod addon_download;
 
 use serde::Serialize;
 use serde_json::Value;

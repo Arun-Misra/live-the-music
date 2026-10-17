@@ -13,6 +13,7 @@ pub enum AddonError {
     Cancelled,
     InvalidResponse(&'static str),
     ResponseTooLarge,
+    MediaTooLarge,
 }
 impl fmt::Display for AddonError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -24,6 +25,7 @@ impl fmt::Display for AddonError {
             Self::Cancelled => f.write_str("The add-on request was cancelled."),
             Self::InvalidResponse(kind) => write!(f, "Invalid add-on {kind} response."),
             Self::ResponseTooLarge => f.write_str("Add-on response exceeded the size limit."),
+            Self::MediaTooLarge => f.write_str("Media stream exceeded the 2 GiB download limit."),
         }
     }
 }
@@ -109,17 +111,25 @@ pub enum AddonQuality {
     YoutubeOnly,
 }
 impl AddonQuality {
+    /// Search endpoint quality vocabulary used by the existing add-on backend.
     pub fn as_query_value(self) -> &'static str {
         match self {
-            Self::DolbyAtmos => "dolby-atmos",
-            Self::Pcm24_192 => "24-192",
-            Self::Pcm24_96 => "24-96",
-            Self::Pcm24_48 => "24-48",
-            Self::Pcm24_44_1 => "24-44.1",
-            Self::Pcm16_44_1 => "16-44.1",
-            Self::Mp3_320 => "mp3-320",
-            Self::DataSaver => "data-saver",
-            Self::YoutubeOnly => "youtube-only",
+            Self::DolbyAtmos | Self::Pcm16_44_1 | Self::Pcm24_48 | Self::Pcm24_44_1 => "lossless",
+            Self::Pcm24_192 | Self::Pcm24_96 => "hi_res",
+            Self::Mp3_320 => "high",
+            Self::DataSaver | Self::YoutubeOnly => "low",
+        }
+    }
+
+    /// Stream endpoint tier vocabulary used by the existing add-on backend.
+    pub fn as_stream_query_value(self) -> &'static str {
+        match self {
+            Self::DolbyAtmos => "atmos",
+            Self::Pcm24_192 | Self::Pcm24_96 => "hi_res",
+            Self::Pcm24_48 | Self::Pcm24_44_1 => "max",
+            Self::Pcm16_44_1 => "lossless",
+            Self::Mp3_320 => "high",
+            Self::DataSaver | Self::YoutubeOnly => "low",
         }
     }
 }
@@ -227,10 +237,11 @@ pub fn signed_headers(
     let key_material = key_material
         .filter(|value| !value.is_empty())
         .ok_or(AddonError::MissingSigningSecret)?;
-    let (_, path) = split_http_url(media_url)?;
+    let (_, path_and_query) = split_http_url(media_url)?;
+    let path = path_and_query.split('?').next().unwrap_or("/");
     let signature = hmac_sha256_hex(
         key_material.as_bytes(),
-        canonical_signing_message(timestamp, method, &path, &token).as_bytes(),
+        canonical_signing_message(timestamp, method, path, &token).as_bytes(),
     );
     Ok(vec![
         ("X-LW-TS".into(), timestamp.into()),
@@ -356,8 +367,43 @@ mod tests {
     #[test]
     fn canonical_input_is_exact() {
         assert_eq!(
-            canonical_signing_message("123", "get", "/a/token/file?x=1", "token"),
-            "123\nGET\n/a/token/file?x=1\ntoken"
+            canonical_signing_message("123", "get", "/a/token/file", "token"),
+            "123\nGET\n/a/token/file\ntoken"
+        );
+    }
+
+    #[test]
+    fn quality_names_match_legacy_addon_tiers() {
+        assert_eq!(AddonQuality::Pcm24_192.as_query_value(), "hi_res");
+        assert_eq!(AddonQuality::Pcm24_48.as_query_value(), "lossless");
+        assert_eq!(AddonQuality::Pcm24_48.as_stream_query_value(), "max");
+        assert_eq!(AddonQuality::Pcm16_44_1.as_stream_query_value(), "lossless");
+        assert_eq!(AddonQuality::DolbyAtmos.as_stream_query_value(), "atmos");
+        assert_eq!(AddonQuality::Mp3_320.as_query_value(), "high");
+        assert_eq!(AddonQuality::DataSaver.as_stream_query_value(), "low");
+    }
+
+    #[test]
+    fn media_signature_uses_url_path_without_query_parameters() {
+        let headers = signed_headers(
+            Some("secret"),
+            "123",
+            "GET",
+            "https://addon.example/a/token/audio.flac?quality=hi_res",
+            AddonIntent::Stream,
+        )
+        .unwrap();
+        let expected = hmac_sha256_hex(
+            b"secret",
+            canonical_signing_message("123", "GET", "/a/token/audio.flac", "token").as_bytes(),
+        );
+        assert_eq!(
+            headers
+                .iter()
+                .find(|(name, _)| name == "X-LW-Sign")
+                .unwrap()
+                .1,
+            expected
         );
     }
 

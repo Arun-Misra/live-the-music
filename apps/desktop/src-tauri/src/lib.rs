@@ -62,7 +62,7 @@ fn get_audio_engine_status() -> AudioEngineStatus {
         contract_version: 1,
         backend_connected: true,
         playback_available: true,
-        input_kind: "local_file",
+        input_kind: "local_and_cached_remote_file",
         output_policies,
         pause_resume_available: true,
         position_reporting_available: true,
@@ -396,6 +396,118 @@ fn resolve_lossless_addon_stream(
     })
 }
 
+/// Resolves one add-on track, downloads a progressive stream to a bounded temporary cache,
+/// then starts the existing native WASAPI/Symphonia engine. The blocking network work runs
+/// on Tauri's blocking pool, never on the audio render thread.
+#[tauri::command]
+async fn play_lossless_addon(
+    base_url: String,
+    signing_key: Option<String>,
+    track_id: String,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    duration_ms: Option<u64>,
+    quality: Option<String>,
+    atmos: Option<bool>,
+    coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
+    backend: State<'_, Mutex<NativeAudioBackend>>,
+) -> Result<PlaybackSnapshot, String> {
+    {
+        let backend = backend
+            .lock()
+            .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
+        if backend.is_busy() {
+            return Err("Stop the current track before starting a new one.".to_owned());
+        }
+    }
+
+    let playback_track_id = track_id.clone();
+    let downloaded_path = tauri::async_runtime::spawn_blocking(move || {
+        use livethemusic_extractor::addon::AddonIntent;
+        let quality = parse_addon_quality(quality)?;
+        let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+            .map_err(|error| error.to_string())?;
+        let stream = client
+            .stream(&track_id, quality, atmos.unwrap_or(false))
+            .map_err(|error| error.to_string())?;
+        if stream.encrypted.unwrap_or(false) {
+            return Err("The add-on returned an encrypted stream; native playback cannot decode it.".to_owned());
+        }
+        let media_url = stream
+            .data_url
+            .as_deref()
+            .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+            .or_else(|| stream.url.as_deref().filter(|url| url.starts_with("https://") || url.starts_with("http://")))
+            .ok_or_else(|| {
+                if stream.data_url.as_deref().is_some_and(|value| value.starts_with("data:application/dash+xml"))
+                    || stream.manifest_xml.is_some()
+                    || stream.manifest.is_some()
+                {
+                    "This track is available as a DASH manifest. DASH segment materialization is the next playback milestone; progressive streams are supported first.".to_owned()
+                } else {
+                    "The add-on did not return a playable HTTP(S) media URL.".to_owned()
+                }
+            })?;
+        let format = stream.format.as_deref().or(stream.codec.as_deref());
+        client
+            .download_media(media_url, format, AddonIntent::Stream)
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("Add-on download worker failed: {error}"))??;
+
+    let path_string = downloaded_path.to_string_lossy().into_owned();
+    let probed = match livethemusic_audio_engine::probe_local_file(&downloaded_path) {
+        Ok(metadata) => metadata,
+        Err(error) => {
+            let _ = fs::remove_file(&downloaded_path);
+            return Err(format!(
+                "Downloaded add-on media could not be decoded: {error}"
+            ));
+        }
+    };
+    let mut backend = backend
+        .lock()
+        .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
+    if backend.is_busy() {
+        return Err(
+            "Another playback session started while the add-on stream was downloading. Try again."
+                .to_owned(),
+        );
+    }
+    let mut coordinator = coordinator
+        .lock()
+        .map_err(|_| "Playback coordinator state is unavailable.".to_owned())?;
+    let session_id = coordinator.begin_resolution(TrackMetadata {
+        id: format!("addon:{playback_track_id}"),
+        title,
+        artist,
+        album,
+        duration_ms: probed.duration_ms.or(duration_ms),
+    });
+    let request = LocalTrackRequest {
+        session_id,
+        path: downloaded_path,
+        endpoint_id: None,
+        output_mode: OutputMode::PreferExclusive,
+        start_position_ms: 0,
+    };
+    if let Err(error) = backend.play(request) {
+        let _ = coordinator.fail(
+            session_id,
+            PlaybackError {
+                code: "addon_play_request_rejected".into(),
+                stage: "play_request".into(),
+                message: error.to_string(),
+            },
+        );
+        let _ = fs::remove_file(&path_string);
+        return Err(error.to_string());
+    }
+    Ok(coordinator.snapshot())
+}
+
 #[tauri::command]
 fn set_playback_volume(percent: u8) -> Result<(), String> {
     if percent > 100 {
@@ -613,6 +725,7 @@ pub fn run() {
             check_lossless_addon,
             search_lossless_addon,
             resolve_lossless_addon_stream,
+            play_lossless_addon,
             probe_local_file,
             pick_local_file,
             scan_local_library,

@@ -47,6 +47,7 @@ impl AddonClient {
             return Err(AddonError::InvalidResponse("query length"));
         }
         let generation = self.generation.load(Ordering::Acquire);
+        let atmos = if atmos { "auto" } else { "none" };
         let path = format!(
             "/search?q={}&quality={}&atmos={}",
             percent_encode(query),
@@ -64,13 +65,21 @@ impl AddonClient {
         atmos: bool,
     ) -> Result<AddonStream, AddonError> {
         let generation = self.generation.load(Ordering::Acquire);
+        let atmos = if atmos { "auto" } else { "none" };
         let path = format!(
             "/stream/{}?quality={}&atmos={}",
             percent_encode(track_id),
-            quality.as_query_value(),
+            quality.as_stream_query_value(),
             atmos
         );
-        let body = self.get(&path, &[("X-LW-Intent", "stream")], generation)?;
+        let body = self.get(
+            &path,
+            &[
+                ("X-LW-Intent", "stream"),
+                ("User-Agent", "LastWave-Player/1.0"),
+            ],
+            generation,
+        )?;
         parse_stream_response(&body)
     }
 
@@ -95,6 +104,35 @@ impl AddonClient {
         )
     }
 
+    /// Downloads a progressive media URL to the app's temporary cache while streaming
+    /// chunks directly to disk. Network work stays off the audio render thread.
+    pub fn download_media(
+        &self,
+        media_url: &str,
+        format: Option<&str>,
+        intent: AddonIntent,
+    ) -> Result<std::path::PathBuf, AddonError> {
+        let headers = self.media_headers(media_url, intent)?;
+        let generation = self.generation.load(Ordering::Acquire);
+        let cache_dir = std::env::temp_dir()
+            .join("LiveTheMusic")
+            .join("addon-cache");
+        let extension = media_extension(format, media_url);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+            .as_nanos();
+        let output = cache_dir.join(format!("stream-{nonce}.{extension}"));
+        crate::addon_download::download_to_file(
+            media_url,
+            &headers,
+            &output,
+            generation,
+            &self.generation,
+        )?;
+        Ok(output)
+    }
+
     fn get(
         &self,
         path: &str,
@@ -112,6 +150,35 @@ impl AddonClient {
             Err(AddonError::Transport(
                 "The add-on HTTP transport currently targets Windows.".into(),
             ))
+        }
+    }
+}
+
+fn media_extension(format: Option<&str>, url: &str) -> &'static str {
+    let format = format.unwrap_or("").to_ascii_lowercase();
+    let candidate = format.rsplit('/').next().unwrap_or(&format);
+    match candidate {
+        "flac" | "audio/flac" => "flac",
+        "mp3" | "mpeg" | "audio/mpeg" => "mp3",
+        "m4a" | "mp4" | "aac" | "audio/mp4" | "audio/aac" => "m4a",
+        "ogg" | "opus" | "audio/ogg" | "audio/opus" => "ogg",
+        "wav" | "audio/wav" | "audio/wave" => "wav",
+        _ => {
+            let path = url.split('?').next().unwrap_or(url);
+            match path
+                .rsplit('.')
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "flac" => "flac",
+                "mp3" => "mp3",
+                "m4a" | "mp4" | "aac" => "m4a",
+                "ogg" | "opus" => "ogg",
+                "wav" => "wav",
+                _ => "media",
+            }
         }
     }
 }
@@ -335,5 +402,26 @@ mod tests {
     #[test]
     fn rejects_query_in_base_url() {
         assert!(normalize_base_url("https://addon.example/?token=x").is_err());
+    }
+
+    #[test]
+    fn maps_supported_media_formats_to_decoder_extensions() {
+        assert_eq!(
+            media_extension(Some("audio/flac"), "https://cdn.example/audio"),
+            "flac"
+        );
+        assert_eq!(
+            media_extension(Some("audio/mpeg"), "https://cdn.example/audio"),
+            "mp3"
+        );
+        assert_eq!(
+            media_extension(Some("audio/ogg"), "https://cdn.example/audio"),
+            "ogg"
+        );
+        assert_eq!(
+            media_extension(None, "https://cdn.example/audio.m4a?token=secret"),
+            "m4a"
+        );
+        assert_eq!(media_extension(None, "https://cdn.example/audio"), "media");
     }
 }

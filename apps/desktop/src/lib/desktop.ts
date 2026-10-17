@@ -202,6 +202,23 @@ export async function resolveLosslessAddonStream(
   });
 }
 
+export type PlayLosslessAddonRequest = {
+  baseUrl: string;
+  signingKey: string | null;
+  trackId: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationMs?: number | null;
+  quality?: AddonQuality;
+  atmos?: boolean;
+};
+
+export async function playLosslessAddon(request: PlayLosslessAddonRequest): Promise<PlaybackSnapshot> {
+  if (!isTauri()) throw new Error("Lossless add-on playback is available only in the desktop app.");
+  return invoke<PlaybackSnapshot>("play_lossless_addon", request);
+}
+
 export async function cancelYouTubeSearch(): Promise<void> {
   if (!isTauri()) return;
   await invoke<void>("cancel_youtube_search");

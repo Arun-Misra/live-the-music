@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { checkLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchLosslessAddon, resolveLosslessAddonStream, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
+import { checkLosslessAddon, playLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchLosslessAddon, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "stop" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "volumeMute" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -180,7 +180,7 @@ export default function App() {
 
   useEffect(() => {
     const term = query.trim();
-    if (!desktop || activeNav !== "Search" || term.length < 2 || !addonBaseUrl.trim()) {
+    if (!desktop || activeNav !== "Search" || term.length < 2 || !addonBaseUrl.trim() || addonQuality === "youtube-only") {
       setAddonResults([]);
       setAddonSearchBusy(false);
       setAddonSearchError("");
@@ -190,7 +190,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       setAddonSearchBusy(true);
       setAddonSearchError("");
-      searchLosslessAddon(addonBaseUrl.trim(), term, addonQuality, addonAtmos)
+      searchLosslessAddon(addonBaseUrl.trim(), term, addonQuality, addonAtmos || addonQuality === "dolby-atmos")
         .then((results) => { if (!stale) setAddonResults(results); })
         .catch((error: unknown) => { if (!stale) { setAddonResults([]); setAddonSearchError(String(error)); } })
         .finally(() => { if (!stale) setAddonSearchBusy(false); });
@@ -342,22 +342,27 @@ export default function App() {
     const addonTrack = addonResults.find((item) => `addon:${item.id}` === track.id);
     if (addonTrack) {
       setNativeActionBusy(true);
+      setToast(`Preparing “${addonTrack.title}” from the lossless add-on…`);
       try {
-        const resolved = await resolveLosslessAddonStream(
-          addonBaseUrl.trim(),
-          addonSigningKey.trim() || null,
-          addonTrack.id,
-          addonQuality,
-          addonAtmos,
-        );
-        const details = [
-          resolved.stream.quality || addonQuality,
-          resolved.stream.sampleRate ? `${Math.round(resolved.stream.sampleRate)} Hz` : "",
-          resolved.stream.bitDepth ? `${resolved.stream.bitDepth}-bit` : "",
-        ].filter(Boolean).join(" · ");
-        setToast(`Resolved add-on stream for “${addonTrack.title}” (${details}). Native network playback is the next integration step.`);
+        const snapshot = await playLosslessAddon({
+          baseUrl: addonBaseUrl.trim(),
+          signingKey: addonSigningKey.trim() || null,
+          trackId: addonTrack.id,
+          title: addonTrack.title,
+          artist: addonTrack.artist || "Unknown artist",
+          album: addonTrack.album,
+          durationMs: addonTrack.duration == null ? null : Math.round(addonTrack.duration * 1000),
+          quality: addonQuality,
+          atmos: addonAtmos || addonQuality === "dolby-atmos",
+        });
+        setPlayerSnapshot(snapshot);
+        setCurrent(track);
+        setProgress(0);
+        setScrubPositionMs(null);
+        scrubPositionRef.current = null;
+        setToast(`Playing “${addonTrack.title}” from the lossless add-on.`);
       } catch (error) {
-        setToast(`Add-on stream resolution failed: ${String(error)}`);
+        setToast(`Add-on playback failed: ${String(error)}`);
       } finally {
         setNativeActionBusy(false);
       }
@@ -365,7 +370,7 @@ export default function App() {
     }
     const youtubeTrack = youtubeResults.find((item) => `youtube:${item.videoId}` === track.id);
     if (youtubeTrack) {
-      setToast("YouTube result selected. Stream resolution and native streaming playback are the next extractor step.");
+      setToast("YouTube result selected. Native YouTube stream resolution is the next playback provider to integrate.");
       return;
     }
     const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
