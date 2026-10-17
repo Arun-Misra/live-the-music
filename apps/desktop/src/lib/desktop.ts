@@ -65,6 +65,26 @@ export type LocalFileMetadata = {
   durationMs: number | null;
 };
 
+export type LocalLibraryTrack = {
+  path: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  codec: string;
+  sampleRateHz: number | null;
+  channels: number | null;
+  bitsPerSample: number | null;
+  durationMs: number | null;
+};
+
+export type LocalLibraryScan = {
+  rootPath: string;
+  tracks: LocalLibraryTrack[];
+  scannedFiles: number;
+  skippedFiles: number;
+  truncated: boolean;
+};
+
 export async function pickLocalFile(): Promise<string | null> {
   if (!isTauri()) throw new Error("The native file picker is available only in the desktop app.");
   return invoke<string | null>("pick_local_file");
@@ -73,6 +93,11 @@ export async function pickLocalFile(): Promise<string | null> {
 export async function probeLocalFile(path: string): Promise<LocalFileMetadata> {
   if (!isTauri()) throw new Error("Local-file metadata probing is available only in the desktop app.");
   return invoke<LocalFileMetadata>("probe_local_file", { path });
+}
+
+export async function scanLocalLibrary(rootPath: string): Promise<LocalLibraryScan> {
+  if (!isTauri()) throw new Error("Local-library scanning is available only in the desktop app.");
+  return invoke<LocalLibraryScan>("scan_local_library", { rootPath });
 }
 
 export type PlayLocalFileRequest = {

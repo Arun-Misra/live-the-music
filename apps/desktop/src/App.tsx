@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
+import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -37,6 +37,18 @@ function formatPlaybackTime(positionMs: number): string {
   return `${Math.floor(totalSeconds / 60)}:${String(totalSeconds % 60).padStart(2, "0")}`;
 }
 
+function formatMediaDuration(durationMs: number | null): string {
+  if (durationMs == null) return "--:--";
+  return formatPlaybackTime(durationMs);
+}
+
+function localTrackFormat(track: { codec: string; sampleRateHz: number | null; bitsPerSample: number | null }): string {
+  const parts = [track.codec.replace(/^CODEC_ID_/, "").replaceAll("_", " ")];
+  if (track.sampleRateHz != null) parts.push(`${Math.round(track.sampleRateHz / 100) / 10} kHz`);
+  if (track.bitsPerSample != null) parts.push(`${track.bitsPerSample}-bit`);
+  return parts.join(" · ");
+}
+
 function Artwork({ track }: { track: Track }) {
   return <div className={"artwork artwork--" + track.color} aria-label={"Illustrative sample artwork for " + track.album}>
     <span className="artwork__orb" /><span className="artwork__letter">{track.initials}</span><span className="artwork__grain" />
@@ -49,6 +61,10 @@ export default function App() {
   const [engineStatus, setEngineStatus] = useState<AudioEngineStatus | null>(null);
   const [playerSnapshot, setPlayerSnapshot] = useState<PlaybackSnapshot | null>(null);
   const [localFilePath, setLocalFilePath] = useState("");
+  const [localLibraryPath, setLocalLibraryPath] = useState("C:\\Music");
+  const [localLibraryScan, setLocalLibraryScan] = useState<LocalLibraryScan | null>(null);
+  const [libraryScanBusy, setLibraryScanBusy] = useState(false);
+  const [libraryScanError, setLibraryScanError] = useState("");
   const [nativeActionBusy, setNativeActionBusy] = useState(false);
   const [statusError, setStatusError] = useState("");
   const [activeNav, setActiveNav] = useState("Home");
@@ -105,20 +121,85 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  const libraryTracks = useMemo<Track[]>(() => (localLibraryScan?.tracks ?? []).map((track, index) => ({
+    id: track.path,
+    title: track.title,
+    artist: track.artist,
+    album: localTrackFormat(track),
+    duration: formatMediaDuration(track.durationMs),
+    color: (["violet", "amber", "blue", "rose", "peach", "slate"] as const)[index % 6],
+    initials: track.title.trim().charAt(0).toUpperCase() || "♪",
+  })), [localLibraryScan]);
+
   const tracks = useMemo(() => {
-    const base = activeNav === "Liked songs" ? demoTracks.filter((track) => liked.includes(track.id)) : demoTracks;
+    const base = activeNav === "Your library"
+      ? libraryTracks
+      : activeNav === "Liked songs"
+        ? [...demoTracks.filter((track) => liked.includes(track.id)), ...libraryTracks.filter((track) => liked.includes(track.id))]
+        : activeNav === "Search" && localLibraryScan
+          ? [...libraryTracks, ...demoTracks]
+          : demoTracks;
     const term = query.trim().toLowerCase();
     return term ? base.filter((track) => (track.title + " " + track.artist + " " + track.album).toLowerCase().includes(term)) : base;
-  }, [activeNav, liked, query]);
+  }, [activeNav, liked, libraryTracks, localLibraryScan, query]);
+
+  async function scanLibrary() {
+    const rootPath = localLibraryPath.trim();
+    if (!rootPath) {
+      setLibraryScanError("Enter a folder path to scan.");
+      return;
+    }
+    setLibraryScanBusy(true);
+    setLibraryScanError("");
+    try {
+      const result = await scanLocalLibrary(rootPath);
+      setLocalLibraryScan(result);
+      setActiveNav("Your library");
+      setQuery("");
+      setToast(`Found ${result.tracks.length} playable local file${result.tracks.length === 1 ? "" : "s"}.`);
+    } catch (error) {
+      setLibraryScanError(String(error));
+    } finally {
+      setLibraryScanBusy(false);
+    }
+  }
 
   function addToQueue(track: Track) {
     setQueue((items) => [...items, track]);
-    setToast("Added to the sample queue. Queue persistence and native playback are not connected.");
+    setToast(localLibraryScan?.tracks.some((item) => item.path === track.id)
+      ? "Added to the queue. Queue-driven native playback is the next integration step."
+      : "Added to the sample queue. Demo tracks are illustrative.");
   }
 
-  function chooseTrack(track: Track) {
-    setCurrent(track); setProgress(0);
-    if (desktop) { setPlaying(false); setToast("Native playback is not connected yet. These are sample library entries."); }
+  async function chooseTrack(track: Track) {
+    setCurrent(track);
+    setProgress(0);
+    const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
+    if (localTrack) {
+      if (!desktop) {
+        setToast("Open the desktop app to play files from your local library.");
+        return;
+      }
+      setNativeActionBusy(true);
+      try {
+        const snapshot = await playLocalFile({
+          path: localTrack.path,
+          title: localTrack.title,
+          artist: localTrack.artist,
+          album: localTrack.album,
+          durationMs: localTrack.durationMs,
+          outputMode: "prefer_exclusive",
+        });
+        setPlayerSnapshot(snapshot);
+        setToast("Starting local library track.");
+      } catch (error) {
+        setToast(String(error));
+      } finally {
+        setNativeActionBusy(false);
+      }
+      return;
+    }
+    if (desktop) { setPlaying(false); setToast("Native playback is not connected to illustrative sample tracks."); }
     else { setPlaying(true); setToast("Preview state only — no audio is being output."); }
   }
   function previewControl(action: string) {
@@ -226,7 +307,7 @@ export default function App() {
       <nav className="primary-nav" aria-label="Your collection">
         <button className={"nav-item " + (activeNav === "Liked songs" ? "is-active" : "")} onClick={() => {setActiveNav("Liked songs");setQuery("");}}><span className="liked-nav-icon"><Icon name="heart" size={17}/></span><span>Liked songs</span></button>
         <button className={"nav-item " + (activeNav === "Radio" ? "is-active" : "")} onClick={() => setActiveNav("Radio")}><span className="radio-nav-icon"><Icon name="radio" size={17}/></span><span>Radio</span></button>
-        <button className="nav-item" onClick={() => setToast("Local library scanning is not connected yet.")}><Icon name="plus" size={18}/><span>Add music</span></button>
+        <button className={"nav-item " + (activeNav === "Your library" ? "is-active" : "")} onClick={() => {setActiveNav("Your library");setQuery("");}}><Icon name="plus" size={18}/><span>Add music</span></button>
       </nav>
       <div className="sidebar-spacer"/>
       <div className="sidebar-note"><div className="sidebar-note__icon"><Icon name="headphones" size={17}/></div><div><strong>Made for listening</strong><p>Less noise. More music.</p></div></div>
@@ -241,7 +322,7 @@ export default function App() {
       </header>
 
       <div className="content-scroll">
-        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line"/> YOUR PERSONAL SOUNDTRACK</div><h1>{query ? "Search results" : heading}<span className="title-period">.</span></h1><p className="welcome-subtitle">{query ? "Matching “" + query + "” in sample tracks" : subtitle}</p></div><div className="welcome-date"><span className="date-dot"/> YOUR SPACE, YOUR PACE</div></section>
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line"/> YOUR PERSONAL SOUNDTRACK</div><h1>{query ? "Search results" : heading}<span className="title-period">.</span></h1><p className="welcome-subtitle">{query ? "Matching “" + query + "” in " + (activeNav === "Your library" ? "your local library" : activeNav === "Search" && localLibraryScan ? "your local library and sample catalogue" : "sample tracks") : subtitle}</p></div><div className="welcome-date"><span className="date-dot"/> YOUR SPACE, YOUR PACE</div></section>
 
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Native playback engine</strong><p>{status?.playbackAvailable ? "WASAPI + Symphonia backend connected. State: " + (playerSnapshot?.state ?? "loading") + "." : "Native playback is available only in the desktop runtime."}</p><p>{engineStatus?.pauseResumeAvailable ? "Pause and resume available." : "Pause/resume integration is still in progress."} {engineStatus?.positionReportingAvailable ? "Position reporting available." : "Position reporting is not connected yet."}</p></div><span className={"status-tag " + (status?.playbackAvailable ? "status-tag--ready" : "")}>{status?.playbackAvailable ? "CONNECTED" : "PREVIEW"}</span></div>
@@ -258,17 +339,28 @@ export default function App() {
             <button className="quick-pick" onClick={() => setActiveNav("Liked songs")}><span className="quick-pick-art quick-pick-art--liked"><Icon name="heart" size={22}/></span><span><strong>Liked songs</strong><small>{liked.length} saved in preview</small></span><Icon name="chevron" size={16}/></button>
             <button className="quick-pick" onClick={() => {setActiveNav("Your library");setQuery("");}}><span className="quick-pick-art quick-pick-art--library"><Icon name="library" size={22}/></span><span><strong>Your library</strong><small>Browse the collection</small></span><Icon name="chevron" size={16}/></button>
           </section>}
-          <section className="tracks-section"><div className="section-heading"><div><span className="eyebrow">{query ? "FROM THE SAMPLE LIBRARY" : activeNav === "Liked songs" ? "YOUR FAVOURITES" : "A GOOD PLACE TO START"}</span><h2>{activeNav === "Liked songs" ? "Liked tracks" : activeNav === "Search" || query ? "Tracks for this moment" : activeNav === "Your library" ? "Your collection" : activeNav === "Radio" ? "Try a frequency" : "Made for this moment"}</h2></div><button className="text-button" onClick={() => {setActiveNav("Your library");setQuery("");}}>See collection <Icon name="arrow" size={15}/></button></div>
-            <div className="track-table"><div className="track-table-head"><span className="track-number">#</span><span>TITLE</span><span>ALBUM</span><span className="track-duration"><Icon name="clock" size={15}/></span><span/></div>
+          {activeNav === "Your library" && <section className="settings-panel library-scan-panel">
+            <div className="section-heading"><div><span className="eyebrow">LOCAL COLLECTION</span><h2>Scan your music folder</h2></div></div>
+            <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="library" size={20}/></div><div className="settings-copy">
+              <strong>Build your local library</strong>
+              <p>Scan a folder recursively. Supported audio files are probed locally; unreadable files are skipped, and the scanner stops after 2,000 playable tracks.</p>
+              <input className="native-path-input" value={localLibraryPath} onChange={(event) => setLocalLibraryPath(event.target.value)} placeholder="C:\\Music" aria-label="Folder path to scan" disabled={!desktop || libraryScanBusy}/>
+              <div className="native-playback-actions"><button className="primary-button" onClick={scanLibrary} disabled={!desktop || libraryScanBusy || !localLibraryPath.trim()}><Icon name="library" size={15}/>{libraryScanBusy ? " Scanning…" : " Scan folder"}</button><span className="status-tag">{localLibraryScan ? `${localLibraryScan.tracks.length} TRACKS` : "NOT SCANNED"}</span></div>
+              {localLibraryScan && <p>Scanned {localLibraryScan.scannedFiles} supported file{localLibraryScan.scannedFiles === 1 ? "" : "s"}; skipped {localLibraryScan.skippedFiles}. Root: {localLibraryScan.rootPath}{localLibraryScan.truncated ? " · 2,000-track safety limit reached; more files may exist." : ""}</p>}
+              {libraryScanError && <p className="inline-error" role="alert">{libraryScanError}</p>}
+            </div></div>
+          </section>}
+          <section className="tracks-section"><div className="section-heading"><div><span className="eyebrow">{activeNav === "Your library" ? "SCANNED LOCAL FILES" : query ? "SEARCH RESULTS" : activeNav === "Liked songs" ? "YOUR FAVOURITES" : "A GOOD PLACE TO START"}</span><h2>{activeNav === "Liked songs" ? "Liked tracks" : activeNav === "Search" || query ? "Tracks for this moment" : activeNav === "Your library" ? "Your collection" : activeNav === "Radio" ? "Try a frequency" : "Made for this moment"}</h2></div><button className="text-button" onClick={() => {setActiveNav("Your library");setQuery("");}}>See collection <Icon name="arrow" size={15}/></button></div>
+            <div className="track-table"><div className="track-table-head"><span className="track-number">#</span><span>TITLE</span><span>{activeNav === "Your library" ? "FORMAT" : "ALBUM"}</span><span className="track-duration"><Icon name="clock" size={15}/></span><span/></div>
               {tracks.map((track,index) => <div className={"track-row " + (current.id === track.id ? "track-row--current" : "")} key={track.id} onDoubleClick={() => chooseTrack(track)}>
                 <button className="track-number track-play-cell" aria-label={"Play " + track.title} onClick={() => chooseTrack(track)}>{current.id === track.id && playing && !desktop ? <span className="playing-bars"><i/><i/><i/></span> : <><span className="track-index">{String(index+1).padStart(2,"0")}</span><span className="track-play-hover"><Icon name="play" size={15}/></span></>}</button>
                 <button className="track-title-cell" onClick={() => chooseTrack(track)}><Artwork track={track}/><span className="track-title-copy"><strong>{track.title}</strong><small>{track.artist}</small></span></button>
                 <span className="track-album">{track.album}</span><span className="track-duration">{track.duration}</span>
-                <div className="track-actions"><button className="queue-add-button" aria-label={"Add " + track.title + " to sample queue"} title="Add to sample queue" onClick={() => addToQueue(track)}><Icon name="plus" size={15}/></button><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
+                <div className="track-actions"><button className="queue-add-button" aria-label={"Add " + track.title + " to queue"} title="Add to queue" onClick={() => addToQueue(track)}><Icon name="plus" size={15}/></button><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
               </div>)}
-              {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name="search" size={22}/></div><strong>Nothing in this corner yet</strong><p>Try another title, artist, or album.</p><button className="text-button" onClick={() => setQuery("")}>Clear search</button></div>}
+              {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name={activeNav === "Your library" ? "library" : "search"} size={22}/></div><strong>{activeNav === "Your library" ? (localLibraryScan ? "No playable files found" : "Your library is waiting") : "Nothing in this corner yet"}</strong><p>{activeNav === "Your library" ? (localLibraryScan ? "Try scanning a different folder or check the supported file types." : "Enter a music folder above and scan it to find real local tracks.") : "Try another title, artist, or album."}</p>{activeNav !== "Your library" && <button className="text-button" onClick={() => setQuery("")}>Clear search</button>}{activeNav === "Your library" && !localLibraryScan && <button className="text-button" onClick={() => void scanLibrary()}>Scan folder</button>}</div>}
             </div>
-            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>Sample tracks and artwork are illustrative. No audio is bundled or played.</span></div>
+            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>{activeNav === "Your library" ? "Local file metadata is read from the selected folder. Track titles currently use filenames; embedded tag reading is not implemented yet." : localLibraryScan && (activeNav === "Search" || activeNav === "Liked songs") ? "This list may include scanned local files and illustrative demo entries; only scanned local files can play." : "Sample tracks and artwork are illustrative. They are not bundled audio and cannot be played."}</span></div>
           </section>
         </>}
         <footer className="page-footer"><span>LIVE THE MOMENT<span className="footer-dot">.</span></span><span>CRAFTED FOR THE WAY YOU LISTEN</span></footer>

@@ -6,7 +6,8 @@ use livethemusic_player_core::{
 };
 use serde::Serialize;
 use std::{
-    path::Path,
+    fs,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
 };
@@ -85,6 +86,143 @@ fn probe_local_file(path: String) -> Result<LocalFileMetadata, String> {
         channels: metadata.channels,
         bits_per_sample: metadata.bits_per_sample,
         duration_ms: metadata.duration_ms,
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalLibraryTrack {
+    path: String,
+    title: String,
+    artist: String,
+    album: Option<String>,
+    codec: String,
+    sample_rate_hz: Option<u32>,
+    channels: Option<u16>,
+    bits_per_sample: Option<u32>,
+    duration_ms: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalLibraryScan {
+    root_path: String,
+    tracks: Vec<LocalLibraryTrack>,
+    scanned_files: usize,
+    skipped_files: usize,
+    truncated: bool,
+}
+
+const MAX_LOCAL_LIBRARY_TRACKS: usize = 2_000;
+
+fn is_supported_audio_file(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "flac" | "m4a" | "mp3" | "mp4" | "ogg" | "opus" | "aac" | "wav"
+            )
+        })
+        .unwrap_or(false)
+}
+
+fn scan_directory(
+    directory: &Path,
+    depth: usize,
+    tracks: &mut Vec<LocalLibraryTrack>,
+    scanned_files: &mut usize,
+    skipped_files: &mut usize,
+) -> Result<(), String> {
+    if tracks.len() >= MAX_LOCAL_LIBRARY_TRACKS || depth > 32 {
+        return Ok(());
+    }
+
+    let entries = fs::read_dir(directory).map_err(|error| {
+        format!(
+            "could not read library folder {}: {error}",
+            directory.display()
+        )
+    })?;
+    for entry in entries {
+        if tracks.len() >= MAX_LOCAL_LIBRARY_TRACKS {
+            break;
+        }
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(_) => {
+                *skipped_files += 1;
+                continue;
+            }
+        };
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(_) => {
+                *skipped_files += 1;
+                continue;
+            }
+        };
+        let path = entry.path();
+        if file_type.is_dir() {
+            scan_directory(&path, depth + 1, tracks, scanned_files, skipped_files)?;
+        } else if file_type.is_file() && is_supported_audio_file(&path) {
+            *scanned_files += 1;
+            match livethemusic_audio_engine::probe_local_file(&path) {
+                Ok(metadata) => {
+                    let title = path
+                        .file_stem()
+                        .and_then(|name| name.to_str())
+                        .filter(|name| !name.trim().is_empty())
+                        .unwrap_or("Local audio file")
+                        .to_string();
+                    tracks.push(LocalLibraryTrack {
+                        path: path.to_string_lossy().into_owned(),
+                        title,
+                        artist: "Local file".to_string(),
+                        album: None,
+                        codec: metadata.codec,
+                        sample_rate_hz: metadata.sample_rate_hz,
+                        channels: metadata.channels,
+                        bits_per_sample: metadata.bits_per_sample,
+                        duration_ms: metadata.duration_ms,
+                    });
+                }
+                Err(_) => *skipped_files += 1,
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn scan_local_library(root_path: String) -> Result<LocalLibraryScan, String> {
+    let root = PathBuf::from(&root_path);
+    let metadata = fs::metadata(&root).map_err(|error| {
+        format!(
+            "could not inspect library folder {}: {error}",
+            root.display()
+        )
+    })?;
+    if !metadata.is_dir() {
+        return Err("The library path must be a folder.".to_string());
+    }
+
+    let mut tracks = Vec::new();
+    let mut scanned_files = 0;
+    let mut skipped_files = 0;
+    scan_directory(
+        &root,
+        0,
+        &mut tracks,
+        &mut scanned_files,
+        &mut skipped_files,
+    )?;
+    Ok(LocalLibraryScan {
+        root_path: root.to_string_lossy().into_owned(),
+        truncated: tracks.len() >= MAX_LOCAL_LIBRARY_TRACKS,
+        tracks,
+        scanned_files,
+        skipped_files,
     })
 }
 
@@ -301,6 +439,7 @@ pub fn run() {
             get_player_snapshot,
             probe_local_file,
             pick_local_file,
+            scan_local_library,
             play_local_file,
             pause_playback,
             resume_playback,
@@ -308,4 +447,57 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running LiveTheMusic desktop shell");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_supported_audio_file;
+    use std::path::Path;
+
+    #[test]
+    fn supported_audio_extensions_are_case_insensitive() {
+        for path in [
+            "track.flac",
+            "track.FLAC",
+            "track.m4a",
+            "track.mp3",
+            "track.mp4",
+            "track.ogg",
+            "track.opus",
+            "track.aac",
+            "track.wav",
+        ] {
+            assert!(is_supported_audio_file(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn unsupported_extensions_are_ignored() {
+        for path in [
+            "cover.jpg",
+            "playlist.m3u",
+            "notes.txt",
+            "track.exe",
+            "no-extension",
+        ] {
+            assert!(!is_supported_audio_file(Path::new(path)), "{path}");
+        }
+    }
+
+    #[test]
+    fn library_scan_returns_real_fixture_metadata() {
+        let fixture_dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../audio-poc/test-assets");
+        let result = super::scan_local_library(fixture_dir.to_string_lossy().into_owned())
+            .expect("audio fixture directory should scan");
+        let track = result
+            .tracks
+            .iter()
+            .find(|track| track.path.ends_with("stereo-192k-s24.flac"))
+            .expect("known stereo FLAC fixture should be discovered");
+        assert_eq!(track.sample_rate_hz, Some(192_000));
+        assert_eq!(track.channels, Some(2));
+        assert_eq!(track.bits_per_sample, Some(24));
+        assert_eq!(track.duration_ms, Some(2_000));
+    }
 }
