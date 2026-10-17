@@ -100,7 +100,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
             &SampleType::Float,
             info.sample_rate as usize,
             info.channels,
-            None,
+            crate::channel_mask_for_channels(info.channels),
         );
         let (default_period, minimum_period) = audio_client.get_device_period()?;
         let mode = StreamMode::EventsShared {
@@ -1098,7 +1098,7 @@ fn open_exclusive_stream(
         &SampleType::Int,
         info.sample_rate as usize,
         info.channels,
-        None,
+        crate::channel_mask_for_channels(info.channels),
     );
     open_exclusive_format(
         device,
@@ -1143,7 +1143,7 @@ pub(crate) fn open_exclusive_media_stream(
         &SampleType::Float,
         sample_rate as usize,
         channels,
-        None,
+        crate::channel_mask_for_channels(channels),
     );
     let probe_client: AudioClient = device.get_iaudioclient()?;
     match probe_client.is_supported(&float_format, &ShareMode::Exclusive) {
@@ -1197,7 +1197,7 @@ fn open_exclusive_s24_media_stream(
         &SampleType::Int,
         sample_rate as usize,
         channels,
-        None,
+        crate::channel_mask_for_channels(channels),
     );
     let (client, render, event, format) = open_exclusive_format(
         device,

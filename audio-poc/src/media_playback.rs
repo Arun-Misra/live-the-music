@@ -132,7 +132,7 @@ pub(crate) fn play_shared(
             &SampleType::Float,
             sample_rate as usize,
             channels,
-            None,
+            crate::channel_mask_for_channels(channels),
         );
         let (default_period, minimum_period) = audio_client.get_device_period()?;
         let mode = StreamMode::EventsShared {

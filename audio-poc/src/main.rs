@@ -17,6 +17,24 @@ mod signal;
 #[cfg(test)]
 mod wav;
 
+#[cfg(test)]
+mod channel_mask_tests {
+    use super::channel_mask_for_channels;
+
+    #[test]
+    fn mono_and_stereo_use_explicit_windows_speaker_masks() {
+        assert_eq!(channel_mask_for_channels(1), Some(0x4));
+        assert_eq!(channel_mask_for_channels(2), Some(0x3));
+    }
+
+    #[test]
+    fn unknown_multichannel_layouts_do_not_get_an_invented_mask() {
+        assert_eq!(channel_mask_for_channels(0), None);
+        assert_eq!(channel_mask_for_channels(3), None);
+        assert_eq!(channel_mask_for_channels(6), None);
+    }
+}
+
 #[cfg(windows)]
 mod console_ctrl {
     use std::{
@@ -79,6 +97,14 @@ use wasapi::{
     AudioClient, Device, DeviceEnumerator, Direction, SampleType, ShareMode, StreamMode,
     WaveFormat, initialize_mta,
 };
+
+pub(crate) fn channel_mask_for_channels(channels: usize) -> Option<u32> {
+    match channels {
+        1 => Some(0x4), // SPEAKER_FRONT_CENTER
+        2 => Some(0x3), // SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT
+        _ => None,
+    }
+}
 
 fn main() {
     if let Err(error) = console_ctrl::install() {
@@ -639,7 +665,7 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
                 &SampleType::Int,
                 sample_rate as usize,
                 2,
-                None,
+                channel_mask_for_channels(2),
             );
             let result = match client.is_supported(&format, &ShareMode::Exclusive) {
                 Ok(None) => "exact format probe accepted".to_string(),
@@ -792,7 +818,7 @@ pub(crate) fn open_shared_float_stream(
         &SampleType::Float,
         SAMPLE_RATE as usize,
         CHANNELS,
-        None,
+        channel_mask_for_channels(CHANNELS),
     );
     let (default_period, minimum_period) = audio_client.get_device_period()?;
 
