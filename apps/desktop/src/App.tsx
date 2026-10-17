@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
 import { getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
 
@@ -45,6 +45,7 @@ export default function App() {
   const [statusError, setStatusError] = useState("");
   const [activeNav, setActiveNav] = useState("Home");
   const [query, setQuery] = useState("");
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [current, setCurrent] = useState<Track>(demoTracks[0]);
   const [playing, setPlaying] = useState(false);
   const [liked, setLiked] = useState<string[]>(["3"]);
@@ -63,6 +64,24 @@ export default function App() {
     const timer = window.setInterval(() => setProgress((value) => value >= 100 ? 0 : value + 0.12), 1000);
     return () => window.clearInterval(timer);
   }, [playing, desktop]);
+  useEffect(() => {
+    function handleGlobalKeyDown(event: KeyboardEvent) {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+        return;
+      }
+      if (event.key === "Escape") {
+        setQueueOpen(false);
+        setQuery("");
+        if (document.activeElement === searchInputRef.current) searchInputRef.current?.blur();
+      }
+    }
+    window.addEventListener("keydown", handleGlobalKeyDown);
+    return () => window.removeEventListener("keydown", handleGlobalKeyDown);
+  }, []);
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(""), 2800);
@@ -123,7 +142,7 @@ export default function App() {
     <main className="main-panel">
       <header className="topbar">
         <div className="history-buttons"><button className="round-button" aria-label="Back" onClick={() => setToast("Navigation history is not available in this preview.")}>‹</button><button className="round-button" aria-label="Forward" onClick={() => setToast("Navigation history is not available in this preview.")}>›</button></div>
-        <label className="search-box"><Icon name="search" size={18}/><input value={query} onChange={(event) => {setQuery(event.target.value);if(event.target.value)setActiveNav("Search");}} placeholder="What do you want to hear?" aria-label="Search sample tracks"/><kbd>Ctrl K</kbd></label>
+        <label className="search-box"><Icon name="search" size={18}/><input ref={searchInputRef} value={query} onChange={(event) => {setQuery(event.target.value);if(event.target.value)setActiveNav("Search");}} placeholder="What do you want to hear?" aria-label="Search sample tracks"/><kbd>Ctrl K</kbd></label>
         <div className="topbar-actions"><span className={"runtime-pill " + (desktop ? "runtime-pill--desktop" : "")}><span/>{desktop ? "Desktop shell" : "UI preview"}</span><button className="icon-button settings-button" aria-label="Settings" onClick={() => setActiveNav("Settings")}><Icon name="settings" size={18}/></button></div>
       </header>
 
