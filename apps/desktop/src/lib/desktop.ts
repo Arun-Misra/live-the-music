@@ -3,9 +3,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 export type DesktopStatus = {
   productName: string;
   appVersion: string;
-  integrationStage: "player_core_scaffold";
-  audioEngine: "standalone_poc";
-  playbackAvailable: false;
+  integrationStage: string;
+  audioEngine: string;
+  playbackAvailable: boolean;
 };
 
 export type PlaybackState =
@@ -42,9 +42,29 @@ export type PlaybackSnapshot = {
 const browserStatus: DesktopStatus = {
   productName: "LiveTheMusic",
   appVersion: "0.1.0",
-  integrationStage: "player_core_scaffold",
-  audioEngine: "standalone_poc",
+  integrationStage: "browser_preview",
+  audioEngine: "native_backend_unavailable_in_browser",
   playbackAvailable: false,
+};
+
+export type AudioEngineStatus = {
+  contractVersion: number;
+  backendConnected: boolean;
+  playbackAvailable: boolean;
+  inputKind: string;
+  outputPolicies: string[];
+  pauseResumeAvailable: boolean;
+  positionReportingAvailable: boolean;
+};
+
+export type PlayLocalFileRequest = {
+  path: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationMs?: number | null;
+  endpointId?: string | null;
+  outputMode?: "prefer_exclusive" | "explicit_shared";
 };
 
 const browserSnapshot: PlaybackSnapshot = {
@@ -66,6 +86,43 @@ export async function getDesktopStatus(): Promise<DesktopStatus> {
 export async function getPlayerSnapshot(): Promise<PlaybackSnapshot> {
   if (!isTauri()) return browserSnapshot;
   return invoke<PlaybackSnapshot>("get_player_snapshot");
+}
+
+/** Returns the native backend's actual capability flags. */
+export async function getAudioEngineStatus(): Promise<AudioEngineStatus> {
+  if (!isTauri()) {
+    return {
+      contractVersion: 1,
+      backendConnected: false,
+      playbackAvailable: false,
+      inputKind: "local_file",
+      outputPolicies: [],
+      pauseResumeAvailable: false,
+      positionReportingAvailable: false,
+    };
+  }
+  return invoke<AudioEngineStatus>("get_audio_engine_status");
+}
+
+/** Starts native playback of a local file. Demo catalogue entries are not real media. */
+export async function playLocalFile(request: PlayLocalFileRequest): Promise<PlaybackSnapshot> {
+  if (!isTauri()) throw new Error("Native local-file playback is available only in the desktop app.");
+  return invoke<PlaybackSnapshot>("play_local_file", request);
+}
+
+export async function stopPlayback(sessionId: number): Promise<void> {
+  if (!isTauri()) throw new Error("Native playback is unavailable in browser preview.");
+  return invoke<void>("stop_playback", { sessionId });
+}
+
+export async function pausePlayback(sessionId: number): Promise<void> {
+  if (!isTauri()) throw new Error("Native playback is unavailable in browser preview.");
+  return invoke<void>("pause_playback", { sessionId });
+}
+
+export async function resumePlayback(sessionId: number): Promise<void> {
+  if (!isTauri()) throw new Error("Native playback is unavailable in browser preview.");
+  return invoke<void>("resume_playback", { sessionId });
 }
 
 export function isDesktopRuntime(): boolean {

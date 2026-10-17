@@ -204,6 +204,7 @@ impl PlaybackCoordinator {
             EngineEvent::Resumed { session_id } => {
                 self.transition(session_id, PlaybackState::Playing)
             }
+            EngineEvent::Stopped { session_id } => self.transition(session_id, PlaybackState::Idle),
             EngineEvent::Ended { session_id } => self.transition(session_id, PlaybackState::Ended),
             EngineEvent::Failed {
                 session_id,
@@ -432,6 +433,29 @@ mod tests {
             .unwrap();
         let snapshot = coordinator.snapshot();
         assert_eq!(snapshot.state, PlaybackState::Idle);
+        assert!(snapshot.track.is_none());
+    }
+
+    #[test]
+    fn stopped_engine_event_clears_the_active_track() {
+        let mut coordinator = PlaybackCoordinator::default();
+        let session = coordinator.begin_resolution(track());
+        coordinator
+            .apply_engine_event(livethemusic_audio_engine::EngineEvent::Buffering {
+                session_id: session,
+            })
+            .unwrap();
+        coordinator
+            .transition(session, PlaybackState::Stopping)
+            .unwrap();
+        coordinator
+            .apply_engine_event(livethemusic_audio_engine::EngineEvent::Stopped {
+                session_id: session,
+            })
+            .unwrap();
+        let snapshot = coordinator.snapshot();
+        assert_eq!(snapshot.state, PlaybackState::Idle);
+        assert_eq!(snapshot.session_id, 0);
         assert!(snapshot.track.is_none());
     }
 }

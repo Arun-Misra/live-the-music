@@ -192,6 +192,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
     let mut current: Option<PcmChunk> = None;
     let mut current_offset_frames = 0_usize;
     let mut stream_started = false;
+    let mut stream_paused = false;
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
     let mut last_endpoint_check = Instant::now();
@@ -251,6 +252,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
         written_frames += frames as u64;
         audio_client.start_stream()?;
         stream_started = true;
+        crate::notify_playback_started(info.sample_rate, info.channels);
         crate::diagnostics::emit_event(
             "shared_flac_playback_started",
             &[
@@ -277,6 +279,12 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
                 io::Error::other(format!("shared-mode FLAC render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::handle_pause_state(
+                &audio_client,
+                &device,
+                "flac_shared_conversion",
+                &mut stream_paused,
+            )?;
             crate::check_selected_endpoint_notification(&device, "flac_shared_conversion")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "flac_shared_conversion")?;
@@ -492,6 +500,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     let mut stream_started = false;
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
+    let mut stream_paused = false;
     let mut pause_resume_tested = false;
     let mut buffer_frames_observed = 0_usize;
 
@@ -575,6 +584,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
 
         audio_client.start_stream()?;
         stream_started = true;
+        crate::notify_playback_started(info.sample_rate, info.channels);
         println!("FLAC playback started.");
         let mut last_endpoint_check = Instant::now();
 
@@ -590,6 +600,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::handle_pause_state(&audio_client, &device, "native_flac", &mut stream_paused)?;
             crate::check_selected_endpoint_notification(&device, "native_flac")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "native_flac")?;

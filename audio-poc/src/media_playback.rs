@@ -223,6 +223,7 @@ pub(crate) fn play_shared(
     let mut current: Option<DecodedPcmChunk> = None;
     let mut current_offset_frames = 0_usize;
     let mut stream_started = false;
+    let mut stream_paused = false;
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
     let mut pause_resume_tested = false;
@@ -265,6 +266,7 @@ pub(crate) fn play_shared(
         };
         audio_client.start_stream()?;
         stream_started = true;
+        crate::notify_playback_started(sample_rate, channels);
         crate::diagnostics::emit_event(
             "shared_media_playback_started",
             &[
@@ -291,6 +293,7 @@ pub(crate) fn play_shared(
                 io::Error::other(format!("shared WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::handle_pause_state(&audio_client, &device, &info.codec, &mut stream_paused)?;
             crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;
@@ -692,6 +695,8 @@ pub(crate) fn play(
     let mut stream_started = false;
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
+
+    let mut stream_paused = false;
     let mut pause_resume_tested = false;
     let mut buffer_frames_observed = 0_usize;
 
@@ -785,6 +790,7 @@ pub(crate) fn play(
 
         audio_client.start_stream()?;
         stream_started = true;
+        crate::notify_playback_started(sample_rate, channels);
         println!("Decoded media playback started.");
         let mut last_endpoint_check = Instant::now();
 
@@ -800,6 +806,7 @@ pub(crate) fn play(
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::handle_pause_state(&audio_client, &device, &info.codec, &mut stream_paused)?;
             crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;

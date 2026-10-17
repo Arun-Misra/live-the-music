@@ -2,17 +2,22 @@
 //!
 //! The CLI remains the reference front end. These functions intentionally reuse its
 //! decoder and render-loop modules instead of introducing a second audio implementation.
-//! Playback is currently blocking; session-scoped pause/resume/stop is a separate integration
-//! task and must be added before this API is used as a fully interactive desktop backend.
+//! Playback remains blocking at the library boundary, but its render loops now accept
+//! asynchronous stop, pause, and resume requests and emit real start/pause/resume events.
 
 use std::{
     error::Error,
     io,
     path::Path,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
-use wasapi::{Device, DeviceEnumerator, Direction, initialize_mta};
+use wasapi::{AudioClient, Device, DeviceEnumerator, Direction, initialize_mta};
 
 mod codec_registry;
 mod device_notifications;
@@ -60,6 +65,83 @@ mod console_ctrl {
 }
 
 static PLAYBACK_ACTIVE: AtomicBool = AtomicBool::new(false);
+static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Lifecycle information emitted by the existing WASAPI render loops.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaybackEvent {
+    Started { sample_rate_hz: u32, channels: u16 },
+    Paused,
+    Resumed,
+}
+
+pub type PlaybackObserver = Arc<dyn Fn(PlaybackEvent) + Send + Sync + 'static>;
+static PLAYBACK_OBSERVER: OnceLock<Mutex<Option<PlaybackObserver>>> = OnceLock::new();
+
+fn observer_slot() -> &'static Mutex<Option<PlaybackObserver>> {
+    PLAYBACK_OBSERVER.get_or_init(|| Mutex::new(None))
+}
+
+pub(crate) fn notify_playback_started(sample_rate_hz: u32, channels: usize) {
+    let observer = observer_slot().lock().ok().and_then(|slot| slot.clone());
+    if let Some(observer) = observer {
+        observer(PlaybackEvent::Started {
+            sample_rate_hz,
+            channels: channels.min(u16::MAX as usize) as u16,
+        });
+    }
+}
+
+pub(crate) fn notify_playback_paused() {
+    let observer = observer_slot().lock().ok().and_then(|slot| slot.clone());
+    if let Some(observer) = observer {
+        observer(PlaybackEvent::Paused);
+    }
+}
+
+pub(crate) fn notify_playback_resumed() {
+    let observer = observer_slot().lock().ok().and_then(|slot| slot.clone());
+    if let Some(observer) = observer {
+        observer(PlaybackEvent::Resumed);
+    }
+}
+
+/// Applies pause/resume requests on the render thread, which owns the WASAPI client.
+/// While paused, it polls cancellation and endpoint state without blocking on render events.
+pub(crate) fn handle_pause_state(
+    audio_client: &AudioClient,
+    device: &Device,
+    pipeline: &str,
+    paused: &mut bool,
+) -> Result<(), Box<dyn Error>> {
+    if !*paused && PAUSE_REQUESTED.load(Ordering::Acquire) {
+        audio_client.stop_stream().map_err(|error| {
+            io::Error::other(format!("WASAPI pause failed for {pipeline}: {error:?}"))
+        })?;
+        *paused = true;
+        notify_playback_paused();
+    }
+
+    let mut last_endpoint_check = Instant::now();
+    while *paused {
+        console_ctrl::check_cancelled()?;
+        if !PAUSE_REQUESTED.load(Ordering::Acquire) {
+            audio_client.start_stream().map_err(|error| {
+                io::Error::other(format!("WASAPI resume failed for {pipeline}: {error:?}"))
+            })?;
+            *paused = false;
+            notify_playback_resumed();
+            break;
+        }
+        check_selected_endpoint_notification(device, pipeline)?;
+        if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+            check_selected_endpoint_active(device, pipeline)?;
+            last_endpoint_check = Instant::now();
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
 
 /// Output policy for a local track. Shared mode is always explicit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -73,13 +155,51 @@ pub enum PlaybackOutputMode {
 
 /// Play one local media file using the existing POC decoder and WASAPI render loops.
 ///
-/// This is a blocking, single-session bridge for the extraction milestone. It does not
-/// yet expose in-session pause/resume or position events. Callers must run it off the UI
-/// thread. A later engine adapter will replace this coarse API with a controllable session.
+/// This blocking API reuses the existing render loops. Callers must run it off the UI thread;
+/// the render thread consumes asynchronous pause/resume/stop requests. Position events are not
+/// emitted yet, and the interactive app should use the audio-engine adapter.
 pub fn play_local_file(
     path: &Path,
     endpoint_id: Option<&str>,
     output_mode: PlaybackOutputMode,
+) -> Result<(), String> {
+    reset_playback_cancel();
+    play_local_file_inner(path, endpoint_id, output_mode, None)
+}
+
+/// Play a local file and report when WASAPI has actually started the stream.
+/// The caller must reset cancellation before launching this on a worker thread;
+/// this keeps a stop request issued immediately after launch from being lost to a reset race.
+pub fn play_local_file_with_observer(
+    path: &Path,
+    endpoint_id: Option<&str>,
+    output_mode: PlaybackOutputMode,
+    observer: PlaybackObserver,
+) -> Result<(), String> {
+    play_local_file_inner(path, endpoint_id, output_mode, Some(observer))
+}
+
+/// Reset cancellation before starting a new worker-owned playback session.
+pub fn reset_playback_cancel() {
+    console_ctrl::reset();
+    PAUSE_REQUESTED.store(false, Ordering::Release);
+}
+
+/// Request a pause on the active render thread. The change is applied at the next WASAPI event.
+pub fn request_playback_pause() {
+    PAUSE_REQUESTED.store(true, Ordering::Release);
+}
+
+/// Request resume of a paused render thread.
+pub fn request_playback_resume() {
+    PAUSE_REQUESTED.store(false, Ordering::Release);
+}
+
+fn play_local_file_inner(
+    path: &Path,
+    endpoint_id: Option<&str>,
+    output_mode: PlaybackOutputMode,
+    observer: Option<PlaybackObserver>,
 ) -> Result<(), String> {
     if PLAYBACK_ACTIVE.swap(true, Ordering::AcqRel) {
         return Err("another audio POC playback session is already active".to_string());
@@ -92,6 +212,18 @@ pub fn play_local_file(
         }
     }
     let _active_guard = ActiveGuard;
+    *observer_slot()
+        .lock()
+        .map_err(|_| "playback observer state is unavailable".to_string())? = observer;
+    struct ObserverGuard;
+    impl Drop for ObserverGuard {
+        fn drop(&mut self) {
+            if let Ok(mut slot) = observer_slot().lock() {
+                *slot = None;
+            }
+        }
+    }
+    let _observer_guard = ObserverGuard;
 
     if !path.is_file() {
         return Err(format!(
@@ -100,7 +232,6 @@ pub fn play_local_file(
         ));
     }
 
-    console_ctrl::reset();
     initialize_mta()
         .ok()
         .map_err(|error| format!("COM MTA initialization failed: {error:?}"))?;

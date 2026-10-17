@@ -110,6 +110,22 @@ use wasapi::{
     WaveFormat, initialize_mta,
 };
 
+// The CLI binary compiles the playback modules independently of the library facade.
+// It has no UI observer, so lifecycle notifications are intentionally ignored here.
+pub(crate) fn notify_playback_started(_sample_rate_hz: u32, _channels: usize) {}
+#[allow(dead_code)]
+pub(crate) fn notify_playback_paused() {}
+#[allow(dead_code)]
+pub(crate) fn notify_playback_resumed() {}
+pub(crate) fn handle_pause_state(
+    _audio_client: &wasapi::AudioClient,
+    _device: &wasapi::Device,
+    _pipeline: &str,
+    _paused: &mut bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    Ok(())
+}
+
 pub(crate) fn channel_mask_for_channels(channels: usize) -> Option<u32> {
     match channels {
         1 => Some(0x4), // SPEAKER_FRONT_CENTER

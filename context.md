@@ -1,13 +1,13 @@
 # LiveTheMusic — Codex Context
 
-**Snapshot date:** 2026-10-17  
+**Snapshot date:** 2026-10-17 (native local playback integration checkpoint)
 **Purpose:** Fast handoff for Codex or another coding agent. Read this first; consult the project documents only when a task needs more detail.
 
 ## 1. Project in one minute
 
-LiveTheMusic is a new Windows-first desktop music player built separately from the existing LastWave application. Intended stack: **Tauri 2 + React + TypeScript UI, native Rust core**. The implementation now has two parallel workstreams: a standalone Rust/WASAPI audio POC and the first Tauri 2 + React + TypeScript shell under `apps/desktop/`. The initial reusable Rust playback-state crate is now in `crates/player-core`, exposed through a read-only Tauri snapshot command. The native YouTube extraction pipeline and real decoder/WASAPI playback integration are not built yet.
+LiveTheMusic is a Windows-first Tauri 2 + React + TypeScript desktop player with a native Rust core, developed separately from the existing LastWave application. The tested WASAPI + Symphonia pipeline in `audio-poc/` is now connected through `crates/audio-engine/`, `crates/player-core/`, and Tauri for local-file playback. The desktop currently supports asynchronous play, pause, resume, and stop requests with real native lifecycle events. Native position reporting, seeking, the file picker/library scanner, and YouTube Music stream resolution are still pending.
 
-The audio POC currently supports native FLAC playback and generic Symphonia AAC/Opus decode-to-output experiments. The shell is being built in parallel with audio hardening. Keep it isolated from the POC until reusable core contracts are ready; real playback integration and production readiness remain gated on audio acceptance.
+The existing POC remains the source of truth for decoder/output behavior. Preserve its bounded queues, exact-format FLAC safeguards, explicit shared-mode paths, endpoint pinning/notifications, and S32 FLAC rejection. Sample catalogue tracks are still illustrative and must not be presented as playable media.
 
 ## 2. Workspace and hard boundaries
 
@@ -32,9 +32,9 @@ The audio POC currently supports native FLAC playback and generic Symphonia AAC/
 
 - `apps/desktop/` is the separate Vite/React/TypeScript frontend and Tauri 2 Rust shell. It is intentionally separate from `audio-poc/`.
 - The first UI pass provides navigation, search over clearly illustrative sample tracks, a library list, likes, settings, and a bottom player layout. Browser-preview controls only change preview state and explicitly state that no audio is emitted.
-- The Tauri command `get_desktop_status` reports `integrationStage: player_core_scaffold`, `audioEngine: standalone_poc`, and `playbackAvailable: false`. `get_player_snapshot` returns the read-only state from `crates/player-core`. The desktop UI disables the main play control until the real core is integrated; do not represent sample data as real library results or playback.
+- Tauri now reports `integrationStage: native_audio_backend`, `audioEngine: wasapi_symphonia_local_file_backend`, and `playbackAvailable: true` for local files. `get_player_snapshot` returns authoritative state from `crates/player-core`. The settings panel has a temporary full-path local-file control with play/pause/resume/stop. The main sample catalogue remains illustrative and its play controls stay disconnected until real library tracks are wired.
 - `package.json`, `package-lock.json`, Vite, TypeScript, Tauri configuration, minimal `core:default` capability, Rust entry points, `Cargo.toml`, `Cargo.lock`, and a minimal Windows `icons/icon.ico` are present. The user explicitly authorized dependency installation on 2026-10-17; 72 npm packages and the Tauri Rust dependency graph were installed/fetched and lockfiles are committed. `npm run build`, `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, and `npm run tauri -- build` pass. The release executable was launched and remained running with window title `LiveTheMusic`. Generated `node_modules/`, `dist/`, `target/`, Tauri `gen/`, and TypeScript build-info files are ignored.
-- `crates/player-core/` defines `PlaybackState`, `PlaybackSnapshot`, `TrackMetadata`, `PlaybackError`, and a transition-validating `PlaybackCoordinator` with session generation/stale-session rejection. Six unit tests pass. It is the state-contract foundation, not the audio engine.
+- `crates/player-core/` defines `PlaybackState`, `PlaybackSnapshot`, `TrackMetadata`, `PlaybackError`, and a transition-validating `PlaybackCoordinator` with session generation/stale-session rejection. Nine unit tests pass, including native event mapping and stopped-session cleanup.
 - Key UI files: `apps/desktop/src/App.tsx`, `src/styles.css`, `src/lib/desktop.ts`, `src/lib/demo.ts`; native status/snapshot commands: `apps/desktop/src-tauri/src/lib.rs`.
 
 ### Standalone audio POC
@@ -109,9 +109,9 @@ cargo test --locked
 
 Most recent audio implementation commit before this UI milestone: `9494f0c Check endpoint notifications during playback`. Earlier milestones include `964fbec Add native audio device monitoring`, `0b967a2 Report output buffer starvation details`, `25a20ab Make default output playback resilient`, `b4b5551 Make WASAPI channel layouts explicit`, and the preceding lifecycle/format-inspection commits.
 
-The audio POC remains unchanged by the UI scaffold. It includes native WASAPI endpoint notifications, per-render-event notification checks, explicit no-silent-rebind behavior, and deterministic decoder producer-cancellation coverage. Keep audio and UI work isolated; commit this UI milestone with its relevant roadmap/context updates.
+The audio POC now exposes `audio-poc/src/lib.rs` as a reusable library facade. The audio-engine adapter runs it on a dedicated worker, receives actual Started/Paused/Resumed events from the render loops, and maps natural completion, cancellation, and errors into session-tagged engine events. WASAPI pause/resume is applied on the render thread; stop uses the POC cancellation path. The standalone CLI still compiles its own module tree and uses no-op UI observers. Position events are deliberately not fabricated: position reporting and seek are not implemented yet.
 
-Audio validation after the latest audio commit: `cargo fmt -- --check`, `cargo check --offline`, and `cargo test --offline` pass (57 passed, 0 failed). After the user authorized dependencies, the frontend production build (`npm run build`), Tauri Rust compile (`cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`), and full Windows release build (`npm run tauri -- build`) all passed. The follow-up `crates/player-core` change also passes its six unit tests, the frontend typecheck/build, the Tauri Rust compile, and another full Windows release build. The resulting `livethemusic-desktop.exe` was launched successfully and remained running with window title `LiveTheMusic`. `git diff --check` passed after the final rebuild. The rebuilt release executable was relaunched and remained running during the smoke check (window title `LiveTheMusic`). The 30-minute soak remains incomplete and is intentionally deferred until the user asks. The only audio POC compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
+Latest integration validation: audio POC library tests pass (42), existing CLI tests pass (57), audio-engine tests pass (5), and player-core tests pass (9). Rust formatting checks, Tauri `cargo build --offline` using the shared `audio-poc/target` directory, frontend `npm run build`, and `git diff --check` pass. The POC retains one pre-existing warning for unused `WavFile::source_sample_rate`. No hardware playback was started as part of this integration turn, so the new desktop pause/resume/stop path still needs a controlled manual playback check. The 30-minute soak remains incomplete and intentionally deferred.
 
 ### Hardware evidence
 
@@ -141,14 +141,13 @@ Audio validation after the latest audio commit: `cargo fmt -- --check`, `cargo c
 
 ## 6. Next work, in priority order
 
-1. Expand cancellation/lifecycle race coverage around pause/resume/stop/reset and output-client cleanup; the deterministic decoder-buffering cancellation test now passes, but broader playback races remain open.
-2. Re-run shared-mode playback on the AB13X USB DAC when it is present again; it was not in the active render-endpoint list during the latest check.
-3. Exercise native device removal/state/default-change handling under a controlled hardware scenario. The callback registration and reporting work, but physical hot-unplug/default-switch behavior has not yet been deliberately tested.
-4. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, device-failure handling, stability, and limitations. Do not run the deferred 30-minute soak or other extended long-term validation until the user asks. Manual Ctrl+C playback validation is not a priority per the user.
-5. Continue the Tauri/React shell and visual states in parallel. Do not connect real playback controls/events until the audio-core boundary is extracted and tested.
-6. Continue playback position/buffering/seek-staleness work and then native Rust extraction as planned; keep the 30-minute soak and other extended validation deferred until the user asks.
+1. Add native playback position reporting from a trustworthy WASAPI/audio-clock source, then implement seek without fabricating progress from queued frames.
+2. Replace the temporary full-path settings control with a native file picker and a real local-library scanner; keep demo tracks clearly illustrative.
+3. Perform a controlled manual local-file playback test for start, pause, resume, stop, natural completion, and errors on an available endpoint. Do not run the deferred 30-minute soak or change Windows audio settings.
+4. Continue native YouTube Music search/stream resolution after local-file lifecycle control is stable.
+5. Exercise endpoint removal/state/default-change behavior under a controlled hardware scenario; no deliberate hot-unplug test has yet been run.
 
-Keep 32-bit FLAC deferred as requested. The UI shell has now started; do not conflate this scaffold with completed audio integration or a shippable app.
+Keep 32-bit FLAC deferred. Do not claim bit-perfect output or report playback position until those behaviors are actually measured and implemented.
 
 ## 7. Reference document map
 
