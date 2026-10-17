@@ -1747,10 +1747,20 @@ name = "livethemusic-desktop"
 version = "0.1.0"
 dependencies = [
  "livethemusic-audio-engine",
+ "livethemusic-extractor",
  "livethemusic-player-core",
  "serde",
  "tauri",
  "tauri-build",
+ "windows",
+]
+
+[[package]]
+name = "livethemusic-extractor"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "windows",
 ]
 

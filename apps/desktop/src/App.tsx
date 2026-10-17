@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot } from "./lib/desktop";
+import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, cancelYouTubeSearch, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -63,6 +63,9 @@ export default function App() {
   const [localFilePath, setLocalFilePath] = useState("");
   const [localLibraryPath, setLocalLibraryPath] = useState("C:\\Music");
   const [localLibraryScan, setLocalLibraryScan] = useState<LocalLibraryScan | null>(null);
+  const [youtubeResults, setYoutubeResults] = useState<YouTubeSearchResult[]>([]);
+  const [youtubeSearchBusy, setYoutubeSearchBusy] = useState(false);
+  const [youtubeSearchError, setYoutubeSearchError] = useState("");
   const [libraryScanBusy, setLibraryScanBusy] = useState(false);
   const [libraryScanError, setLibraryScanError] = useState("");
   const [nativeActionBusy, setNativeActionBusy] = useState(false);
@@ -121,6 +124,31 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  useEffect(() => {
+    const term = query.trim();
+    if (!desktop || activeNav !== "Search" || term.length < 2) {
+      setYoutubeResults([]);
+      setYoutubeSearchBusy(false);
+      setYoutubeSearchError("");
+      void cancelYouTubeSearch();
+      return;
+    }
+    let stale = false;
+    const timer = window.setTimeout(() => {
+      setYoutubeSearchBusy(true);
+      setYoutubeSearchError("");
+      searchYouTubeMusic(term)
+        .then((results) => { if (!stale) setYoutubeResults(results); })
+        .catch((error: unknown) => { if (!stale) { setYoutubeResults([]); setYoutubeSearchError(String(error)); } })
+        .finally(() => { if (!stale) setYoutubeSearchBusy(false); });
+    }, 350);
+    return () => {
+      stale = true;
+      window.clearTimeout(timer);
+      void cancelYouTubeSearch();
+    };
+  }, [activeNav, desktop, query]);
+
   const libraryTracks = useMemo<Track[]>(() => (localLibraryScan?.tracks ?? []).map((track, index) => ({
     id: track.path,
     title: track.title,
@@ -131,17 +159,29 @@ export default function App() {
     initials: track.title.trim().charAt(0).toUpperCase() || "♪",
   })), [localLibraryScan]);
 
+  const youtubeTracks = useMemo<Track[]>(() => youtubeResults.map((result, index) => ({
+    id: `youtube:${result.videoId}`,
+    title: result.title,
+    artist: result.artist,
+    album: result.album ?? "YouTube Music",
+    duration: formatMediaDuration(result.durationMs),
+    color: (["violet", "amber", "blue", "rose", "peach", "slate"] as const)[index % 6],
+    initials: result.title.trim().charAt(0).toUpperCase() || "♪",
+  })), [youtubeResults]);
+
   const tracks = useMemo(() => {
     const base = activeNav === "Your library"
       ? libraryTracks
       : activeNav === "Liked songs"
         ? [...demoTracks.filter((track) => liked.includes(track.id)), ...libraryTracks.filter((track) => liked.includes(track.id))]
-        : activeNav === "Search" && localLibraryScan
-          ? [...libraryTracks, ...demoTracks]
-          : demoTracks;
+        : activeNav === "Search" && query.trim().length >= 2 && desktop
+          ? [...youtubeTracks, ...libraryTracks]
+          : activeNav === "Search" && localLibraryScan
+            ? [...libraryTracks, ...demoTracks]
+            : demoTracks;
     const term = query.trim().toLowerCase();
     return term ? base.filter((track) => (track.title + " " + track.artist + " " + track.album).toLowerCase().includes(term)) : base;
-  }, [activeNav, liked, libraryTracks, localLibraryScan, query]);
+  }, [activeNav, desktop, liked, libraryTracks, localLibraryScan, query, youtubeTracks]);
 
   async function scanLibrary() {
     const rootPath = localLibraryPath.trim();
@@ -166,14 +206,21 @@ export default function App() {
 
   function addToQueue(track: Track) {
     setQueue((items) => [...items, track]);
-    setToast(localLibraryScan?.tracks.some((item) => item.path === track.id)
-      ? "Added to the queue. Queue-driven native playback is the next integration step."
-      : "Added to the sample queue. Demo tracks are illustrative.");
+    setToast(track.id.startsWith("youtube:")
+      ? "Added to the UI queue. Stream resolution and native queue playback are not connected yet."
+      : localLibraryScan?.tracks.some((item) => item.path === track.id)
+        ? "Added to the UI queue. Queue-driven native playback is the next integration step."
+        : "Added to the sample queue. Demo tracks are illustrative.");
   }
 
   async function chooseTrack(track: Track) {
     setCurrent(track);
     setProgress(0);
+    const youtubeTrack = youtubeResults.find((item) => `youtube:${item.videoId}` === track.id);
+    if (youtubeTrack) {
+      setToast("YouTube result selected. Stream resolution and native streaming playback are the next extractor step.");
+      return;
+    }
     const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
     if (localTrack) {
       if (!desktop) {
@@ -317,7 +364,7 @@ export default function App() {
     <main className="main-panel">
       <header className="topbar">
         <div className="history-buttons"><button className="round-button" aria-label="Back" onClick={() => setToast("Navigation history is not available in this preview.")}>‹</button><button className="round-button" aria-label="Forward" onClick={() => setToast("Navigation history is not available in this preview.")}>›</button></div>
-        <label className="search-box"><Icon name="search" size={18}/><input ref={searchInputRef} value={query} onChange={(event) => {setQuery(event.target.value);if(event.target.value)setActiveNav("Search");}} placeholder="What do you want to hear?" aria-label="Search sample tracks"/><kbd>Ctrl K</kbd></label>
+        <label className="search-box"><Icon name="search" size={18}/><input ref={searchInputRef} value={query} onChange={(event) => {setQuery(event.target.value);if(event.target.value)setActiveNav("Search");}} placeholder="What do you want to hear?" aria-label={desktop ? "Search YouTube Music and local library" : "Search sample tracks"}/><kbd>Ctrl K</kbd></label>
         <div className="topbar-actions"><span className={"runtime-pill " + (desktop ? "runtime-pill--desktop" : "")}><span/>{desktop ? "Desktop shell" : "UI preview"}</span><button className="icon-button settings-button" aria-label="Settings" onClick={() => setActiveNav("Settings")}><Icon name="settings" size={18}/></button></div>
       </header>
 
@@ -351,6 +398,7 @@ export default function App() {
             </div></div>
           </section>}
           <section className="tracks-section"><div className="section-heading"><div><span className="eyebrow">{activeNav === "Your library" ? "SCANNED LOCAL FILES" : query ? "SEARCH RESULTS" : activeNav === "Liked songs" ? "YOUR FAVOURITES" : "A GOOD PLACE TO START"}</span><h2>{activeNav === "Liked songs" ? "Liked tracks" : activeNav === "Search" || query ? "Tracks for this moment" : activeNav === "Your library" ? "Your collection" : activeNav === "Radio" ? "Try a frequency" : "Made for this moment"}</h2></div><button className="text-button" onClick={() => {setActiveNav("Your library");setQuery("");}}>See collection <Icon name="arrow" size={15}/></button></div>
+            {activeNav === "Search" && desktop && query.trim().length >= 2 && <p className={youtubeSearchError ? "inline-error" : "sample-disclaimer"} role="status">{youtubeSearchError ? "YouTube Music search failed: " + youtubeSearchError : youtubeSearchBusy ? "Searching YouTube Music…" : youtubeResults.length ? `${youtubeResults.length} YouTube Music result${youtubeResults.length === 1 ? "" : "s"}` : "No YouTube Music results."}</p>}
             <div className="track-table"><div className="track-table-head"><span className="track-number">#</span><span>TITLE</span><span>{activeNav === "Your library" ? "FORMAT" : "ALBUM"}</span><span className="track-duration"><Icon name="clock" size={15}/></span><span/></div>
               {tracks.map((track,index) => <div className={"track-row " + (current.id === track.id ? "track-row--current" : "")} key={track.id} onDoubleClick={() => chooseTrack(track)}>
                 <button className="track-number track-play-cell" aria-label={"Play " + track.title} onClick={() => chooseTrack(track)}>{current.id === track.id && playing && !desktop ? <span className="playing-bars"><i/><i/><i/></span> : <><span className="track-index">{String(index+1).padStart(2,"0")}</span><span className="track-play-hover"><Icon name="play" size={15}/></span></>}</button>
@@ -358,9 +406,9 @@ export default function App() {
                 <span className="track-album">{track.album}</span><span className="track-duration">{track.duration}</span>
                 <div className="track-actions"><button className="queue-add-button" aria-label={"Add " + track.title + " to queue"} title="Add to queue" onClick={() => addToQueue(track)}><Icon name="plus" size={15}/></button><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
               </div>)}
-              {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name={activeNav === "Your library" ? "library" : "search"} size={22}/></div><strong>{activeNav === "Your library" ? (localLibraryScan ? "No playable files found" : "Your library is waiting") : "Nothing in this corner yet"}</strong><p>{activeNav === "Your library" ? (localLibraryScan ? "Try scanning a different folder or check the supported file types." : "Enter a music folder above and scan it to find real local tracks.") : "Try another title, artist, or album."}</p>{activeNav !== "Your library" && <button className="text-button" onClick={() => setQuery("")}>Clear search</button>}{activeNav === "Your library" && !localLibraryScan && <button className="text-button" onClick={() => void scanLibrary()}>Scan folder</button>}</div>}
+              {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name={activeNav === "Your library" ? "library" : "search"} size={22}/></div><strong>{activeNav === "Your library" ? (localLibraryScan ? "No playable files found" : "Your library is waiting") : activeNav === "Search" && desktop && youtubeSearchBusy ? "Searching YouTube Music…" : activeNav === "Search" && desktop && youtubeSearchError ? "YouTube Music search failed" : activeNav === "Search" && desktop && query.trim().length >= 2 ? "No YouTube Music matches" : "Nothing in this corner yet"}</strong><p>{activeNav === "Your library" ? (localLibraryScan ? "Try scanning a different folder or check the supported file types." : "Enter a music folder above and scan it to find real local tracks.") : activeNav === "Search" && desktop && youtubeSearchError ? youtubeSearchError : "Try another title, artist, or album."}</p>{activeNav !== "Your library" && <button className="text-button" onClick={() => setQuery("")}>Clear search</button>}{activeNav === "Your library" && !localLibraryScan && <button className="text-button" onClick={() => void scanLibrary()}>Scan folder</button>}</div>}
             </div>
-            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>{activeNav === "Your library" ? "Local file metadata is read from the selected folder. Track titles currently use filenames; embedded tag reading is not implemented yet." : localLibraryScan && (activeNav === "Search" || activeNav === "Liked songs") ? "This list may include scanned local files and illustrative demo entries; only scanned local files can play." : "Sample tracks and artwork are illustrative. They are not bundled audio and cannot be played."}</span></div>
+            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>{activeNav === "Your library" ? "Local file metadata is read from the selected folder. Track titles currently use filenames; embedded tag reading is not implemented yet." : activeNav === "Search" && desktop && query.trim().length >= 2 ? "YouTube Music results are real search metadata; stream resolution and native streaming playback are not connected yet." : localLibraryScan && (activeNav === "Search" || activeNav === "Liked songs") ? "This list may include scanned local files and illustrative demo entries; only scanned local files can play." : "Sample tracks and artwork are illustrative. They are not bundled audio and cannot be played."}</span></div>
           </section>
         </>}
         <footer className="page-footer"><span>LIVE THE MOMENT<span className="footer-dot">.</span></span><span>CRAFTED FOR THE WAY YOU LISTEN</span></footer>

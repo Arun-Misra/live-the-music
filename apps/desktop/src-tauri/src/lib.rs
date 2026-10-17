@@ -292,6 +292,18 @@ fn pick_windows_local_file() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+fn search_youtube_music(
+    query: String,
+) -> Result<Vec<livethemusic_extractor::YouTubeSearchResult>, String> {
+    livethemusic_extractor::search_youtube_music(&query).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn cancel_youtube_search() {
+    livethemusic_extractor::cancel_search();
+}
+
+#[tauri::command]
 fn get_player_snapshot(
     coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
 ) -> Result<PlaybackSnapshot, String> {
@@ -437,6 +449,8 @@ pub fn run() {
             get_desktop_status,
             get_audio_engine_status,
             get_player_snapshot,
+            search_youtube_music,
+            cancel_youtube_search,
             probe_local_file,
             pick_local_file,
             scan_local_library,

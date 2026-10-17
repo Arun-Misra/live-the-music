@@ -85,6 +85,15 @@ export type LocalLibraryScan = {
   truncated: boolean;
 };
 
+export type YouTubeSearchResult = {
+  videoId: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  durationMs: number | null;
+  thumbnailUrl: string | null;
+};
+
 export async function pickLocalFile(): Promise<string | null> {
   if (!isTauri()) throw new Error("The native file picker is available only in the desktop app.");
   return invoke<string | null>("pick_local_file");
@@ -98,6 +107,16 @@ export async function probeLocalFile(path: string): Promise<LocalFileMetadata> {
 export async function scanLocalLibrary(rootPath: string): Promise<LocalLibraryScan> {
   if (!isTauri()) throw new Error("Local-library scanning is available only in the desktop app.");
   return invoke<LocalLibraryScan>("scan_local_library", { rootPath });
+}
+
+export async function searchYouTubeMusic(query: string): Promise<YouTubeSearchResult[]> {
+  if (!isTauri()) throw new Error("YouTube Music search is available only in the desktop app.");
+  return invoke<YouTubeSearchResult[]>("search_youtube_music", { query });
+}
+
+export async function cancelYouTubeSearch(): Promise<void> {
+  if (!isTauri()) return;
+  await invoke<void>("cancel_youtube_search");
 }
 
 export type PlayLocalFileRequest = {

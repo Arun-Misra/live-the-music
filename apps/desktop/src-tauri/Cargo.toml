@@ -16,6 +16,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 serde = { version = "1", features = ["derive"] }
 livethemusic-audio-engine = { path = "../../../crates/audio-engine" }
 livethemusic-player-core = { path = "../../../crates/player-core" }
+livethemusic-extractor = { path = "../../../crates/livethemusic-extractor" }
 tauri = { version = "2", features = [] }
 
 [target.'cfg(windows)'.dependencies]
