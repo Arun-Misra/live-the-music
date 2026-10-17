@@ -60,8 +60,19 @@ pub struct AddonTrack {
     pub audio_quality: Option<String>,
     pub atmos: Option<bool>,
     pub audio_modes: Option<Vec<String>>,
+    #[serde(default)]
+    pub media_metadata: Option<AddonMediaMetadata>,
+    #[serde(default)]
+    pub media_metadata_tags: Vec<String>,
     #[serde(rename = "artworkURL")]
     pub artwork_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddonMediaMetadata {
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

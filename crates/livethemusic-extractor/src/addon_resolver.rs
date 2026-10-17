@@ -49,7 +49,7 @@ pub fn resolve_candidate(
             .filter_map(|track| {
                 verified_match_score(&track, title, artist, duration_seconds, album).map(
                     |mut score| {
-                        if atmos && is_spatial(&track) {
+                        if atmos && is_atmos_or_spatial(&track) {
                             score += 200;
                         }
                         (score, track)
@@ -64,23 +64,8 @@ pub fn resolve_candidate(
             continue;
         }
 
-        // Preserve the legacy mode gate: prefer spatial masters only for an Atmos
-        // request, and prefer ordinary stereo masters for every other request.
-        if atmos && scored.iter().any(|(_, track)| is_spatial(track)) {
-            scored.retain(|(_, track)| is_spatial(track));
-        } else if !atmos && scored.iter().any(|(_, track)| !is_spatial(track)) {
-            scored.retain(|(_, track)| !is_spatial(track));
-        }
-
-        // A hi-res request must prefer masters independently flagged as hi-res,
-        // without disturbing the match-score order within either group.
-        if matches!(quality, AddonQuality::Pcm24_192 | AddonQuality::Pcm24_96) || atmos {
-            scored.sort_by_key(|(_, track)| {
-                let flagged = track.audio_quality.as_deref().is_some_and(is_hi_res);
-                std::cmp::Reverse(flagged)
-            });
-        }
-
+        // The legacy resolver gates language ambiguity across every verified
+        // candidate before it chooses Atmos/stereo or hi-res preferences.
         let expected_languages = language_tokens(&format!("{} {}", title, album.unwrap_or("")));
         let verified_languages: HashSet<String> = scored
             .iter()
@@ -93,8 +78,31 @@ pub fn resolve_candidate(
             })
             .collect();
         if expected_languages.is_empty() && verified_languages.len() >= 2 {
-            // Do not guess between same-title releases in different languages.
             continue;
+        }
+
+        // Stable sorting preserves match-score order within each quality group.
+        if matches!(quality, AddonQuality::Pcm24_192 | AddonQuality::Pcm24_96) || atmos {
+            scored.sort_by_key(|(_, track)| {
+                std::cmp::Reverse(track.audio_quality.as_deref().is_some_and(is_hi_res))
+            });
+        }
+
+        // Mirror targetCandidates: prefer the requested mode when available,
+        // otherwise retain the best verified candidate instead of failing.
+        let preferred_mode = if atmos {
+            scored.iter().any(|(_, track)| is_atmos_or_spatial(track))
+        } else {
+            scored.iter().any(|(_, track)| !is_atmos_or_spatial(track))
+        };
+        if preferred_mode {
+            scored.retain(|(_, track)| {
+                if atmos {
+                    is_atmos_or_spatial(track)
+                } else {
+                    !is_atmos_or_spatial(track)
+                }
+            });
         }
         return Ok(scored.into_iter().next().map(|(_, track)| track));
     }
@@ -114,16 +122,7 @@ fn verified_match_score(
         return None;
     }
 
-    let target_artists = split_artists(&normalize_text(expected_artist));
-    let candidate_artists = split_artists(&normalize_text(&track.artist));
-    let artist_exact = !target_artists.is_empty()
-        && target_artists.iter().any(|target| {
-            candidate_artists.iter().any(|candidate| {
-                target == candidate
-                    || target.len() >= 4
-                        && (target.contains(candidate) || candidate.contains(target))
-            })
-        });
+    let artist_exact = verified_artist_match(expected_artist, &track.artist);
     let distance = levenshtein(&target_title, &candidate_title);
     let exact = target_title == candidate_title;
     let max_fuzz = (target_title.chars().count() / 5).clamp(1, 2);
@@ -138,18 +137,9 @@ fn verified_match_score(
             } else {
                 target_title[candidate_title.len()..].trim()
             };
-            [
-                "remaster",
-                "remastered",
-                "live",
-                "acoustic",
-                "deluxe",
-                "bonus",
-                "version",
-                "edit",
-            ]
-            .iter()
-            .any(|word| remainder == *word || remainder.starts_with(&format!("{word} ")))
+            ["rap", "song", "theme", "track", "audio", "music"]
+                .iter()
+                .any(|word| remainder == *word || remainder.starts_with(&format!("{word} ")))
         };
     if !(exact || fuzzy || descriptor) || !artist_exact {
         return None;
@@ -238,16 +228,142 @@ fn verified_match_score(
 }
 
 fn clean_for_search(value: &str) -> String {
-    let lowered = value.to_lowercase();
-    let mut output = String::with_capacity(lowered.len());
-    for ch in lowered.chars() {
-        if ch.is_alphanumeric() || ch.is_whitespace() {
-            output.push(ch);
-        } else {
-            output.push(' ');
+    let mut cleaned = value.to_owned();
+    if let Some(index) = cleaned.find('|') {
+        cleaned.truncate(index);
+    }
+    let lower = cleaned.to_lowercase();
+    for marker in [" feat. ", " feat ", " ft. ", " ft ", " featuring "] {
+        if let Some(index) = lower.find(marker) {
+            cleaned.truncate(index);
+            break;
         }
     }
-    output.split_whitespace().collect::<Vec<_>>().join(" ")
+    let lower = cleaned.to_lowercase();
+    if lower.trim_end().ends_with(" topic") {
+        if let Some(index) = lower.rfind(" topic") {
+            cleaned.truncate(index);
+        }
+    }
+
+    // Remove platform labels while preserving meaningful recording variants.
+    let display_labels = [
+        "official audio",
+        "audio",
+        "official video",
+        "music video",
+        "video",
+        "lyrics",
+        "lyric video",
+        "visualizer",
+        "explicit",
+        "clean",
+        "full song",
+        "full audio",
+        "4k",
+        "hd",
+        "mv",
+    ];
+    let mut result = String::with_capacity(cleaned.len());
+    let mut chars = cleaned.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if ch == '(' || ch == '[' {
+            let close = if ch == '(' { ')' } else { ']' };
+            let mut inner = String::new();
+            let mut found_close = false;
+            while let Some(next) = chars.next() {
+                if next == close {
+                    found_close = true;
+                    break;
+                }
+                inner.push(next);
+            }
+            let label = inner.to_lowercase();
+            let is_display = display_labels.iter().any(|v| label.trim() == *v)
+                || label.trim().starts_with("prod. by ")
+                || label.trim().starts_with("from the original soundtrack")
+                || label.trim().starts_with("from the motion picture")
+                || label.trim().starts_with("from the movie");
+            if !is_display {
+                result.push(ch);
+                result.push_str(&inner);
+                if found_close {
+                    result.push(close);
+                }
+            } else {
+                result.push(' ');
+            }
+        } else {
+            result.push(ch);
+        }
+    }
+    let lower = result.to_lowercase();
+    for suffix in [
+        " - official music video",
+        " - official audio",
+        " - music video",
+        " - visualizer",
+        " - full song",
+        " - full audio",
+        " - official video",
+        " - audio",
+        " - video",
+        " - mv",
+    ] {
+        if lower.trim_end().ends_with(suffix) {
+            let end = result.trim_end().len() - suffix.len();
+            result.truncate(end);
+            break;
+        }
+    }
+    result.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn verified_artist_match(expected: &str, candidate: &str) -> bool {
+    let target = normalize_text(expected);
+    let primary = normalize_text(candidate);
+    if target.is_empty() || primary.is_empty() {
+        return false;
+    }
+    if primary == target {
+        return true;
+    }
+
+    let target_parts = split_artists(&target);
+    let candidate_parts = split_artists(&primary);
+    if target_parts.iter().any(|target_part| {
+        candidate_parts
+            .iter()
+            .any(|candidate_part| target_part == candidate_part)
+    }) {
+        return true;
+    }
+
+    let noise = [
+        "the",
+        "and",
+        "feat",
+        "ft",
+        "featuring",
+        "with",
+        "x",
+        "topic",
+    ];
+    let tokens = |value: &str| {
+        value
+            .split_whitespace()
+            .filter(|token| !noise.contains(token))
+            .map(str::to_owned)
+            .collect::<HashSet<_>>()
+    };
+    let target_tokens = tokens(&target);
+    if target_tokens.is_empty() {
+        return false;
+    }
+    let candidate_tokens = tokens(&primary);
+    target_tokens
+        .iter()
+        .all(|token| candidate_tokens.contains(token))
 }
 
 fn normalize_text(value: &str) -> String {
@@ -284,7 +400,7 @@ fn normalize_text(value: &str) -> String {
 }
 
 fn normalize_title(title: &str, artist: &str) -> String {
-    let mut value = normalize_text(title);
+    let mut value = normalize_text(&clean_for_search(title));
     let artist = normalize_text(artist);
     for suffix in [
         "official music video",
@@ -323,7 +439,19 @@ fn normalize_title(title: &str, artist: &str) -> String {
 }
 
 fn split_artists(value: &str) -> Vec<String> {
-    value
+    let mut normalized = value.to_lowercase();
+    for marker in [
+        " featuring ",
+        " feat. ",
+        " feat ",
+        " ft. ",
+        " ft ",
+        " with ",
+        " x ",
+    ] {
+        normalized = normalized.replace(marker, "|");
+    }
+    normalized
         .split(|ch: char| {
             ch == ',' || ch == '&' || ch == '/' || ch == ';' || ch == '+' || ch == '|' || ch == '、'
         })
@@ -381,17 +509,35 @@ fn language_tokens(value: &str) -> HashSet<String> {
     .collect()
 }
 
-fn is_spatial(track: &AddonTrack) -> bool {
-    track.atmos.unwrap_or(false)
-        || track.audio_modes.as_ref().is_some_and(|modes| {
-            modes.iter().any(|mode| {
-                let mode = mode.to_ascii_lowercase();
-                mode.contains("dolby")
-                    || mode.contains("atmos")
-                    || mode.contains("360")
-                    || mode.contains("spatial")
-            })
-        })
+fn mode_flags(track: &AddonTrack) -> (bool, bool) {
+    let mut atmos = track.atmos.unwrap_or(false);
+    let mut spatial = false;
+    let mut modes = track.audio_modes.clone().unwrap_or_default();
+    modes.extend(track.media_metadata_tags.iter().cloned());
+    if let Some(metadata) = &track.media_metadata {
+        modes.extend(metadata.tags.iter().cloned());
+    }
+    if let Some(quality) = &track.audio_quality {
+        modes.push(quality.clone());
+    }
+    for mode in modes {
+        let mode = mode.to_ascii_lowercase();
+        if mode.contains("dolby") || mode.contains("atmos") {
+            atmos = true;
+        }
+        if mode.contains("360")
+            || mode.contains("sony")
+            || (mode.contains("spatial") && !mode.contains("atmos"))
+        {
+            spatial = true;
+        }
+    }
+    (atmos, spatial)
+}
+
+fn is_atmos_or_spatial(track: &AddonTrack) -> bool {
+    let (atmos, spatial) = mode_flags(track);
+    atmos || spatial
 }
 
 fn is_hi_res(value: &str) -> bool {
@@ -430,6 +576,8 @@ mod tests {
             audio_quality: Some("LOSSLESS".into()),
             atmos: Some(false),
             audio_modes: Some(vec![]),
+            media_metadata: None,
+            media_metadata_tags: vec![],
             artwork_url: None,
         }
     }
@@ -481,5 +629,27 @@ mod tests {
             normalize_title("AURORA - Cure For Me Official Audio", "AURORA"),
             "cure for me"
         );
+    }
+
+    #[test]
+    fn strips_topic_pipe_and_feature_display_noise() {
+        assert_eq!(
+            normalize_title("AURORA - Cure For Me | Topic", "AURORA"),
+            "cure for me"
+        );
+        assert_eq!(
+            normalize_title("Song feat. Guest Artist (Official Video)", "Main Artist"),
+            "song"
+        );
+    }
+
+    #[test]
+    fn artist_prefix_similarity_does_not_count_as_verified_identity() {
+        assert!(!super::verified_artist_match("AURORA", "AUR"));
+        assert!(!super::verified_artist_match("The Weeknd", "The Weekend"));
+        assert!(super::verified_artist_match(
+            "AURORA feat. Pomme",
+            "Pomme & AURORA"
+        ));
     }
 }
