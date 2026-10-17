@@ -179,6 +179,48 @@ impl PlaybackCoordinator {
         Ok(())
     }
 
+    /// Apply a native engine event to the authoritative playback snapshot.
+    /// Events from an obsolete session are rejected by the same session guard as commands.
+    pub fn apply_engine_event(
+        &mut self,
+        event: livethemusic_audio_engine::EngineEvent,
+    ) -> Result<(), CoordinatorError> {
+        use livethemusic_audio_engine::EngineEvent;
+
+        match event {
+            EngineEvent::Buffering { session_id } => {
+                self.transition(session_id, PlaybackState::Buffering)
+            }
+            EngineEvent::Started { session_id, .. } => {
+                self.transition(session_id, PlaybackState::Playing)
+            }
+            EngineEvent::Position {
+                session_id,
+                position_ms,
+            } => self.update_position(session_id, position_ms),
+            EngineEvent::Paused { session_id } => {
+                self.transition(session_id, PlaybackState::Paused)
+            }
+            EngineEvent::Resumed { session_id } => {
+                self.transition(session_id, PlaybackState::Playing)
+            }
+            EngineEvent::Ended { session_id } => self.transition(session_id, PlaybackState::Ended),
+            EngineEvent::Failed {
+                session_id,
+                code,
+                stage,
+                message,
+            } => self.fail(
+                session_id,
+                PlaybackError {
+                    code,
+                    stage,
+                    message,
+                },
+            ),
+        }
+    }
+
     fn snapshot_mut_for(
         &mut self,
         session_id: u64,
@@ -320,6 +362,62 @@ mod tests {
         let snapshot = coordinator.snapshot();
         assert_eq!(snapshot.state, PlaybackState::Failed);
         assert_eq!(snapshot.error.unwrap().code, "stream_unavailable");
+    }
+
+    #[test]
+    fn engine_events_drive_authoritative_playback_state() {
+        use livethemusic_audio_engine::EngineEvent;
+
+        let mut coordinator = PlaybackCoordinator::default();
+        let session = coordinator.begin_resolution(track());
+        coordinator
+            .apply_engine_event(EngineEvent::Buffering {
+                session_id: session,
+            })
+            .unwrap();
+        coordinator
+            .apply_engine_event(EngineEvent::Started {
+                session_id: session,
+                sample_rate_hz: 48_000,
+                channels: 2,
+            })
+            .unwrap();
+        coordinator
+            .apply_engine_event(EngineEvent::Position {
+                session_id: session,
+                position_ms: 12_500,
+            })
+            .unwrap();
+        coordinator
+            .apply_engine_event(EngineEvent::Paused {
+                session_id: session,
+            })
+            .unwrap();
+
+        let snapshot = coordinator.snapshot();
+        assert_eq!(snapshot.state, PlaybackState::Paused);
+        assert_eq!(snapshot.position_ms, 12_500);
+    }
+
+    #[test]
+    fn engine_events_from_stale_sessions_are_rejected() {
+        use livethemusic_audio_engine::EngineEvent;
+
+        let mut coordinator = PlaybackCoordinator::default();
+        let old_session = coordinator.begin_resolution(track());
+        let current_session = coordinator.begin_resolution(track());
+        let result = coordinator.apply_engine_event(EngineEvent::Started {
+            session_id: old_session,
+            sample_rate_hz: 44_100,
+            channels: 2,
+        });
+        assert_eq!(
+            result,
+            Err(CoordinatorError::StaleSession {
+                expected: current_session,
+                received: old_session,
+            })
+        );
     }
 
     #[test]

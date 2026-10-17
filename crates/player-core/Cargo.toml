@@ -5,4 +5,5 @@ edition = "2024"
 publish = false
 
 [dependencies]
+livethemusic-audio-engine = { path = "../audio-engine" }
 serde = { version = "1", features = ["derive"] }

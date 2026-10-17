@@ -1729,6 +1729,7 @@ dependencies = [
 name = "livethemusic-player-core"
 version = "0.1.0"
 dependencies = [
+ "livethemusic-audio-engine",
  "serde",
 ]
 
