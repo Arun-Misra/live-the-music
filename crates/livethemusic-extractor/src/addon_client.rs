@@ -317,7 +317,7 @@ pub fn normalize_base_url(input: &str) -> Result<String, AddonError> {
     if base.is_empty() {
         return Err(AddonError::InvalidUrl);
     }
-    if base.ends_with("/manifest.json") {
+    if base.to_ascii_lowercase().ends_with("/manifest.json") {
         base.truncate(base.len() - "/manifest.json".len());
     }
     let (_, path) = split_http_url(&base)?;
@@ -328,10 +328,14 @@ pub fn normalize_base_url(input: &str) -> Result<String, AddonError> {
 }
 
 fn percent_encode(value: &str) -> String {
+    // Match java.net.URLEncoder used by the legacy Kotlin client: spaces become
+    // '+', '*' remains literal, and '~' is percent-encoded.
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'*') {
             out.push(byte as char);
+        } else if byte == b' ' {
+            out.push('+');
         } else {
             use std::fmt::Write as _;
             let _ = write!(&mut out, "%{byte:02X}");
@@ -525,7 +529,12 @@ mod tests {
             normalize_base_url("https://addon.example/music/manifest.json").unwrap(),
             "https://addon.example/music"
         );
-        assert_eq!(percent_encode("Björk & Debut"), "Bj%C3%B6rk%20%26%20Debut");
+        assert_eq!(percent_encode("Björk & Debut"), "Bj%C3%B6rk+%26+Debut");
+        assert_eq!(percent_encode("a*b~c"), "a*b%7Ec");
+        assert_eq!(
+            normalize_base_url("https://addon.example/MUSIC/MANIFEST.JSON").unwrap(),
+            "https://addon.example/MUSIC"
+        );
     }
 
     #[test]
