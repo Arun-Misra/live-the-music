@@ -11,6 +11,9 @@ cargo run --locked -- list
 cargo run --locked -- play
 cargo run --locked -- play "Realtek"
 cargo run --locked -- lifecycle "Realtek"
+cargo run --locked -- lifecycle-stress "Realtek" 10
+cargo run --locked -- media-shared "path\to\audio.m4a" "AB13X"
+cargo run --locked -- media-shared-stress "path\to\audio.m4a" "AB13X" 10
 cargo run --locked -- flac "path\to\track.flac" "Realtek"
 cargo test --locked
 cargo fmt -- --check
@@ -20,12 +23,14 @@ cargo fmt -- --check
 - `play` opens the shared-mode, event-driven 48 kHz stereo float32 diagnostic stream. The mix format is reported separately and is not presented as a verified hardware/DAC format.
 - Passing a device-name substring or exact endpoint ID selects that endpoint. If it does not match, the program fails instead of silently switching to the default.
 - The 10-second `play` diagnostic consists of 2-second sections: left-only 440 Hz, right-only 880 Hz, both, silence, and a low-level impulse.
-- `lifecycle` runs two short tone stages on the selected endpoint, stopping and resetting between them. Errors remain visible.
+- `lifecycle` runs two short tone stages on the selected endpoint, stopping and resetting between them. Errors remain visible. `lifecycle-stress` repeats this cycle 1–20 times (default 10).
 - `flac <path> [device]` is the new native FLAC playback path. It uses Symphonia provisionally, decodes on a worker thread, passes PCM through a bounded queue, and requests the exact source sample rate and integer bit depth in WASAPI exclusive mode.
 - The initial FLAC path supports stereo 16-, 24-, and 32-bit integer samples. It deliberately refuses unsupported bit depths or channel layouts rather than silently downmixing or converting.
 - A stereo 24-bit / 192 kHz FLAC should request packed 24-bit integer PCM at 192000 Hz. If the endpoint refuses the exact format, playback must report an error; it must not silently switch to the diagnostic's 48 kHz float32 stream.
 - Exclusive event-driven output gathers frames across FLAC chunks and writes exactly one complete endpoint buffer per event. End-of-stream waits for the known duration of the final packet because `GetCurrentPadding` is not useful in this mode.
-- The old WAV parser and fixture remain only as diagnostic/test artifacts; there is no WAV playback command in the CLI.
+- `media-shared <path> [device]` is an explicit shared-mode option for generic decoded media (including AAC and Opus). It submits decoded float32 PCM and enables Windows shared-mixer conversion; it is not bit-perfect and is never selected automatically after exclusive-mode failure. `media-shared-lifecycle` adds a pause/resume check, and `media-shared-stress` repeats complete sessions (1–10 iterations).
+
+The old WAV parser and fixture remain only as diagnostic/test artifacts; there is no WAV playback command in the CLI.
 
 ## Previously verified
 

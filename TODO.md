@@ -90,7 +90,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [ ] Document the complete source-to-device signal path.
 - [ ] Implement local file/fixture input to decoder.
 - [ ] Keep network and decoder blocking work away from the WASAPI output loop.
-- [ ] Add explicit conversion only where required by the device or selected pipeline.
+- [x] Add explicit, separately selectable shared-mode float32 output for generic decoded media; Windows mixer autoconversion is disclosed and exclusive playback never falls back automatically. AAC and Opus fixtures completed on Realtek and AB13X; ten-session AAC and ten-session Opus stress runs passed on AB13X with zero decoder-starvation observations.
 - [~] Retain WAV parser tests only as diagnostic history; product decoder tests now target native FLAC S16/S24/S32 output and exact WASAPI format negotiation.
 - [x] Add WAV unit tests for 44.1-to-48 kHz resampling, mono duplication, stereo channel order and frame alignment.
 - [x] Add WAV parser rejection tests for partial frames, unsupported encoding, oversized/invalid RIFF boundaries and non-finite float samples.

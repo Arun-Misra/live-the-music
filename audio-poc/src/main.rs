@@ -286,6 +286,48 @@ fn run() -> Result<(), Box<dyn Error>> {
             let device = choose_device(&enumerator, filter)?;
             media_playback::play(std::path::Path::new(path), device, false)
         }
+        "media-shared" | "media-shared-lifecycle" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing media path; usage: cargo run -- media-shared <path> [device]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            media_playback::play_shared(
+                std::path::Path::new(path),
+                device,
+                command == "media-shared-lifecycle",
+            )
+        }
+        "media-shared-stress" => {
+            let path = args.get(1).ok_or_else(|| {
+                io::Error::other(
+                    "missing media path; usage: cargo run -- media-shared-stress <path> [device] [iterations]",
+                )
+            })?;
+            let filter = args.get(2).map(String::as_str);
+            let iterations = args
+                .get(3)
+                .map(|value| value.parse::<usize>())
+                .transpose()
+                .map_err(|error| io::Error::other(format!("invalid iteration count: {error}")))?
+                .unwrap_or(3);
+            if !(1..=10).contains(&iterations) {
+                return Err(io::Error::other(
+                    "shared media stress iterations must be between 1 and 10",
+                )
+                .into());
+            }
+            for iteration in 1..=iterations {
+                console_ctrl::check_cancelled()?;
+                println!("\nShared media stress iteration {iteration}/{iterations}");
+                let device = choose_device(&enumerator, filter)?;
+                media_playback::play_shared(std::path::Path::new(path), device, false)?;
+            }
+            println!("Shared media stress passed: {iterations} complete playback sessions.");
+            Ok(())
+        }
         "media-lifecycle" => {
             let path = args.get(1).ok_or_else(|| {
                 io::Error::other(
@@ -354,6 +396,15 @@ fn print_help() {
     );
     println!("  cargo run -- flac-continuous-soak <path.flac> [device] [minutes]");
     println!("  cargo run -- decode-check \"path to audio file\"");
+    println!(
+        "  cargo run -- media-shared \"path to AAC or Opus file\" [\"device name substring\"]"
+    );
+    println!(
+        "  cargo run -- media-shared-lifecycle \"path to AAC or Opus file\" [\"device name substring\"]"
+    );
+    println!(
+        "  cargo run -- media-shared-stress \"path to AAC or Opus file\" [\"device name substring\"] [iterations]"
+    );
     println!("  cargo run -- media \"path to AAC or Opus file\" [\"device name substring\"]");
     println!(
         "  cargo run -- media-lifecycle \"path to AAC or Opus file\" [\"device name substring\"]"
@@ -404,6 +455,13 @@ fn print_help() {
         "The media command plays decoded stereo PCM through exact-format WASAPI exclusive output, preferring float32 and explicitly converting to packed S24 if required."
     );
     println!("The media-lifecycle command additionally pauses and resumes once.");
+    println!(
+        "The media-shared command explicitly uses shared-mode float32 output with Windows mixer autoconversion; it is never selected automatically."
+    );
+    println!("The media-shared-lifecycle command additionally pauses and resumes once.");
+    println!(
+        "The media-shared-stress command repeats shared-mode playback sessions (1 to 10 times; default 3)."
+    );
     println!(
         "The media-stress command repeats complete output sessions (1 to 10 times; default 3)."
     );
