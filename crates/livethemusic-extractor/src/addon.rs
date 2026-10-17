@@ -33,6 +33,14 @@ impl std::error::Error for AddonError {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AddonHealth {
+    pub connected: bool,
+    pub message: String,
+    pub manifest: Option<AddonManifest>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AddonManifest {
     pub id: Option<String>,
     pub name: Option<String>,

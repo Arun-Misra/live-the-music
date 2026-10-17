@@ -33,6 +33,42 @@ impl AddonClient {
         parse_manifest(&body)
     }
 
+    /// Mirrors the legacy health check: if the manifest endpoint fails, make
+    /// the deliberate low-cost "test" search probe before reporting unreachable.
+    pub fn health(&self) -> crate::addon::AddonHealth {
+        match self.manifest() {
+            Ok(manifest) => {
+                let name = manifest
+                    .name
+                    .as_deref()
+                    .or(manifest.id.as_deref())
+                    .unwrap_or("add-on");
+                let version = manifest
+                    .version
+                    .as_deref()
+                    .map(|v| format!(" v{v}"))
+                    .unwrap_or_default();
+                crate::addon::AddonHealth {
+                    connected: true,
+                    message: format!("{name}{version}"),
+                    manifest: Some(manifest),
+                }
+            }
+            Err(manifest_error) => match self.search("test", AddonQuality::Pcm16_44_1, false) {
+                Ok(_) => crate::addon::AddonHealth {
+                    connected: true,
+                    message: "Connected (search active)".into(),
+                    manifest: None,
+                },
+                Err(_) => crate::addon::AddonHealth {
+                    connected: false,
+                    message: manifest_error.to_string(),
+                    manifest: None,
+                },
+            },
+        }
+    }
+
     pub fn search(
         &self,
         query: &str,
@@ -75,8 +111,8 @@ impl AddonClient {
         let body = self.get(
             &path,
             &[
-                ("X-LW-Intent", "stream"),
-                ("User-Agent", "LastWave-Player/1.0"),
+                ("X-LW-Intent".into(), "stream".into()),
+                ("User-Agent".into(), "LastWave-Player/1.0".into()),
             ],
             generation,
         )?;
@@ -136,21 +172,47 @@ impl AddonClient {
     fn get(
         &self,
         path: &str,
-        extra_headers: &[(&str, &str)],
+        extra_headers: &[(String, String)],
         generation: u64,
     ) -> Result<Vec<u8>, AddonError> {
         let url = format!("{}{}", self.base_url, path);
+        let mut request_headers = self.api_signature_headers(&url)?;
+        request_headers.extend(
+            extra_headers
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+        );
         #[cfg(windows)]
         {
-            winhttp::get(&url, extra_headers, generation, &self.generation)
+            winhttp::get(&url, &request_headers, generation, &self.generation)
         }
         #[cfg(not(windows))]
         {
-            let _ = (url, extra_headers, generation);
+            let _ = (url, request_headers, generation);
             Err(AddonError::Transport(
                 "The add-on HTTP transport currently targets Windows.".into(),
             ))
         }
+    }
+
+    /// Signs API requests hosted under /a/{token}; CDN requests remain unsigned.
+    /// The legacy committed fallback secret is intentionally not embedded here.
+    fn api_signature_headers(&self, url: &str) -> Result<Vec<(String, String)>, AddonError> {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+            .as_secs()
+            .to_string();
+        Ok(signed_headers(
+            self.signing_key.as_deref(),
+            &timestamp,
+            "GET",
+            url,
+            AddonIntent::Stream,
+        )?
+        .into_iter()
+        .filter(|(name, _)| name == "X-LW-TS" || name == "X-LW-Sign")
+        .collect())
     }
 }
 
@@ -253,7 +315,7 @@ mod winhttp {
 
     pub(super) fn get(
         url: &str,
-        extra_headers: &[(&str, &str)],
+        extra_headers: &[(String, String)],
         generation: u64,
         current_generation: &AtomicGeneration,
     ) -> Result<Vec<u8>, AddonError> {
@@ -402,6 +464,38 @@ mod tests {
     #[test]
     fn rejects_query_in_base_url() {
         assert!(normalize_base_url("https://addon.example/?token=x").is_err());
+    }
+
+    #[test]
+    fn signs_addon_api_requests_but_not_unscoped_hosts() {
+        let client = AddonClient::new(
+            "https://addon.example/a/account-token",
+            Some("in-memory-secret".into()),
+        )
+        .unwrap();
+        let headers = client
+            .api_signature_headers(
+                "https://addon.example/a/account-token/search?q=test&quality=lossless&atmos=none",
+            )
+            .unwrap();
+        assert!(headers.iter().any(|(name, _)| name == "X-LW-TS"));
+        assert!(headers.iter().any(|(name, _)| name == "X-LW-Sign"));
+        assert!(headers.iter().all(|(name, _)| name != "X-LW-Intent"));
+
+        let unscoped = AddonClient::new("https://addon.example/music", None).unwrap();
+        assert!(
+            unscoped
+                .api_signature_headers("https://addon.example/music/search?q=test")
+                .unwrap()
+                .is_empty()
+        );
+
+        let missing_key = AddonClient::new("https://addon.example/a/account-token", None).unwrap();
+        assert_eq!(
+            missing_key
+                .api_signature_headers("https://addon.example/a/account-token/manifest.json"),
+            Err(AddonError::MissingSigningSecret)
+        );
     }
 
     #[test]

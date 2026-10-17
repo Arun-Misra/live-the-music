@@ -310,10 +310,11 @@ fn cancel_youtube_search() {
 #[tauri::command]
 fn check_lossless_addon(
     base_url: String,
-) -> Result<livethemusic_extractor::addon::AddonManifest, String> {
-    livethemusic_extractor::addon_client::AddonClient::new(&base_url, None)
-        .and_then(|client| client.manifest())
-        .map_err(|error| error.to_string())
+    signing_key: Option<String>,
+) -> Result<livethemusic_extractor::addon::AddonHealth, String> {
+    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+        .map_err(|error| error.to_string())?;
+    Ok(client.health())
 }
 
 fn parse_addon_quality(
@@ -337,12 +338,13 @@ fn parse_addon_quality(
 #[tauri::command]
 fn search_lossless_addon(
     base_url: String,
+    signing_key: Option<String>,
     query: String,
     quality: Option<String>,
     atmos: Option<bool>,
 ) -> Result<Vec<livethemusic_extractor::addon::AddonTrack>, String> {
     let quality = parse_addon_quality(quality)?;
-    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, None)
+    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
         .map_err(|error| error.to_string())?;
     client
         .search(&query, quality, atmos.unwrap_or(false))

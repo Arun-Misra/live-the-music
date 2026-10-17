@@ -170,19 +170,26 @@ export async function searchYouTubeMusic(query: string): Promise<YouTubeSearchRe
 }
 
 
-export async function checkLosslessAddon(baseUrl: string): Promise<AddonManifest> {
+export type AddonHealth = {
+  connected: boolean;
+  message: string;
+  manifest: AddonManifest | null;
+};
+
+export async function checkLosslessAddon(baseUrl: string, signingKey: string | null): Promise<AddonHealth> {
   if (!isTauri()) throw new Error("The lossless add-on is available only in the desktop app.");
-  return invoke<AddonManifest>("check_lossless_addon", { baseUrl });
+  return invoke<AddonHealth>("check_lossless_addon", { baseUrl, signingKey });
 }
 
 export async function searchLosslessAddon(
   baseUrl: string,
+  signingKey: string | null,
   query: string,
   quality: AddonQuality = "24-192",
   atmos = false,
 ): Promise<AddonTrack[]> {
   if (!isTauri()) throw new Error("The lossless add-on is available only in the desktop app.");
-  return invoke<AddonTrack[]>("search_lossless_addon", { baseUrl, query, quality, atmos });
+  return invoke<AddonTrack[]>("search_lossless_addon", { baseUrl, signingKey, query, quality, atmos });
 }
 
 export async function resolveLosslessAddonStream(
