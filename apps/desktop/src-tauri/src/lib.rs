@@ -396,6 +396,25 @@ fn resolve_lossless_addon_stream(
     })
 }
 
+fn addon_playback_extension(codec: &str) -> &'static str {
+    let codec = codec.to_ascii_lowercase();
+    if codec.contains("flac") {
+        "flac"
+    } else if codec.contains("mp3") {
+        "mp3"
+    } else if codec.contains("opus") || codec.contains("vorbis") {
+        "ogg"
+    } else if codec.contains("aac") || codec.contains("alac") {
+        "m4a"
+    } else if codec.contains("pcm") {
+        "wav"
+    } else {
+        // Never trust the remote URL suffix for unknown codecs. Symphonia can still probe
+        // the media contents, and this extension keeps playback on the generic decoder path.
+        "media"
+    }
+}
+
 /// Resolves one add-on track, downloads a progressive stream to a bounded temporary cache,
 /// then starts the existing native WASAPI/Symphonia engine. The blocking network work runs
 /// on Tauri's blocking pool, never on the audio render thread.
@@ -423,7 +442,7 @@ async fn play_lossless_addon(
     }
 
     let playback_track_id = track_id.clone();
-    let downloaded_path = tauri::async_runtime::spawn_blocking(move || {
+    let mut downloaded_path = tauri::async_runtime::spawn_blocking(move || {
         use livethemusic_extractor::addon::AddonIntent;
         let quality = parse_addon_quality(quality)?;
         let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
@@ -457,7 +476,6 @@ async fn play_lossless_addon(
     .await
     .map_err(|error| format!("Add-on download worker failed: {error}"))??;
 
-    let path_string = downloaded_path.to_string_lossy().into_owned();
     let probed = match livethemusic_audio_engine::probe_local_file(&downloaded_path) {
         Ok(metadata) => metadata,
         Err(error) => {
@@ -467,6 +485,24 @@ async fn play_lossless_addon(
             ));
         }
     };
+
+    // The add-on's declared format and media URL extension are hints, not proof of the
+    // downloaded codec. The native audio backend selects its FLAC-specific decoder by
+    // extension, so route by Symphonia's actual probe result instead of trusting metadata
+    // supplied by the remote add-on. Every non-FLAC codec uses the generic Symphonia path.
+    let playback_path = downloaded_path.with_extension(addon_playback_extension(&probed.codec));
+    if playback_path != downloaded_path {
+        if let Err(error) = fs::rename(&downloaded_path, &playback_path) {
+            let _ = fs::remove_file(&downloaded_path);
+            return Err(format!(
+                "Could not prepare the downloaded {} stream for playback: {error}",
+                probed.codec
+            ));
+        }
+        downloaded_path = playback_path;
+    }
+    let path_string = downloaded_path.to_string_lossy().into_owned();
+
     let mut backend = backend
         .lock()
         .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
@@ -741,8 +777,18 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_supported_audio_file;
+    use super::{addon_playback_extension, is_supported_audio_file};
     use std::path::Path;
+
+    #[test]
+    fn addon_playback_routes_using_the_probed_codec_not_the_remote_suffix() {
+        assert_eq!(addon_playback_extension("FLAC"), "flac");
+        assert_eq!(addon_playback_extension("Flac"), "flac");
+        assert_eq!(addon_playback_extension("MP3"), "mp3");
+        assert_eq!(addon_playback_extension("AAC"), "m4a");
+        assert_eq!(addon_playback_extension("OPUS"), "ogg");
+        assert_eq!(addon_playback_extension("VORBIS"), "ogg");
+    }
 
     #[test]
     fn supported_audio_extensions_are_case_insensitive() {
