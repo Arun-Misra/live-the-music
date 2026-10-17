@@ -291,6 +291,7 @@ pub(crate) fn play_shared(
                 io::Error::other(format!("shared WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;
                 last_endpoint_check = Instant::now();
@@ -799,6 +800,7 @@ pub(crate) fn play(
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;
                 last_endpoint_check = Instant::now();

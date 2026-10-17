@@ -277,6 +277,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
                 io::Error::other(format!("shared-mode FLAC render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::check_selected_endpoint_notification(&device, "flac_shared_conversion")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "flac_shared_conversion")?;
                 last_endpoint_check = Instant::now();
@@ -589,6 +590,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
                 io::Error::other(format!("WASAPI render event failed: {error:?}"))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::check_selected_endpoint_notification(&device, "native_flac")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "native_flac")?;
                 last_endpoint_check = Instant::now();
@@ -893,6 +895,7 @@ pub(crate) fn soak_continuous(
                 ))
             })?;
             crate::console_ctrl::check_cancelled()?;
+            crate::check_selected_endpoint_notification(&device, "continuous_flac_soak")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "continuous_flac_soak")?;
                 last_endpoint_check = Instant::now();

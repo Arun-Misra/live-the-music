@@ -780,7 +780,10 @@ fn probe_exclusive_pcm_formats(device: &Device) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(), Box<dyn Error>> {
+pub(crate) fn check_selected_endpoint_notification(
+    device: &Device,
+    pipeline: &str,
+) -> Result<(), Box<dyn Error>> {
     let name = device
         .get_friendlyname()
         .unwrap_or_else(|_| "<unavailable>".to_string());
@@ -807,6 +810,17 @@ fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(),
             "selected render endpoint '{name}' ({id}) was reported unavailable by a native WASAPI device notification (state {state}); select an active endpoint and restart playback"
         )).into());
     }
+    Ok(())
+}
+
+fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(), Box<dyn Error>> {
+    let name = device
+        .get_friendlyname()
+        .unwrap_or_else(|_| "<unavailable>".to_string());
+    let id = device
+        .get_id()
+        .unwrap_or_else(|_| "<unavailable>".to_string());
+    check_selected_endpoint_notification(device, pipeline)?;
     match device.get_state() {
         Ok(state) if format!("{state:?}") == "Active" => Ok(()),
         Ok(state) => {
@@ -980,6 +994,7 @@ fn play_diagnostic(device: Device) -> Result<(), Box<dyn Error>> {
                     io::Error::other(format!("WASAPI event wait failed: {error:?}")).into(),
                 );
             }
+            check_selected_endpoint_notification(&device, "signal_diagnostic")?;
 
             let elapsed_section = (frame_cursor / SAMPLE_RATE as u64) / SEGMENT_SECONDS;
             if elapsed_section != last_section {
@@ -1099,6 +1114,7 @@ fn run_lifecycle_test(device: Device) -> Result<(), Box<dyn Error>> {
                         "WASAPI event wait failed during lifecycle test: {error:?}"
                     ))
                 })?;
+                check_selected_endpoint_notification(&device, "shared_lifecycle")?;
 
                 let available = audio_client.get_available_space_in_frames()? as usize;
                 if available == 0 {
