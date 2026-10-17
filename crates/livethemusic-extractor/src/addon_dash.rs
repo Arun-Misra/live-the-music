@@ -1,10 +1,17 @@
 use crate::addon::{AddonError, AddonIntent, AddonStream};
 use crate::addon_client::AddonClient;
 use std::{
-    fs::{self, File},
-    io::{Read, Write},
+    collections::{BTreeMap, VecDeque},
+    fs::{self, File, OpenOptions},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
-    time::{SystemTime, UNIX_EPOCH},
+    sync::{
+        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+    thread::{self, JoinHandle},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 const MAX_SEGMENTS: usize = 2_000;
@@ -169,6 +176,909 @@ pub fn materialize_dash(
         let _ = fs::remove_file(&output);
     }
     result
+}
+
+const MAX_PARALLEL_SEGMENTS: usize = 6;
+const SEGMENT_RETRIES: usize = 3;
+const PROGRESS_POLL: Duration = Duration::from_millis(16);
+
+static ACTIVE_PROGRESSIVE_SESSION: OnceLock<Mutex<Option<ProgressiveDashSession>>> =
+    OnceLock::new();
+
+struct ProgressiveShared {
+    partial: PathBuf,
+    available: AtomicU64,
+    ready: AtomicBool,
+    finished: AtomicBool,
+    cancelled: AtomicBool,
+    failure: Mutex<Option<String>>,
+    completion: Mutex<Option<Result<PathBuf, String>>>,
+    completion_changed: Condvar,
+    verification_done: AtomicBool,
+    server_stopped: AtomicBool,
+}
+
+/// Cloneable completion signal for the background DASH download. It resolves only
+/// after the initialization segment and every media segment have been assembled.
+#[derive(Clone)]
+pub struct ProgressiveCompletion {
+    shared: Arc<ProgressiveShared>,
+}
+
+impl ProgressiveCompletion {
+    pub fn wait(&self) -> Result<PathBuf, String> {
+        let mut result = self
+            .shared
+            .completion
+            .lock()
+            .map_err(|_| "Progressive download completion state was poisoned.".to_owned())?;
+        loop {
+            if let Some(result) = result.as_ref() {
+                return result.clone();
+            }
+            result =
+                self.shared.completion_changed.wait(result).map_err(|_| {
+                    "Progressive download completion state was poisoned.".to_owned()
+                })?;
+        }
+    }
+
+    /// Signals that post-download probing/cache promotion has finished reading the file.
+    pub fn partial_path(&self) -> PathBuf {
+        self.shared.partial.clone()
+    }
+
+    pub fn available_bytes(&self) -> u64 {
+        self.shared.available.load(Ordering::Acquire)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.shared.finished.load(Ordering::Acquire)
+    }
+
+    pub fn wait_for_progress(&self, after: u64, timeout: Duration) -> u64 {
+        let deadline = std::time::Instant::now() + timeout;
+        let Ok(mut completion) = self.shared.completion.lock() else {
+            return self.available_bytes();
+        };
+        while self.available_bytes() <= after && !self.is_finished() {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                break;
+            }
+            match self
+                .shared
+                .completion_changed
+                .wait_timeout(completion, remaining)
+            {
+                Ok((next, result)) => {
+                    completion = next;
+                    if result.timed_out() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        self.available_bytes()
+    }
+
+    pub fn mark_verification_done(&self) {
+        self.shared.verification_done.store(true, Ordering::Release);
+        self.shared.completion_changed.notify_all();
+        if self.shared.cancelled.load(Ordering::Acquire)
+            && self.shared.server_stopped.load(Ordering::Acquire)
+        {
+            let _ = fs::remove_file(&self.shared.partial);
+        }
+    }
+}
+
+/// Owns a growing DASH file, a loopback HTTP server, and the background downloader.
+/// Playback consumes the loopback URL while the downloader writes ordered segments.
+pub struct ProgressiveDashSession {
+    url: String,
+    shared: Arc<ProgressiveShared>,
+    client: Arc<AddonClient>,
+    worker: Option<JoinHandle<()>>,
+    server: Option<JoinHandle<()>>,
+}
+
+impl ProgressiveDashSession {
+    fn start(
+        client: Arc<AddonClient>,
+        stream: &AddonStream,
+        intent: AddonIntent,
+        cache_key: &str,
+    ) -> Result<Self, AddonError> {
+        let (xml, manifest_url) = load_manifest(&client, stream, intent)?;
+        let plan = parse_manifest(&xml)?;
+        let resolved_base = match plan.base_url.as_deref() {
+            Some(base) if base.starts_with("http://") || base.starts_with("https://") => {
+                Some(base.to_owned())
+            }
+            Some(base) => Some(resolve_segment_url(manifest_url.as_deref(), None, base)?),
+            None => None,
+        };
+        let init_url = resolve_segment_url(
+            manifest_url.as_deref(),
+            resolved_base.as_deref(),
+            &replace_representation(&plan.initialization, plan.representation_id.as_deref()),
+        )?;
+        let mut segment_urls = Vec::with_capacity(plan.segment_count);
+        for index in 0..plan.segment_count {
+            let number = plan.start_number.saturating_add(index as u64);
+            let template = expand_number_template(&plan.media, number);
+            segment_urls.push(resolve_segment_url(
+                manifest_url.as_deref(),
+                resolved_base.as_deref(),
+                &replace_representation(&template, plan.representation_id.as_deref()),
+            )?);
+        }
+
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+            .as_nanos();
+        let directory = std::env::temp_dir()
+            .join("LiveTheMusic")
+            .join("addon-cache");
+        fs::create_dir_all(&directory)
+            .map_err(|error| AddonError::Transport(format!("create progressive cache: {error}")))?;
+        let partial = directory.join(format!("progressive-{nonce}.m4a"));
+        File::create(&partial)
+            .map_err(|error| AddonError::Transport(format!("create progressive media: {error}")))?;
+
+        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|error| {
+            AddonError::Transport(format!("start loopback media server: {error}"))
+        })?;
+        listener.set_nonblocking(true).map_err(|error| {
+            AddonError::Transport(format!("configure loopback media server: {error}"))
+        })?;
+        let port = listener
+            .local_addr()
+            .map_err(|error| AddonError::Transport(format!("read loopback media port: {error}")))?
+            .port();
+        let url = format!("http://127.0.0.1:{port}/track.m4a");
+
+        let shared = Arc::new(ProgressiveShared {
+            partial: partial.clone(),
+            available: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            completion: Mutex::new(None),
+            completion_changed: Condvar::new(),
+            verification_done: AtomicBool::new(false),
+            server_stopped: AtomicBool::new(false),
+        });
+
+        let server_shared = Arc::clone(&shared);
+        let server = thread::Builder::new()
+            .name("livethemusic-addon-loopback".into())
+            .spawn(move || serve_loopback(listener, server_shared))
+            .map_err(|error| {
+                AddonError::Transport(format!("start loopback server thread: {error}"))
+            })?;
+
+        let worker_client = Arc::clone(&client);
+        let worker_shared = Arc::clone(&shared);
+        let worker = match thread::Builder::new()
+            .name("livethemusic-addon-dash".into())
+            .spawn(move || {
+                let result = download_progressive_dash(
+                    &worker_client,
+                    &init_url,
+                    &segment_urls,
+                    intent,
+                    &worker_shared,
+                );
+                if let Err(error) = &result {
+                    if let Ok(mut failure) = worker_shared.failure.lock() {
+                        *failure = Some(error.to_string());
+                    }
+                }
+                worker_shared.finished.store(true, Ordering::Release);
+                if let Ok(mut completion) = worker_shared.completion.lock() {
+                    *completion = Some(
+                        result
+                            .map(|_| worker_shared.partial.clone())
+                            .map_err(|e| e.to_string()),
+                    );
+                }
+                worker_shared.completion_changed.notify_all();
+            }) {
+            Ok(worker) => worker,
+            Err(error) => {
+                shared.cancelled.store(true, Ordering::Release);
+                let _ = server.join();
+                let _ = fs::remove_file(&partial);
+                return Err(AddonError::Transport(format!(
+                    "start DASH download thread: {error}"
+                )));
+            }
+        };
+
+        let _ = cache_key; // The finished media is promoted under the cache key after probing.
+        let session = Self {
+            url,
+            shared,
+            client,
+            worker: Some(worker),
+            server: Some(server),
+        };
+        if let Err(error) = session.wait_until_ready() {
+            let mut session = session;
+            session.stop();
+            return Err(error);
+        }
+        Ok(session)
+    }
+
+    fn wait_until_ready(&self) -> Result<(), AddonError> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        let mut completion = self.shared.completion.lock().map_err(|_| {
+            AddonError::Transport("progressive completion state is unavailable".into())
+        })?;
+        loop {
+            if self.shared.ready.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            if let Some(result) = completion.as_ref() {
+                return Err(AddonError::Transport(match result {
+                    Ok(_) => "progressive media completed without any bytes".to_owned(),
+                    Err(message) => message.clone(),
+                }));
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Err(AddonError::Transport(
+                    "timed out waiting for the first progressive media bytes".into(),
+                ));
+            }
+            let (next, timeout) = self
+                .shared
+                .completion_changed
+                .wait_timeout(completion, remaining)
+                .map_err(|_| {
+                    AddonError::Transport("progressive completion state is unavailable".into())
+                })?;
+            completion = next;
+            if timeout.timed_out() && !self.shared.ready.load(Ordering::Acquire) {
+                return Err(AddonError::Transport(
+                    "timed out waiting for the first progressive media bytes".into(),
+                ));
+            }
+        }
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn completion(&self) -> ProgressiveCompletion {
+        ProgressiveCompletion {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.shared.cancelled.store(true, Ordering::Release);
+        self.client.cancel();
+        self.shared.completion_changed.notify_all();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+        if let Some(server) = self.server.take() {
+            let _ = server.join();
+        }
+        self.shared.server_stopped.store(true, Ordering::Release);
+        let failed = self
+            .shared
+            .failure
+            .lock()
+            .ok()
+            .is_some_and(|failure| failure.is_some());
+        if !self.shared.finished.load(Ordering::Acquire)
+            || failed
+            || self.shared.verification_done.load(Ordering::Acquire)
+        {
+            let _ = fs::remove_file(&self.shared.partial);
+        }
+    }
+}
+
+impl Drop for ProgressiveDashSession {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Starts progressive DASH playback and replaces any older in-flight add-on stream.
+fn install_progressive_session(session: ProgressiveDashSession) -> Result<String, AddonError> {
+    let active = ACTIVE_PROGRESSIVE_SESSION.get_or_init(|| Mutex::new(None));
+    let mut active = active
+        .lock()
+        .map_err(|_| AddonError::Transport("progressive session manager is unavailable".into()))?;
+    if let Some(mut previous) = active.take() {
+        previous.stop();
+    }
+    let url = session.url().to_owned();
+    *active = Some(session);
+    Ok(url)
+}
+
+pub fn start_progressive_dash(
+    client: Arc<AddonClient>,
+    stream: &AddonStream,
+    intent: AddonIntent,
+    cache_key: &str,
+) -> Result<String, AddonError> {
+    install_progressive_session(ProgressiveDashSession::start(
+        client, stream, intent, cache_key,
+    )?)
+}
+
+/// Proxies a direct progressive media URL through the same growing-file loopback
+/// transport as DASH. Bytes are written to disk and published to playback together.
+pub fn start_progressive_media(
+    client: Arc<AddonClient>,
+    media_url: &str,
+    intent: AddonIntent,
+    cache_key: &str,
+    extension: &str,
+) -> Result<String, AddonError> {
+    let lowered = media_url.to_ascii_lowercase();
+    if !media_url.starts_with("http://") && !media_url.starts_with("https://") {
+        return Err(AddonError::InvalidUrl);
+    }
+    if lowered.contains("pranks-cdn") || lowered.contains("definatelynagato") {
+        return Err(AddonError::InvalidResponse("decoy media URL"));
+    }
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+        .as_nanos();
+    let extension = safe_loopback_extension(extension);
+    let directory = std::env::temp_dir()
+        .join("LiveTheMusic")
+        .join("addon-cache");
+    fs::create_dir_all(&directory)
+        .map_err(|error| AddonError::Transport(format!("create progressive cache: {error}")))?;
+    let partial = directory.join(format!("progressive-{nonce}.{extension}"));
+    File::create(&partial)
+        .map_err(|error| AddonError::Transport(format!("create progressive media: {error}")))?;
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .map_err(|error| AddonError::Transport(format!("start loopback media server: {error}")))?;
+    listener.set_nonblocking(true).map_err(|error| {
+        AddonError::Transport(format!("configure loopback media server: {error}"))
+    })?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| AddonError::Transport(format!("read loopback media port: {error}")))?
+        .port();
+    let url = format!("http://127.0.0.1:{port}/track.{extension}");
+    let shared = Arc::new(ProgressiveShared {
+        partial: partial.clone(),
+        available: AtomicU64::new(0),
+        ready: AtomicBool::new(false),
+        finished: AtomicBool::new(false),
+        cancelled: AtomicBool::new(false),
+        failure: Mutex::new(None),
+        completion: Mutex::new(None),
+        completion_changed: Condvar::new(),
+        verification_done: AtomicBool::new(false),
+        server_stopped: AtomicBool::new(false),
+    });
+    let server_shared = Arc::clone(&shared);
+    let server = thread::Builder::new()
+        .name("livethemusic-addon-loopback".into())
+        .spawn(move || serve_loopback(listener, server_shared))
+        .map_err(|error| AddonError::Transport(format!("start loopback server thread: {error}")))?;
+    let worker_client = Arc::clone(&client);
+    let worker_shared = Arc::clone(&shared);
+    let worker_url = media_url.to_owned();
+    let worker_partial = partial.clone();
+    let worker = match thread::Builder::new()
+        .name("livethemusic-addon-media".into())
+        .spawn(move || {
+            let result = worker_client
+                .download_media_progressive(&worker_url, &worker_partial, intent, |bytes| {
+                    worker_shared.available.store(bytes, Ordering::Release);
+                    worker_shared.completion_changed.notify_all();
+                })
+                .map(|_| ());
+            if let Err(error) = &result {
+                if let Ok(mut failure) = worker_shared.failure.lock() {
+                    *failure = Some(error.to_string());
+                }
+            }
+            worker_shared.finished.store(true, Ordering::Release);
+            if let Ok(mut completion) = worker_shared.completion.lock() {
+                *completion = Some(
+                    result
+                        .map(|_| worker_shared.partial.clone())
+                        .map_err(|error| error.to_string()),
+                );
+            }
+            worker_shared.completion_changed.notify_all();
+        }) {
+        Ok(worker) => worker,
+        Err(error) => {
+            shared.cancelled.store(true, Ordering::Release);
+            let _ = server.join();
+            let _ = fs::remove_file(&partial);
+            return Err(AddonError::Transport(format!(
+                "start media download thread: {error}"
+            )));
+        }
+    };
+    let session = ProgressiveDashSession {
+        url,
+        shared,
+        client,
+        worker: Some(worker),
+        server: Some(server),
+    };
+    if let Err(error) = session.wait_until_ready() {
+        let mut session = session;
+        session.stop();
+        return Err(error);
+    }
+    let _ = cache_key;
+    install_progressive_session(session)
+}
+
+pub fn active_progressive_completion() -> Option<ProgressiveCompletion> {
+    ACTIVE_PROGRESSIVE_SESSION
+        .get()
+        .and_then(|active| active.lock().ok())
+        .and_then(|active| active.as_ref().map(ProgressiveDashSession::completion))
+}
+
+pub fn stop_progressive_dash() {
+    if let Some(active) = ACTIVE_PROGRESSIVE_SESSION.get() {
+        if let Ok(mut active) = active.lock() {
+            if let Some(mut session) = active.take() {
+                session.stop();
+            }
+        }
+    }
+}
+
+fn load_manifest(
+    client: &AddonClient,
+    stream: &AddonStream,
+    intent: AddonIntent,
+) -> Result<(String, Option<String>), AddonError> {
+    if let Some(xml) = stream
+        .manifest_xml
+        .as_deref()
+        .filter(|value| value.contains("<MPD"))
+    {
+        return Ok((xml.to_owned(), None));
+    }
+    if let Some(xml) = stream
+        .manifest
+        .as_deref()
+        .filter(|value| value.contains("<MPD"))
+    {
+        return Ok((xml.to_owned(), None));
+    }
+    if let Some(data_url) = stream
+        .data_url
+        .as_deref()
+        .filter(|value| value.starts_with("data:application/dash+xml"))
+    {
+        return Ok((decode_data_url(data_url)?, None));
+    }
+    if let Some(url) = stream
+        .manifest
+        .as_deref()
+        .filter(|value| value.starts_with("data:application/dash+xml"))
+    {
+        return Ok((decode_data_url(url)?, None));
+    }
+    let url = stream
+        .manifest
+        .as_deref()
+        .or(stream.data_url.as_deref())
+        .or(stream.url.as_deref())
+        .filter(|value| value.starts_with("http://") || value.starts_with("https://"))
+        .ok_or(AddonError::InvalidResponse("DASH manifest URL"))?
+        .to_owned();
+    let path = client.download_media(&url, Some("mpd"), intent)?;
+    let mut xml = String::new();
+    let result = File::open(&path).and_then(|mut file| file.read_to_string(&mut xml));
+    let _ = fs::remove_file(path);
+    result.map_err(|error| AddonError::Transport(format!("read DASH manifest: {error}")))?;
+    if !xml.contains("<MPD") {
+        return Err(AddonError::InvalidResponse("DASH manifest XML"));
+    }
+    Ok((xml, Some(url)))
+}
+
+fn download_progressive_dash(
+    client: &AddonClient,
+    initialization: &str,
+    segments: &[String],
+    intent: AddonIntent,
+    shared: &ProgressiveShared,
+) -> Result<(), AddonError> {
+    if shared.cancelled.load(Ordering::Acquire) {
+        return Err(AddonError::Cancelled);
+    }
+    let init = download_segment_with_retry(client, initialization, intent, shared)?;
+    append_segment(&shared.partial, &init, shared)?;
+    let _ = fs::remove_file(init);
+    if segments.is_empty() {
+        return Err(AddonError::InvalidResponse("empty DASH segment list"));
+    }
+
+    let queue = Arc::new(Mutex::new(
+        segments
+            .iter()
+            .cloned()
+            .enumerate()
+            .collect::<VecDeque<_>>(),
+    ));
+    let (sender, receiver) = std::sync::mpsc::channel::<(usize, Result<PathBuf, String>)>();
+    let worker_count = MAX_PARALLEL_SEGMENTS.min(segments.len());
+    thread::scope(|scope| {
+        for _ in 0..worker_count {
+            let queue = Arc::clone(&queue);
+            let sender = sender.clone();
+            let client = client;
+            scope.spawn(move || {
+                loop {
+                    if shared.cancelled.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let task = queue.lock().ok().and_then(|mut queue| queue.pop_front());
+                    let Some((index, url)) = task else { break };
+                    let result = download_segment_with_retry(client, &url, intent, shared)
+                        .map_err(|error| error.to_string());
+                    if sender.send((index, result)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(sender);
+        let mut pending = BTreeMap::<usize, PathBuf>::new();
+        let mut next_append = 0usize;
+        let mut received = 0usize;
+        while received < segments.len() {
+            if shared.cancelled.load(Ordering::Acquire) {
+                return Err(AddonError::Cancelled);
+            }
+            let (index, result) = receiver.recv().map_err(|_| {
+                AddonError::Transport("DASH segment workers stopped unexpectedly".into())
+            })?;
+            received += 1;
+            match result {
+                Ok(path) => {
+                    pending.insert(index, path);
+                }
+                Err(message) => {
+                    shared.cancelled.store(true, Ordering::Release);
+                    client.cancel();
+                    for (_, path) in pending {
+                        let _ = fs::remove_file(path);
+                    }
+                    return Err(AddonError::Transport(message));
+                }
+            }
+            while let Some(path) = pending.remove(&next_append) {
+                let append_result = append_segment(&shared.partial, &path, shared);
+                let _ = fs::remove_file(path);
+                if let Err(error) = append_result {
+                    shared.cancelled.store(true, Ordering::Release);
+                    client.cancel();
+                    for (_, pending_path) in pending {
+                        let _ = fs::remove_file(pending_path);
+                    }
+                    return Err(error);
+                }
+                if next_append == 0 {
+                    shared.ready.store(true, Ordering::Release);
+                    shared.completion_changed.notify_all();
+                }
+                next_append += 1;
+            }
+        }
+        Ok(())
+    })
+}
+
+fn download_segment_with_retry(
+    client: &AddonClient,
+    url: &str,
+    intent: AddonIntent,
+    shared: &ProgressiveShared,
+) -> Result<PathBuf, AddonError> {
+    for attempt in 0..=SEGMENT_RETRIES {
+        if shared.cancelled.load(Ordering::Acquire) {
+            return Err(AddonError::Cancelled);
+        }
+        match client.download_media(url, Some("mp4"), intent) {
+            Ok(path) => return Ok(path),
+            Err(error) => {
+                let retryable = matches!(
+                    error,
+                    AddonError::HttpStatus(429)
+                        | AddonError::HttpStatus(500..=599)
+                        | AddonError::Transport(_)
+                );
+                if !retryable || attempt == SEGMENT_RETRIES {
+                    return Err(error);
+                }
+                let wait = Duration::from_millis((500u64 << attempt).min(8_000));
+                let deadline = std::time::Instant::now() + wait;
+                while std::time::Instant::now() < deadline {
+                    if shared.cancelled.load(Ordering::Acquire) {
+                        return Err(AddonError::Cancelled);
+                    }
+                    thread::sleep(Duration::from_millis(25));
+                }
+            }
+        }
+    }
+    Err(AddonError::Transport(
+        "DASH segment retry loop exhausted".into(),
+    ))
+}
+
+fn append_segment(
+    partial: &PathBuf,
+    source: &PathBuf,
+    shared: &ProgressiveShared,
+) -> Result<(), AddonError> {
+    let size = fs::metadata(source)
+        .map_err(|error| AddonError::Transport(format!("inspect DASH segment: {error}")))?
+        .len();
+    let current = shared.available.load(Ordering::Acquire);
+    if current.saturating_add(size) > MAX_ASSEMBLED_BYTES {
+        return Err(AddonError::MediaTooLarge);
+    }
+    let mut input = File::open(source)
+        .map_err(|error| AddonError::Transport(format!("open DASH segment: {error}")))?;
+    let mut output = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(partial)
+        .map_err(|error| AddonError::Transport(format!("append DASH media: {error}")))?;
+    std::io::copy(&mut input, &mut output)
+        .map_err(|error| AddonError::Transport(format!("assemble DASH segment: {error}")))?;
+    output
+        .flush()
+        .and_then(|_| output.sync_data())
+        .map_err(|error| AddonError::Transport(format!("publish DASH bytes: {error}")))?;
+    shared
+        .available
+        .store(current.saturating_add(size), Ordering::Release);
+    shared.completion_changed.notify_all();
+    Ok(())
+}
+
+fn safe_loopback_extension(value: &str) -> &'static str {
+    match value.trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "flac" => "flac",
+        "mp3" | "mpeg" => "mp3",
+        "ogg" | "opus" | "vorbis" => "ogg",
+        "webm" => "webm",
+        "aac" => "aac",
+        "wav" | "pcm" => "wav",
+        "m4a" | "mp4" | "alac" => "m4a",
+        "eac3" | "ec-3" | "ac3" | "ac-3" => "eac3",
+        _ => "m4a",
+    }
+}
+
+fn serve_loopback(listener: TcpListener, shared: Arc<ProgressiveShared>) {
+    let mut handlers = Vec::new();
+    while !shared.cancelled.load(Ordering::Acquire) {
+        match listener.accept() {
+            Ok((stream, _)) => {
+                let shared = Arc::clone(&shared);
+                handlers.push(thread::spawn(move || {
+                    serve_loopback_connection(stream, &shared)
+                }));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(20));
+            }
+            Err(_) => break,
+        }
+    }
+    for handler in handlers {
+        let _ = handler.join();
+    }
+}
+
+fn serve_loopback_connection(mut stream: TcpStream, shared: &ProgressiveShared) {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let cloned = match stream.try_clone() {
+        Ok(cloned) => cloned,
+        Err(_) => return,
+    };
+    let mut reader = BufReader::new(cloned);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() || request_line.len() > 4_096 {
+        return;
+    }
+    let mut range_start = None;
+    let mut header_bytes = request_line.len();
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(count) => header_bytes += count,
+        }
+        if header_bytes > 16 * 1024 {
+            return;
+        }
+        if line == "\r\n" || line == "\n" {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':') {
+            if name.eq_ignore_ascii_case("range") {
+                range_start = value
+                    .trim()
+                    .strip_prefix("bytes=")
+                    .and_then(|value| value.split('-').next())
+                    .and_then(|value| value.parse::<u64>().ok());
+            }
+        }
+    }
+    let mut parts = request_line.split_whitespace();
+    let method = parts.next().unwrap_or("");
+    let path = parts.next().unwrap_or("");
+    if method == "HEAD" && path == "/status" {
+        let failed = shared
+            .failure
+            .lock()
+            .ok()
+            .is_some_and(|failure| failure.is_some());
+        let finished = shared.finished.load(Ordering::Acquire) && !failed;
+        let total = shared.available.load(Ordering::Acquire);
+        let ranges = if finished {
+            "Accept-Ranges: bytes\r\n"
+        } else {
+            ""
+        };
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nX-LTM-Finished: {finished}\r\nX-LTM-Total-Bytes: {total}\r\n{ranges}Content-Length: 0\r\nConnection: close\r\n\r\n"
+        );
+        let _ = stream.write_all(response.as_bytes());
+        return;
+    }
+    if method != "GET"
+        || !path
+            .split('?')
+            .next()
+            .unwrap_or(path)
+            .starts_with("/track.")
+    {
+        let _ = stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+        return;
+    }
+    let extension = path
+        .split('?')
+        .next()
+        .unwrap_or(path)
+        .rsplit('.')
+        .next()
+        .unwrap_or("m4a");
+    let content_type = match extension.to_ascii_lowercase().as_str() {
+        "flac" => "audio/flac",
+        "mp3" => "audio/mpeg",
+        "ogg" | "opus" => "audio/ogg",
+        "webm" => "audio/webm",
+        "aac" => "audio/aac",
+        "wav" => "audio/wav",
+        _ => "audio/mp4",
+    };
+    if let Ok(failure) = shared.failure.lock() {
+        if shared.finished.load(Ordering::Acquire) && failure.is_some() {
+            let _ = stream.write_all(
+                b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            );
+            return;
+        }
+    }
+
+    let finished = shared.finished.load(Ordering::Acquire);
+    let total = shared.available.load(Ordering::Acquire);
+    if finished {
+        if let Some(start) = range_start {
+            if start >= total {
+                let response = format!(
+                    "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{total}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+                );
+                let _ = stream.write_all(response.as_bytes());
+                return;
+            }
+            let length = total - start;
+            let response = format!(
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Range: bytes {start}-{}/{}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n",
+                total.saturating_sub(1),
+                total
+            );
+            if stream.write_all(response.as_bytes()).is_err() {
+                return;
+            }
+            if let Ok(mut file) = File::open(&shared.partial) {
+                if file.seek(SeekFrom::Start(start)).is_ok() {
+                    let _ = std::io::copy(&mut file.take(length), &mut stream);
+                }
+            }
+            return;
+        }
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nAccept-Ranges: bytes\r\nContent-Length: {total}\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(response.as_bytes()).is_err() {
+            return;
+        }
+        if let Ok(mut file) = File::open(&shared.partial) {
+            let _ = std::io::copy(&mut file, &mut stream);
+        }
+        return;
+    }
+
+    let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+    );
+    if stream.write_all(response.as_bytes()).is_err() {
+        return;
+    }
+    let mut file = match File::open(&shared.partial) {
+        Ok(file) => file,
+        Err(_) => return,
+    };
+    let mut sent = 0u64;
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        if shared.cancelled.load(Ordering::Acquire) {
+            return;
+        }
+        let available = shared.available.load(Ordering::Acquire);
+        if sent < available {
+            let wanted = (available - sent).min(buffer.len() as u64) as usize;
+            let read = match file.read(&mut buffer[..wanted]) {
+                Ok(0) => {
+                    thread::sleep(PROGRESS_POLL);
+                    continue;
+                }
+                Ok(read) => read,
+                Err(_) => return,
+            };
+            let header = format!("{read:X}\r\n");
+            if stream.write_all(header.as_bytes()).is_err()
+                || stream.write_all(&buffer[..read]).is_err()
+                || stream.write_all(b"\r\n").is_err()
+            {
+                return;
+            }
+            sent += read as u64;
+            continue;
+        }
+        if shared.finished.load(Ordering::Acquire) {
+            if shared
+                .failure
+                .lock()
+                .ok()
+                .is_some_and(|failure| failure.is_none())
+            {
+                let _ = stream.write_all(b"0\r\n\r\n");
+            }
+            return;
+        }
+        thread::sleep(PROGRESS_POLL);
+    }
 }
 
 struct DashPlan {
@@ -402,7 +1312,18 @@ fn decode_xml(value: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{expand_number_template, parse_manifest};
+    use super::{ProgressiveShared, expand_number_template, parse_manifest, serve_loopback};
+    use std::{
+        fs::{self, File, OpenOptions},
+        io::{BufRead, BufReader, Read, Write},
+        net::{TcpListener, TcpStream},
+        sync::{
+            Arc, Condvar, Mutex,
+            atomic::{AtomicBool, AtomicU64, Ordering},
+        },
+        thread,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     #[test]
     fn parses_legacy_segment_template_and_repeat_counts() {
@@ -437,6 +1358,115 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn progressive_server_streams_ordered_bytes_then_supports_ranges() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let partial =
+            std::env::temp_dir().join(format!("livethemusic-progressive-test-{nonce}.m4a"));
+        File::create(&partial).unwrap();
+        let shared = Arc::new(ProgressiveShared {
+            partial: partial.clone(),
+            available: AtomicU64::new(0),
+            ready: AtomicBool::new(false),
+            finished: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            completion: Mutex::new(None),
+            completion_changed: Condvar::new(),
+            verification_done: AtomicBool::new(false),
+            server_stopped: AtomicBool::new(false),
+        });
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server_shared = Arc::clone(&shared);
+        let server = thread::spawn(move || serve_loopback(listener, server_shared));
+
+        let mut reader = BufReader::new(TcpStream::connect(("127.0.0.1", port)).unwrap());
+        write!(
+            reader.get_mut(),
+            "GET /track.m4a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        reader.get_mut().flush().unwrap();
+        let mut status = String::new();
+        reader.read_line(&mut status).unwrap();
+        assert!(status.contains("200 OK"));
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+        }
+
+        let mut output = OpenOptions::new().append(true).open(&partial).unwrap();
+        output.write_all(b"hello").unwrap();
+        output.flush().unwrap();
+        shared.available.store(5, Ordering::Release);
+        shared.completion_changed.notify_all();
+
+        let mut line = String::new();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "5");
+        let mut first = [0u8; 5];
+        reader.read_exact(&mut first).unwrap();
+        assert_eq!(&first, b"hello");
+        let mut ending = [0u8; 2];
+        reader.read_exact(&mut ending).unwrap();
+        assert_eq!(&ending, b"\r\n");
+
+        output.write_all(b" world").unwrap();
+        output.flush().unwrap();
+        shared.available.store(11, Ordering::Release);
+        shared.finished.store(true, Ordering::Release);
+        shared.completion_changed.notify_all();
+
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "6");
+        let mut second = [0u8; 6];
+        reader.read_exact(&mut second).unwrap();
+        assert_eq!(&second, b" world");
+        reader.read_exact(&mut ending).unwrap();
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line.trim(), "0");
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        assert_eq!(line, "\r\n");
+        drop(reader);
+        drop(output);
+
+        let mut range = BufReader::new(TcpStream::connect(("127.0.0.1", port)).unwrap());
+        write!(
+            range.get_mut(),
+            "GET /track.m4a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nRange: bytes=6-\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        range.get_mut().flush().unwrap();
+        status.clear();
+        range.read_line(&mut status).unwrap();
+        assert!(status.contains("206 Partial Content"));
+        loop {
+            let mut line = String::new();
+            range.read_line(&mut line).unwrap();
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+        }
+        let mut suffix = Vec::new();
+        range.read_to_end(&mut suffix).unwrap();
+        assert_eq!(suffix, b"world");
+
+        shared.cancelled.store(true, Ordering::Release);
+        let _ = server.join();
+        let _ = fs::remove_file(partial);
     }
 
     #[test]

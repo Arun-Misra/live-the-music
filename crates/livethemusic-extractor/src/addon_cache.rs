@@ -31,10 +31,20 @@ pub fn lookup(key: &str) -> Option<PathBuf> {
     let entries = fs::read_dir(&directory).ok()?;
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_file() || path.file_stem().and_then(|v| v.to_str()) != Some(prefix.as_str()) {
+        let extension = path
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("");
+        if !path.is_file()
+            || extension == "partial"
+            || !is_allowed_cache_extension(extension)
+            || path.file_stem().and_then(|value| value.to_str()) != Some(prefix.as_str())
+        {
             continue;
         }
-        let metadata = fs::metadata(&path).ok()?;
+        let Ok(metadata) = fs::metadata(&path) else {
+            continue;
+        };
         if metadata.len() == 0 {
             let _ = fs::remove_file(&path);
             continue;
@@ -56,6 +66,32 @@ pub fn lookup(key: &str) -> Option<PathBuf> {
         return Some(path);
     }
     None
+}
+
+/// Copies a fully verified file into the persistent cache while leaving the source in
+/// place. Progressive playback still serves its growing/finished file to the active reader.
+pub fn store_verified_copy(key: &str, source: &Path, extension: &str) -> Result<PathBuf, String> {
+    let directory = cache_dir();
+    fs::create_dir_all(&directory).map_err(|error| format!("create add-on cache: {error}"))?;
+    let extension = sanitize_extension(extension);
+    let target = directory.join(format!("{}.{}", key_name(key), extension));
+    if target.exists() {
+        touch(&target);
+        return Ok(target);
+    }
+    let staging = directory.join(format!("{}.partial", key_name(key)));
+    if staging.exists() {
+        let _ = fs::remove_file(&staging);
+    }
+    fs::copy(source, &staging)
+        .map_err(|error| format!("copy verified media into cache: {error}"))?;
+    if let Err(error) = fs::rename(&staging, &target) {
+        let _ = fs::remove_file(&staging);
+        return Err(format!("publish verified media cache entry: {error}"));
+    }
+    touch(&target);
+    evict_old_entries(&directory, Some(&target));
+    Ok(target)
 }
 
 /// Atomically promotes a fully downloaded and codec-verified file into the persistent cache.
@@ -82,6 +118,13 @@ pub fn store_verified(key: &str, source: &Path, extension: &str) -> Result<PathB
     touch(&target);
     evict_old_entries(&directory, Some(&target));
     Ok(target)
+}
+
+fn is_allowed_cache_extension(value: &str) -> bool {
+    matches!(
+        value.to_ascii_lowercase().as_str(),
+        "flac" | "webm" | "mp3" | "opus" | "ogg" | "aac" | "m4a" | "wav" | "eac3" | "media"
+    )
 }
 
 fn sanitize_extension(value: &str) -> &str {
@@ -163,6 +206,14 @@ mod tests {
         assert_eq!(key_name("addon|123|hi_res"), key_name("addon|123|hi_res"));
         assert_ne!(key_name("addon|123|hi_res"), key_name("addon|123|lossless"));
         assert!(key_name("addon|123|hi_res").starts_with("addon-"));
+    }
+
+    #[test]
+    fn cache_lookup_rejects_partial_and_unknown_extensions() {
+        assert!(!super::is_allowed_cache_extension("partial"));
+        assert!(!super::is_allowed_cache_extension("exe"));
+        assert!(super::is_allowed_cache_extension("flac"));
+        assert!(super::is_allowed_cache_extension("m4a"));
     }
 
     #[test]

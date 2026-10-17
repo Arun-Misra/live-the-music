@@ -122,7 +122,19 @@ fn verified_match_score(
         return None;
     }
 
-    let artist_exact = verified_artist_match(expected_artist, &track.artist);
+    let identities = artist_identities(track);
+    let target_artists = split_artists(&normalize_text(expected_artist));
+    let candidate_artists = identities
+        .iter()
+        .flat_map(|identity| split_artists(&normalize_text(identity)))
+        .collect::<Vec<_>>();
+    let artist_exact = !target_artists.is_empty()
+        && target_artists.iter().any(|target| {
+            candidate_artists
+                .iter()
+                .any(|candidate| target == candidate)
+        });
+    let artist_verified = verified_artist_match(expected_artist, track);
     let distance = levenshtein(&target_title, &candidate_title);
     let exact = target_title == candidate_title;
     let max_fuzz = (target_title.chars().count() / 5).clamp(1, 2);
@@ -141,7 +153,7 @@ fn verified_match_score(
                 .iter()
                 .any(|word| remainder == *word || remainder.starts_with(&format!("{word} ")))
         };
-    if !(exact || fuzzy || descriptor) || !artist_exact {
+    if !(exact || fuzzy || descriptor) || !artist_verified {
         return None;
     }
 
@@ -165,7 +177,9 @@ fn verified_match_score(
     let variant_mismatch = identity_variant(expected_title, expected_artist)
         != identity_variant(&track.title, expected_artist);
     let mut score = 1_000 - (distance as i32 * 50);
-    score += 300;
+    if artist_exact {
+        score += 300;
+    }
     if variant_mismatch {
         score -= 400;
     }
@@ -319,23 +333,72 @@ fn clean_for_search(value: &str) -> String {
     result.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn verified_artist_match(expected: &str, candidate: &str) -> bool {
+fn artist_identities(track: &AddonTrack) -> Vec<String> {
+    let mut identities = Vec::new();
+    for value in [
+        Some(track.artist.as_str()),
+        track.performer_name.as_deref(),
+        track.album_artist_name.as_deref(),
+        track.performers_text.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !value.trim().is_empty() {
+            identities.push(value.to_owned());
+        }
+    }
+    if let Some(performers) = &track.performers {
+        match performers {
+            serde_json::Value::String(value) if !value.trim().is_empty() => {
+                identities.push(value.clone());
+            }
+            serde_json::Value::Array(values) => {
+                for value in values {
+                    match value {
+                        serde_json::Value::String(value) if !value.trim().is_empty() => {
+                            identities.push(value.clone());
+                        }
+                        serde_json::Value::Object(object) => {
+                            for key in ["name", "artist", "performerName", "displayName"] {
+                                if let Some(serde_json::Value::String(value)) = object.get(key) {
+                                    if !value.trim().is_empty() {
+                                        identities.push(value.clone());
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            serde_json::Value::Object(object) => {
+                for key in ["name", "artist", "performerName", "displayName"] {
+                    if let Some(serde_json::Value::String(value)) = object.get(key) {
+                        if !value.trim().is_empty() {
+                            identities.push(value.clone());
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    identities
+}
+
+fn verified_artist_match(expected: &str, track: &AddonTrack) -> bool {
     let target = normalize_text(expected);
-    let primary = normalize_text(candidate);
-    if target.is_empty() || primary.is_empty() {
+    if target.is_empty() {
         return false;
     }
-    if primary == target {
-        return true;
-    }
-
-    let target_parts = split_artists(&target);
-    let candidate_parts = split_artists(&primary);
-    if target_parts.iter().any(|target_part| {
-        candidate_parts
-            .iter()
-            .any(|candidate_part| target_part == candidate_part)
-    }) {
+    let identities = artist_identities(track)
+        .into_iter()
+        .map(|value| normalize_text(&value))
+        .filter(|value| !value.is_empty())
+        .collect::<Vec<_>>();
+    if identities.iter().any(|identity| identity == &target) {
         return true;
     }
 
@@ -356,67 +419,101 @@ fn verified_artist_match(expected: &str, candidate: &str) -> bool {
             .map(str::to_owned)
             .collect::<HashSet<_>>()
     };
+    let target_parts = split_artists(&target);
+    for part in target_parts {
+        let target_tokens = tokens(&part);
+        if !target_tokens.is_empty()
+            && identities.iter().any(|identity| {
+                let identity_tokens = tokens(identity);
+                target_tokens
+                    .iter()
+                    .all(|token| identity_tokens.contains(token))
+            })
+        {
+            return true;
+        }
+    }
+
     let target_tokens = tokens(&target);
     if target_tokens.is_empty() {
         return false;
     }
-    let candidate_tokens = tokens(&primary);
+    let all_identity_tokens = identities
+        .iter()
+        .flat_map(|identity| tokens(identity).into_iter())
+        .collect::<HashSet<_>>();
     target_tokens
         .iter()
-        .all(|token| candidate_tokens.contains(token))
+        .all(|token| all_identity_tokens.contains(token))
+}
+
+fn is_hi_res(value: &str) -> bool {
+    value.to_ascii_uppercase().contains("HI_RES") || value.to_ascii_uppercase().contains("HI-RES")
 }
 
 fn normalize_text(value: &str) -> String {
-    value
-        .chars()
-        .map(|ch| match ch {
-            'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' | 'Á' | 'À' | 'Â' | 'Ä' | 'Ã'
-            | 'Å' | 'Ā' | 'Ă' | 'Ą' => 'a',
-            'ç' | 'ć' | 'č' | 'Ç' | 'Ć' | 'Č' => 'c',
-            'ď' | 'đ' | 'Ď' | 'Đ' => 'd',
-            'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'É' | 'È' | 'Ê' | 'Ë' | 'Ē' | 'Ė' | 'Ę' => {
-                'e'
+    let mut output = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            'æ' | 'Æ' => output.push_str("ae"),
+            'ß' | 'ẞ' => output.push_str("ss"),
+            '\u{0300}'..='\u{036f}' => {}
+            _ => {
+                let mapped = match ch {
+                    'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' | 'Á' | 'À' | 'Â' | 'Ä'
+                    | 'Ã' | 'Å' | 'Ā' | 'Ă' | 'Ą' => 'a',
+                    'ç' | 'ć' | 'č' | 'Ç' | 'Ć' | 'Č' => 'c',
+                    'ď' | 'đ' | 'Ď' | 'Đ' => 'd',
+                    'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'É' | 'È' | 'Ê' | 'Ë' | 'Ē' | 'Ė'
+                    | 'Ę' => 'e',
+                    'í' | 'ì' | 'î' | 'ï' | 'ī' | 'į' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'Ī' | 'Į' => {
+                        'i'
+                    }
+                    'ñ' | 'ń' | 'ň' | 'Ñ' | 'Ń' | 'Ň' => 'n',
+                    'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ő' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ'
+                    | 'Ø' | 'Ō' | 'Ő' => 'o',
+                    'ś' | 'š' | 'ş' | 'Ś' | 'Š' | 'Ş' => 's',
+                    'ť' | 'ț' | 'Ť' | 'Ț' => 't',
+                    'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'Ū'
+                    | 'Ů' | 'Ű' | 'Ų' => 'u',
+                    'ý' | 'ÿ' | 'Ý' | 'Ÿ' => 'y',
+                    'ž' | 'ź' | 'ż' | 'Ž' | 'Ź' | 'Ż' => 'z',
+                    other => other,
+                };
+                if mapped.is_alphanumeric() || mapped.is_whitespace() {
+                    output.extend(mapped.to_lowercase());
+                } else {
+                    output.push(' ');
+                }
             }
-            'í' | 'ì' | 'î' | 'ï' | 'ī' | 'į' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'Ī' | 'Į' => {
-                'i'
-            }
-            'ñ' | 'ń' | 'ň' | 'Ñ' | 'Ń' | 'Ň' => 'n',
-            'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ő' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ø'
-            | 'Ō' | 'Ő' => 'o',
-            'ś' | 'š' | 'ş' | 'Ś' | 'Š' | 'Ş' => 's',
-            'ť' | 'ț' | 'Ť' | 'Ț' => 't',
-            'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'Ū' | 'Ů'
-            | 'Ű' | 'Ų' => 'u',
-            'ý' | 'ÿ' | 'Ý' | 'Ÿ' => 'y',
-            'ž' | 'ź' | 'ż' | 'Ž' | 'Ź' | 'Ż' => 'z',
-            'æ' | 'Æ' => 'a',
-            'ß' => 's',
-            other => other.to_ascii_lowercase(),
-        })
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+        }
+    }
+    output.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn normalize_title(title: &str, artist: &str) -> String {
     let mut value = normalize_text(&clean_for_search(title));
     let artist = normalize_text(artist);
+    if !artist.is_empty() {
+        let prefix = format!("{artist} ");
+        if value.starts_with(&prefix) {
+            value = value[prefix.len()..].to_owned();
+        }
+        let suffix = format!(" {artist}");
+        if value.ends_with(&suffix) {
+            value.truncate(value.len() - suffix.len());
+        }
+    }
     for suffix in [
         "official music video",
         "official video",
         "official audio",
-        "remastered",
-        "remaster",
-        "acoustic version",
-        "live version",
-        "deluxe edition",
-        "extended mix",
-        "radio edit",
-        "lyrics",
+        "music video",
         "lyric video",
         "visualizer",
+        "lyrics",
         "audio",
+        "video",
     ] {
         if let Some(index) = value.find(suffix) {
             if index > 0 {
@@ -424,18 +521,7 @@ fn normalize_title(title: &str, artist: &str) -> String {
             }
         }
     }
-    if !artist.is_empty() && value.starts_with(&artist) {
-        value = value[artist.len()..].trim().to_owned();
-    }
-    let mut cleaned = String::new();
-    for ch in value.chars() {
-        if ch.is_alphanumeric() || ch.is_whitespace() {
-            cleaned.push(ch);
-        } else {
-            cleaned.push(' ');
-        }
-    }
-    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 fn split_artists(value: &str) -> Vec<String> {
@@ -456,39 +542,16 @@ fn split_artists(value: &str) -> Vec<String> {
             ch == ',' || ch == '&' || ch == '/' || ch == ';' || ch == '+' || ch == '|' || ch == '、'
         })
         .map(str::trim)
-        .filter(|v| !v.is_empty())
+        .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .collect()
 }
 
-fn identity_variant(title: &str, artist: &str) -> String {
-    let value = normalize_title(title, artist);
-    let mut tokens = value.split_whitespace().collect::<Vec<_>>();
-    tokens.retain(|token| {
-        ![
-            "remaster",
-            "remastered",
-            "live",
-            "acoustic",
-            "edit",
-            "version",
-            "official",
-            "video",
-            "audio",
-        ]
-        .contains(token)
-    });
-    tokens.join(" ")
-}
-
 fn language_tokens(value: &str) -> HashSet<String> {
-    let normalized = normalize_text(value);
-    [
+    const LANGUAGES: &[&str] = &[
+        "telugu",
         "hindi",
         "tamil",
-        "telugu",
-        "punjabi",
-        "bengali",
         "odia",
         "oriya",
         "kannada",
@@ -502,11 +565,54 @@ fn language_tokens(value: &str) -> HashSet<String> {
         "spanish",
         "french",
         "arabic",
-    ]
-    .iter()
-    .filter(|language| normalized.split_whitespace().any(|word| word == **language))
-    .map(|value| (*value).to_owned())
-    .collect()
+        "punjabi",
+        "bengali",
+        "assamese",
+        "sanskrit",
+        "thai",
+        "vietnamese",
+        "portuguese",
+        "german",
+        "italian",
+        "russian",
+        "mandarin",
+        "cantonese",
+    ];
+    normalize_text(value)
+        .split_whitespace()
+        .filter(|word| LANGUAGES.contains(word))
+        .map(str::to_owned)
+        .collect()
+}
+
+fn identity_variant(title: &str, artist: &str) -> HashSet<&'static str> {
+    let normalized = normalize_title(title, artist);
+    const VARIANTS: &[(&str, &str)] = &[
+        ("live", "live"),
+        ("acoustic", "acoustic"),
+        ("remix", "remix"),
+        ("cover", "cover"),
+        ("instrumental", "instrumental"),
+        ("karaoke", "karaoke"),
+        ("sped up", "sped up"),
+        ("slowed", "slowed"),
+        ("nightcore", "nightcore"),
+        ("8d", "8d"),
+        ("remaster", "remaster"),
+        ("radio edit", "radio edit"),
+        ("extended mix", "extended mix"),
+        ("demo", "demo"),
+        ("orchestral", "orchestral"),
+        ("piano", "piano"),
+        ("lofi", "lofi"),
+    ];
+    VARIANTS
+        .iter()
+        .filter_map(|(variant, needle)| {
+            let padded = format!(" {normalized} ");
+            padded.contains(&format!(" {needle} ")).then_some(*variant)
+        })
+        .collect()
 }
 
 fn mode_flags(track: &AddonTrack) -> (bool, bool) {
@@ -540,10 +646,6 @@ fn is_atmos_or_spatial(track: &AddonTrack) -> bool {
     atmos || spatial
 }
 
-fn is_hi_res(value: &str) -> bool {
-    value.to_ascii_uppercase().contains("HI_RES") || value.to_ascii_uppercase().contains("HI-RES")
-}
-
 fn levenshtein(left: &str, right: &str) -> usize {
     let a = left.chars().collect::<Vec<_>>();
     let b = right.chars().collect::<Vec<_>>();
@@ -562,14 +664,18 @@ fn levenshtein(left: &str, right: &str) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use super::{normalize_text, normalize_title, verified_match_score};
-    use crate::addon::AddonTrack;
+    use super::{normalize_text, normalize_title, verified_artist_match, verified_match_score};
+    use crate::addon::{AddonMediaMetadata, AddonTrack};
 
     fn track(title: &str, artist: &str, duration: Option<f64>, album: Option<&str>) -> AddonTrack {
         AddonTrack {
             id: "1".into(),
             title: title.into(),
             artist: artist.into(),
+            performer_name: None,
+            album_artist_name: None,
+            performers_text: None,
+            performers: None,
             album: album.map(str::to_owned),
             duration,
             format: Some("flac".into()),
@@ -645,11 +751,33 @@ mod tests {
 
     #[test]
     fn artist_prefix_similarity_does_not_count_as_verified_identity() {
-        assert!(!super::verified_artist_match("AURORA", "AUR"));
-        assert!(!super::verified_artist_match("The Weeknd", "The Weekend"));
-        assert!(super::verified_artist_match(
-            "AURORA feat. Pomme",
-            "Pomme & AURORA"
+        assert!(!verified_artist_match(
+            "AURORA",
+            &track("Song", "AUR", None, None)
         ));
+        assert!(!verified_artist_match(
+            "The Weeknd",
+            &track("Song", "The Weekend", None, None)
+        ));
+        assert!(verified_artist_match(
+            "AURORA feat. Pomme",
+            &track("Song", "Pomme & AURORA", None, None)
+        ));
+        let mut album_artist = track("Song", "", None, None);
+        album_artist.album_artist_name = Some("AURORA".into());
+        assert!(verified_artist_match("AURORA", &album_artist));
+    }
+
+    #[test]
+    fn spatial_and_atmos_tags_are_considered_for_mode_preference() {
+        let mut spatial = track("Song", "Artist", None, None);
+        spatial.media_metadata = Some(AddonMediaMetadata {
+            tags: vec!["Sony 360 Reality Audio".into()],
+        });
+        assert!(super::is_atmos_or_spatial(&spatial));
+
+        let mut atmos = track("Song", "Artist", None, None);
+        atmos.audio_quality = Some("DOLBY ATMOS".into());
+        assert!(super::is_atmos_or_spatial(&atmos));
     }
 }

@@ -54,6 +54,14 @@ pub struct AddonTrack {
     pub title: String,
     #[serde(default)]
     pub artist: String,
+    #[serde(default)]
+    pub performer_name: Option<String>,
+    #[serde(default)]
+    pub album_artist_name: Option<String>,
+    #[serde(default)]
+    pub performers_text: Option<String>,
+    #[serde(default)]
+    pub performers: Option<serde_json::Value>,
     pub album: Option<String>,
     pub duration: Option<f64>,
     pub format: Option<String>,

@@ -184,6 +184,28 @@ impl AddonClient {
         Ok(output)
     }
 
+    /// Streams a direct media URL into the supplied growing file. Progress is
+    /// published only after each chunk has been flushed to disk, so loopback readers
+    /// never observe a watermark beyond the contiguous bytes already available.
+    pub fn download_media_progressive(
+        &self,
+        media_url: &str,
+        output: &std::path::Path,
+        intent: AddonIntent,
+        mut on_progress: impl FnMut(u64),
+    ) -> Result<u64, AddonError> {
+        let headers = self.media_headers(media_url, intent)?;
+        let generation = self.generation.load(Ordering::Acquire);
+        crate::addon_download::download_to_file_with_progress(
+            media_url,
+            &headers,
+            output,
+            generation,
+            &self.generation,
+            |bytes| on_progress(bytes),
+        )
+    }
+
     fn get(
         &self,
         path: &str,

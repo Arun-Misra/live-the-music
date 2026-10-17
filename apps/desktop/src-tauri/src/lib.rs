@@ -7,6 +7,7 @@ use livethemusic_player_core::{
 use serde::Serialize;
 use std::{
     fs,
+    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
     thread,
@@ -336,6 +337,7 @@ async fn play_youtube_music(
             return Err("Stop the current track before starting a new one.".to_owned());
         }
     }
+    livethemusic_extractor::addon_dash::stop_progressive_dash();
     let playback_video_id = video_id.clone();
     let (mut downloaded_path, stream, cache_key, cache_hit) = tauri::async_runtime::spawn_blocking(move || {
         use std::sync::atomic::AtomicU64;
@@ -547,6 +549,13 @@ fn addon_codec_family(codec: &str) -> Option<&'static str> {
     }
 }
 
+fn addon_declared_codec(stream: &livethemusic_extractor::addon::AddonStream) -> Option<&str> {
+    [stream.codec.as_deref(), stream.format.as_deref()]
+        .into_iter()
+        .flatten()
+        .find(|value| addon_codec_family(value).is_some())
+}
+
 fn addon_playback_extension(codec: &str) -> &'static str {
     match addon_codec_family(codec) {
         Some("FLAC") => "flac",
@@ -564,50 +573,127 @@ fn addon_playback_extension(codec: &str) -> &'static str {
     }
 }
 
+fn detected_media_container_extension(path: &Path, codec: &str) -> &'static str {
+    let mut header = [0u8; 16];
+    if let Ok(mut file) = fs::File::open(path) {
+        if let Ok(read) = file.read(&mut header) {
+            let bytes = &header[..read];
+            if bytes.len() >= 8 && &bytes[4..8] == b"ftyp" {
+                return "m4a";
+            }
+            if bytes.starts_with(b"fLaC") {
+                return "flac";
+            }
+            if bytes.starts_with(b"OggS") {
+                return "ogg";
+            }
+            if bytes.starts_with(b"RIFF") {
+                return "wav";
+            }
+            if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+                return "webm";
+            }
+            if bytes.starts_with(b"ID3")
+                || (bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0)
+            {
+                return "mp3";
+            }
+            if bytes.len() >= 2 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0 {
+                return "aac";
+            }
+        }
+    }
+    addon_playback_extension(codec)
+}
+
+fn addon_stream_container_extension(format: Option<&str>, media_url: &str) -> &'static str {
+    let url_extension = media_url
+        .split('?')
+        .next()
+        .and_then(|value| value.rsplit('/').next())
+        .and_then(|value| value.rsplit_once('.').map(|(_, extension)| extension));
+    let map = |value: &str| match value.trim_start_matches('.').to_ascii_lowercase().as_str() {
+        "flac" => Some("flac"),
+        "mp3" | "mpeg" => Some("mp3"),
+        "mp4" | "m4a" | "alac" => Some("m4a"),
+        "webm" => Some("webm"),
+        "ogg" | "opus" | "vorbis" => Some("ogg"),
+        "aac" => Some("aac"),
+        "wav" | "pcm" => Some("wav"),
+        "eac3" | "ec-3" | "ac3" | "ac-3" => Some("eac3"),
+        _ => None,
+    };
+    url_extension
+        .and_then(map)
+        .or_else(|| format.and_then(map))
+        .unwrap_or("m4a")
+}
+
 fn addon_quality_violation(
-    quality: livethemusic_extractor::addon::AddonQuality,
-    codec: &str,
-    sample_rate_hz: Option<u32>,
+    _quality: livethemusic_extractor::addon::AddonQuality,
+    _codec: &str,
+    _sample_rate_hz: Option<u32>,
     _bits_per_sample: Option<u32>,
 ) -> Option<String> {
-    use livethemusic_extractor::addon::AddonQuality;
-    match quality {
-        AddonQuality::Mp3_320 => {
-            return (addon_codec_family(codec) != Some("MP3")).then(|| {
-                format!(
-                    "MP3 quality was selected, but the downloaded codec is {}.",
-                    addon_codec_family(codec).unwrap_or("unknown")
-                )
-            });
-        }
-        AddonQuality::DolbyAtmos | AddonQuality::DataSaver | AddonQuality::YoutubeOnly => {
-            return None;
-        }
-        _ => {}
-    }
+    // Match the legacy resolver: quality tiers are upstream preferences, not a
+    // reason to spend another metered /stream quota. If the requested tier is
+    // unavailable, keep the first verified playable master as the downgrade.
+    // A declared-vs-probed codec-family mismatch is still rejected separately.
+    None
+}
 
-    let max_rate = match quality {
-        AddonQuality::Pcm24_192 => 192_000,
-        AddonQuality::Pcm24_96 => 96_000,
-        AddonQuality::Pcm24_48 => 48_000,
-        AddonQuality::Pcm24_44_1 | AddonQuality::Pcm16_44_1 => 44_100,
-        AddonQuality::Mp3_320
-        | AddonQuality::DolbyAtmos
-        | AddonQuality::DataSaver
-        | AddonQuality::YoutubeOnly => unreachable!(),
+fn addon_stream_tier_ladder(
+    initial_tier: livethemusic_extractor::addon::AddonQuality,
+    prefer_atmos: bool,
+) -> Vec<livethemusic_extractor::addon::AddonQuality> {
+    use livethemusic_extractor::addon::AddonQuality;
+    let ladder = [
+        AddonQuality::DolbyAtmos,
+        AddonQuality::Pcm24_192,
+        AddonQuality::Pcm24_48,
+        AddonQuality::Pcm16_44_1,
+        AddonQuality::Mp3_320,
+        AddonQuality::DataSaver,
+    ];
+    let first = if prefer_atmos {
+        0
+    } else {
+        ladder
+            .iter()
+            .position(|tier| tier.as_stream_query_value() == initial_tier.as_stream_query_value())
+            .unwrap_or(0)
     };
-    let Some(rate) = sample_rate_hz else {
-        return Some(format!(
-            "The selected quality ceiling is {} Hz, but the decoder could not verify the media sample rate.",
-            max_rate
-        ));
+    ladder[first..].to_vec()
+}
+
+fn addon_stream_is_decoy(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
+    let is_decoy = |value: Option<&str>| {
+        value.is_some_and(|value| {
+            let lowered = value.to_ascii_lowercase();
+            lowered.contains("pranks-cdn") || lowered.contains("definatelynagato")
+        })
     };
-    (rate > max_rate).then(|| {
-        format!(
-            "The selected quality ceiling is {} Hz, but the downloaded media is {} Hz.",
-            max_rate, rate
-        )
-    })
+    // Preserve the legacy selection order and its separate stream.url check.
+    let raw_url = stream
+        .data_url
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .or_else(|| {
+            stream
+                .manifest_xml
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| {
+            stream
+                .url
+                .as_deref()
+                .filter(|value| !value.trim().is_empty())
+        });
+    is_decoy(raw_url)
+        || is_decoy(stream.url.as_deref())
+        || is_decoy(stream.manifest.as_deref())
+        || is_decoy(stream.manifest_xml.as_deref())
 }
 
 fn addon_initial_stream_tier(
@@ -626,6 +712,18 @@ fn addon_initial_stream_tier(
         AddonQuality::DataSaver => AddonQuality::DataSaver,
         AddonQuality::YoutubeOnly => AddonQuality::YoutubeOnly,
     }
+}
+
+fn legacy_addon_cache_id(id: &str) -> String {
+    if let Ok(numeric) = id.parse::<i64>() {
+        return numeric.to_string();
+    }
+    // Kotlin String.hashCode() is used by the legacy resolver when add-on IDs
+    // are not decimal integers. Match its UTF-16 code-unit behavior for cache parity.
+    let hash = id.encode_utf16().fold(0i32, |hash, unit| {
+        hash.wrapping_mul(31).wrapping_add(i32::from(unit))
+    });
+    hash.to_string()
 }
 
 /// Resolves one add-on track, downloads a progressive stream to a bounded temporary cache,
@@ -653,13 +751,22 @@ async fn play_lossless_addon(
             return Err("Stop the current track before starting a new one.".to_owned());
         }
     }
+    // If the previous track ended naturally, release its loopback server and
+    // temporary partial before resolving another song.
+    livethemusic_extractor::addon_dash::stop_progressive_dash();
 
     let resolver_title = title.clone();
     let resolver_artist = artist.clone();
     let resolver_album = album.clone();
     let requested_quality = quality.clone();
-    let (mut downloaded_path, declared_stream, cache_key, cache_hit, playback_track_id) =
-        tauri::async_runtime::spawn_blocking(move || {
+    let (
+        mut downloaded_path,
+        declared_stream,
+        cache_key,
+        cache_hit,
+        playback_track_id,
+        progressive,
+    ) = tauri::async_runtime::spawn_blocking(move || {
         use livethemusic_extractor::addon::{AddonIntent, AddonQuality};
         use livethemusic_extractor::addon_cache;
         let quality = parse_addon_quality(quality)?;
@@ -668,11 +775,10 @@ async fn play_lossless_addon(
         }
         let normalized_base = livethemusic_extractor::addon_client::normalize_base_url(&base_url)
             .map_err(|error| error.to_string())?;
-        let client = livethemusic_extractor::addon_client::AddonClient::new(&normalized_base, signing_key)
-            .map_err(|error| error.to_string())?;
-        // Mirror the legacy resolver's query ladder and conservative matching. If the
-        // endpoint's search result has disappeared between search and click, retain the
-        // already-selected ID rather than turning a stale result into an unrelated track.
+        let client = Arc::new(
+            livethemusic_extractor::addon_client::AddonClient::new(&normalized_base, signing_key)
+                .map_err(|error| error.to_string())?,
+        );
         let request_atmos = atmos.unwrap_or(false) || quality == AddonQuality::DolbyAtmos;
         let candidate = livethemusic_extractor::addon_resolver::resolve_candidate(
             &client,
@@ -682,67 +788,353 @@ async fn play_lossless_addon(
             resolver_album.as_deref(),
             quality,
             request_atmos,
-        ).map_err(|error| error.to_string())?;
+        )
+        .map_err(|error| error.to_string())?;
         if candidate.is_none() && track_id.trim().is_empty() {
             return Err("No matching add-on master was found for this track.".to_owned());
         }
-        let resolved_id = candidate.as_ref().map(|track| track.id.as_str()).unwrap_or(&track_id).to_owned();
-        let cache_key = format!("{}|{}|{:?}|atmos={}", normalized_base, resolved_id, quality, request_atmos);
-        // The cache is checked before /stream: that endpoint is metered by song.
-        if let Some(cached) = addon_cache::lookup(&cache_key) {
-            return Ok((cached, None, cache_key, true, resolved_id));
-        }
-        let tier = addon_initial_stream_tier(quality);
-        if tier == AddonQuality::YoutubeOnly {
+        let resolved_id = candidate
+            .as_ref()
+            .map(|track| track.id.as_str())
+            .unwrap_or(&track_id)
+            .to_owned();
+        let initial_tier = addon_initial_stream_tier(quality);
+        if initial_tier == AddonQuality::YoutubeOnly {
             return Err("YouTube-only quality skips the lossless add-on.".to_owned());
         }
-        let want_atmos = tier == AddonQuality::DolbyAtmos;
-        let stream = client
-            .stream(&resolved_id, tier, want_atmos)
-            .map_err(|error| format!("{} tier failed: {error}", tier.as_stream_query_value()))?;
-        if stream.encrypted.unwrap_or(false) {
-            return Err("The add-on returned an encrypted stream; native playback cannot decode it.".to_owned());
+        let cache_id = candidate
+            .as_ref()
+            .map(|track| legacy_addon_cache_id(&track.id))
+            .unwrap_or_else(|| legacy_addon_cache_id(&resolved_id));
+
+        // Match the legacy resolver: try the selected tier first, then move down
+        // only when a response is unusable (including a known decoy). A playable
+        // downgrade is accepted immediately, so we never spend extra quota just
+        // to chase a higher quality master.
+        let tiers = addon_stream_tier_ladder(initial_tier, request_atmos);
+        let mut last_unusable = None;
+        let mut selected = None;
+        for tier in tiers {
+            let tier_atmos = tier == AddonQuality::DolbyAtmos;
+            // Cache identity uses the actual upstream tier. Atmos preference is
+            // attached to the tier request, just as in the Kotlin resolver.
+            let cache_key = format!(
+                "{}|{}|{}|atmos={}",
+                normalized_base,
+                cache_id,
+                tier.as_stream_query_value(),
+                tier_atmos
+            );
+            if let Some(cached) = addon_cache::lookup(&cache_key) {
+                return Ok((cached, None, cache_key, true, resolved_id, false));
+            }
+
+            let stream = match client.stream(&resolved_id, tier, tier_atmos) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    last_unusable = Some(format!(
+                        "{} tier failed: {error}",
+                        tier.as_stream_query_value()
+                    ));
+                    continue;
+                }
+            };
+            if stream.encrypted.unwrap_or(false) {
+                last_unusable = Some(
+                    "The add-on returned an encrypted stream; native playback cannot decode it."
+                        .to_owned(),
+                );
+                continue;
+            }
+
+            // This is deliberately checked against both the selected raw URL
+            // (dataUrl first, then manifest XML, then url) and stream.url. The
+            // legacy resolver skips a decoy response and tries the next tier;
+            // returning immediately here was the bug that prevented real audio
+            // from ever being reached.
+            if addon_stream_is_decoy(&stream) {
+                last_unusable = Some(
+                    "The add-on returned a known decoy media URL; refusing to use it.".to_owned(),
+                );
+                continue;
+            }
+
+            selected = Some((tier, cache_key, stream));
+            break;
         }
-        let declared_dash = stream.format.as_deref().or(stream.codec.as_deref())
-            .is_some_and(|value| value.to_ascii_lowercase().contains("dash"));
-        let is_manifest_url = |url: &str| {
-            declared_dash || url.split('?').next().unwrap_or(url).to_ascii_lowercase().ends_with(".mpd")
+        let (_tier, cache_key, stream) = selected.ok_or_else(|| {
+            last_unusable.unwrap_or_else(|| {
+                "The add-on did not return a usable stream at any supported quality tier."
+                    .to_owned()
+            })
+        })?;
+
+        let is_http = |value: &str| value.starts_with("https://") || value.starts_with("http://");
+        let is_mpd_url = |value: &str| {
+            value
+                .split('?')
+                .next()
+                .unwrap_or(value)
+                .to_ascii_lowercase()
+                .ends_with(".mpd")
         };
+        let is_inline_mpd = stream
+            .manifest_xml
+            .as_deref()
+            .is_some_and(|value| value.contains("<MPD"))
+            || stream
+                .manifest
+                .as_deref()
+                .is_some_and(|value| value.contains("<MPD"))
+            || stream
+                .data_url
+                .as_deref()
+                .is_some_and(|value| value.starts_with("data:application/dash+xml"))
+            || stream
+                .manifest
+                .as_deref()
+                .is_some_and(|value| value.starts_with("data:application/dash+xml"));
+        let has_manifest_url = stream
+            .manifest
+            .as_deref()
+            .is_some_and(|value| is_http(value))
+            || stream
+                .data_url
+                .as_deref()
+                .is_some_and(|value| is_mpd_url(value))
+            || stream.url.as_deref().is_some_and(|value| is_mpd_url(value));
+        let has_dash_manifest = is_inline_mpd || has_manifest_url;
+        let declared_dash = stream
+            .format
+            .as_deref()
+            .or(stream.codec.as_deref())
+            .is_some_and(|value| value.to_ascii_lowercase().contains("dash"));
+
+        if stream
+            .data_url
+            .as_deref()
+            .or(stream.url.as_deref())
+            .or(stream.manifest.as_deref())
+            .is_some_and(|url| {
+                let lowered = url.to_ascii_lowercase();
+                lowered.contains("pranks-cdn") || lowered.contains("definatelynagato")
+            })
+        {
+            return Err(
+                "The add-on returned a known decoy media URL; refusing to download it.".to_owned(),
+            );
+        }
+
+        if has_dash_manifest
+            || (declared_dash
+                && stream.data_url.is_none()
+                && stream.url.as_deref().is_some_and(|value| is_http(value)))
+        {
+            let url = livethemusic_extractor::addon_dash::start_progressive_dash(
+                Arc::clone(&client),
+                &stream,
+                AddonIntent::Stream,
+                &cache_key,
+            )
+            .map_err(|error| error.to_string())?;
+            return Ok((
+                PathBuf::from(url),
+                Some(stream),
+                cache_key,
+                false,
+                resolved_id,
+                true,
+            ));
+        }
+
         let media_url = stream
             .data_url
             .as_deref()
-            .filter(|url| (url.starts_with("https://") || url.starts_with("http://")) && !is_manifest_url(url))
-            .or_else(|| stream.url.as_deref().filter(|url| (url.starts_with("https://") || url.starts_with("http://")) && !is_manifest_url(url)));
-        let media = if let Some(media_url) = media_url {
-            let lowered_url = media_url.to_ascii_lowercase();
-            if lowered_url.contains("pranks-cdn") || lowered_url.contains("definatelynagato") {
-                return Err("The add-on returned a known decoy media URL; refusing to download it.".to_owned());
-            }
-            let format = stream.format.as_deref().or(stream.codec.as_deref());
-            let path = client
-                .download_media(media_url, format, AddonIntent::Stream)
-                .map_err(|error| error.to_string())?;
-            (path, stream)
-        } else if stream.data_url.as_deref().is_some_and(|value| value.starts_with("data:application/dash+xml"))
-            || stream.manifest_xml.as_deref().is_some_and(|value| value.contains("<MPD"))
-            || stream.manifest.as_deref().is_some_and(|value| value.contains("<MPD") || value.starts_with("http://") || value.starts_with("https://"))
-            || stream.url.as_deref().is_some_and(|value| is_manifest_url(value))
-        {
-            let path = livethemusic_extractor::addon_dash::materialize_dash(&client, &stream, AddonIntent::Stream)
-                .map_err(|error| error.to_string())?;
-            (path, stream)
-        } else {
-            return Err("The add-on did not return a playable HTTP(S) media URL or supported DASH manifest.".to_owned());
-        };
-        let (path, stream) = media;
-        Ok((path, Some(stream), cache_key, false, resolved_id.clone()))
+            .filter(|url| is_http(url))
+            .or_else(|| stream.url.as_deref().filter(|url| is_http(url)))
+            .ok_or_else(|| {
+                "The add-on did not return a playable HTTP(S) media URL or supported DASH manifest."
+                    .to_owned()
+            })?;
+        let format = stream.format.as_deref().or(stream.codec.as_deref());
+        let extension = addon_stream_container_extension(format, media_url);
+        let url = livethemusic_extractor::addon_dash::start_progressive_media(
+            Arc::clone(&client),
+            media_url,
+            AddonIntent::Stream,
+            &cache_key,
+            extension,
+        )
+        .map_err(|error| error.to_string())?;
+        Ok((
+            PathBuf::from(url),
+            Some(stream),
+            cache_key,
+            false,
+            resolved_id,
+            true,
+        ))
     })
     .await
     .map_err(|error| format!("Add-on download worker failed: {error}"))??;
 
+    if progressive {
+        let Some(completion) = livethemusic_extractor::addon_dash::active_progressive_completion()
+        else {
+            livethemusic_extractor::addon_dash::stop_progressive_dash();
+            return Err("Progressive add-on session was not registered.".to_owned());
+        };
+        let partial_path = completion.partial_path();
+        let mut available = completion.available_bytes();
+        let mut probed = None;
+        let mut last_probe_error = "the initial media bytes were not probeable".to_owned();
+        // Probe the first real media bytes before playback so dishonest codec/quality
+        // metadata cannot silently turn a lossless selection into the wrong format.
+        for _ in 0..10 {
+            match livethemusic_audio_engine::probe_local_file(&partial_path) {
+                Ok(metadata) => {
+                    probed = Some(metadata);
+                    break;
+                }
+                Err(error) => {
+                    last_probe_error = error;
+                    if completion.is_finished() {
+                        break;
+                    }
+                    available =
+                        completion.wait_for_progress(available, std::time::Duration::from_secs(2));
+                }
+            }
+        }
+        if probed.is_none() && completion.is_finished() {
+            if let Ok(path) = completion.wait() {
+                probed = livethemusic_audio_engine::probe_local_file(&path).ok();
+            }
+        }
+        let Some(probed) = probed else {
+            completion.mark_verification_done();
+            livethemusic_extractor::addon_dash::stop_progressive_dash();
+            return Err(format!(
+                "The add-on stream could not be verified before playback: {last_probe_error}"
+            ));
+        };
+
+        let requested_quality = match parse_addon_quality(requested_quality.clone()) {
+            Ok(quality) => quality,
+            Err(error) => {
+                completion.mark_verification_done();
+                livethemusic_extractor::addon_dash::stop_progressive_dash();
+                return Err(error);
+            }
+        };
+        if let Some(reason) = addon_quality_violation(
+            requested_quality,
+            &probed.codec,
+            probed.sample_rate_hz,
+            probed.bits_per_sample,
+        ) {
+            completion.mark_verification_done();
+            livethemusic_extractor::addon_dash::stop_progressive_dash();
+            return Err(format!(
+                "The progressive add-on media does not meet the selected quality: {reason}"
+            ));
+        }
+
+        let declared_codec = declared_stream
+            .as_ref()
+            .and_then(addon_declared_codec)
+            .unwrap_or("unknown codec");
+        if let (Some(declared), Some(actual)) = (
+            addon_codec_family(declared_codec),
+            addon_codec_family(&probed.codec),
+        ) {
+            if declared != actual {
+                completion.mark_verification_done();
+                livethemusic_extractor::addon_dash::stop_progressive_dash();
+                return Err(format!(
+                    "Add-on media mismatch: the server declared {declared}, but the first downloaded media bytes are {actual}. Refusing to play the wrong format as the selected quality."
+                ));
+            }
+        }
+
+        let monitor_completion = completion.clone();
+        let monitor_cache_key = cache_key.clone();
+        let monitor_declared_codec = declared_codec.to_owned();
+        let monitor_quality = requested_quality.clone();
+        thread::spawn(move || {
+            if let Ok(path) = monitor_completion.wait() {
+                if let Ok(probed) = livethemusic_audio_engine::probe_local_file(&path) {
+                    let quality_ok = addon_quality_violation(
+                        monitor_quality,
+                        &probed.codec,
+                        probed.sample_rate_hz,
+                        probed.bits_per_sample,
+                    )
+                    .is_none();
+                    let codec_ok = match (
+                        addon_codec_family(&monitor_declared_codec),
+                        addon_codec_family(&probed.codec),
+                    ) {
+                        (Some(declared), Some(actual)) => declared == actual,
+                        _ => false,
+                    };
+                    if quality_ok && codec_ok {
+                        let _ = livethemusic_extractor::addon_cache::store_verified_copy(
+                            &monitor_cache_key,
+                            &path,
+                            detected_media_container_extension(&path, &probed.codec),
+                        );
+                    }
+                }
+            }
+            monitor_completion.mark_verification_done();
+        });
+
+        let mut backend = backend
+            .lock()
+            .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
+        if backend.is_busy() {
+            livethemusic_extractor::addon_dash::stop_progressive_dash();
+            return Err(
+                "Another playback session started while the add-on stream was resolving. Try again."
+                    .to_owned(),
+            );
+        }
+        let mut coordinator = coordinator
+            .lock()
+            .map_err(|_| "Playback coordinator state is unavailable.".to_owned())?;
+        let session_id = coordinator.begin_resolution(TrackMetadata {
+            id: format!("addon:{playback_track_id}"),
+            title,
+            artist,
+            album,
+            duration_ms: probed.duration_ms.or(duration_ms),
+        });
+        let request = LocalTrackRequest {
+            session_id,
+            path: downloaded_path,
+            endpoint_id: None,
+            output_mode: OutputMode::PreferExclusive,
+            start_position_ms: 0,
+        };
+        if let Err(error) = backend.play(request) {
+            let _ = coordinator.fail(
+                session_id,
+                PlaybackError {
+                    code: "addon_play_request_rejected".into(),
+                    stage: "play_request".into(),
+                    message: error.to_string(),
+                },
+            );
+            livethemusic_extractor::addon_dash::stop_progressive_dash();
+            return Err(error.to_string());
+        }
+        return Ok(coordinator.snapshot());
+    }
+
     let declared_codec = declared_stream
         .as_ref()
-        .and_then(|stream| stream.codec.as_deref().or(stream.format.as_deref()))
+        .and_then(addon_declared_codec)
         .unwrap_or("unknown codec");
     let probed = match livethemusic_audio_engine::probe_local_file(&downloaded_path) {
         Ok(metadata) => metadata,
@@ -783,7 +1175,10 @@ async fn play_lossless_addon(
 
     // The media URL extension is only a hint. After verifying the declared codec against
     // Symphonia's probe, use the detected codec to select the native decoder path.
-    let playback_path = downloaded_path.with_extension(addon_playback_extension(&probed.codec));
+    let playback_path = downloaded_path.with_extension(detected_media_container_extension(
+        &downloaded_path,
+        &probed.codec,
+    ));
     if playback_path != downloaded_path {
         if let Err(error) = fs::rename(&downloaded_path, &playback_path) {
             let _ = fs::remove_file(&downloaded_path);
@@ -860,10 +1255,14 @@ fn set_playback_volume(percent: u8) -> Result<(), String> {
 fn get_player_snapshot(
     coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
 ) -> Result<PlaybackSnapshot, String> {
-    coordinator
+    let snapshot = coordinator
         .lock()
         .map(|core| core.snapshot())
-        .map_err(|_| "Playback coordinator state is unavailable.".to_owned())
+        .map_err(|_| "Playback coordinator state is unavailable.".to_owned())?;
+    if matches!(snapshot.state, PlaybackState::Ended | PlaybackState::Failed) {
+        livethemusic_extractor::addon_dash::stop_progressive_dash();
+    }
+    Ok(snapshot)
 }
 
 /// Starts playback from a local file path. Metadata is supplied by the caller until the
@@ -887,6 +1286,7 @@ fn play_local_file(
         return Err("A native playback session is already active or stopping.".to_owned());
     }
 
+    livethemusic_extractor::addon_dash::stop_progressive_dash();
     let mut coordinator = coordinator
         .lock()
         .map_err(|_| "Playback coordinator state is unavailable.".to_owned())?;
@@ -948,6 +1348,7 @@ fn stop_playback(
         );
         return Err(error.to_string());
     }
+    livethemusic_extractor::addon_dash::stop_progressive_dash();
     Ok(())
 }
 
@@ -1084,12 +1485,61 @@ pub fn run() {
 mod tests {
     use super::{
         addon_codec_family, addon_initial_stream_tier, addon_playback_extension,
-        addon_quality_violation, is_supported_audio_file,
+        addon_quality_violation, addon_stream_is_decoy, addon_stream_tier_ladder,
+        is_supported_audio_file,
     };
     use std::path::Path;
 
     #[test]
-    fn addon_quality_selection_uses_one_metered_stream_tier() {
+    fn decoy_stream_detection_checks_the_selected_url_and_stream_url() {
+        use livethemusic_extractor::addon::AddonStream;
+        let decoy = AddonStream {
+            url: Some("https://definatelynagato.example/fake.mp3".into()),
+            data_url: Some("https://real-cdn.example/audio.flac".into()),
+            format: Some("flac".into()),
+            codec: Some("flac".into()),
+            quality: None,
+            sample_rate: None,
+            bit_depth: None,
+            bitrate: None,
+            manifest: None,
+            manifest_xml: None,
+            audio_mode: None,
+            encrypted: None,
+        };
+        assert!(addon_stream_is_decoy(&decoy));
+
+        let real = AddonStream {
+            url: Some("https://cdn.example/audio.flac".into()),
+            data_url: Some("https://cdn.example/audio.flac".into()),
+            ..decoy
+        };
+        assert!(!addon_stream_is_decoy(&real));
+    }
+
+    #[test]
+    fn unusable_decoy_retries_follow_the_legacy_quality_ladder() {
+        use livethemusic_extractor::addon::AddonQuality;
+        let tiers = addon_stream_tier_ladder(AddonQuality::Pcm24_192, false);
+        assert_eq!(
+            tiers
+                .iter()
+                .map(|tier| tier.as_stream_query_value())
+                .collect::<Vec<_>>(),
+            vec!["hi_res", "max", "lossless", "high", "low"]
+        );
+        let atmos = addon_stream_tier_ladder(AddonQuality::DolbyAtmos, true);
+        assert_eq!(
+            atmos
+                .iter()
+                .map(|tier| tier.as_stream_query_value())
+                .collect::<Vec<_>>(),
+            vec!["atmos", "hi_res", "max", "lossless", "high", "low"]
+        );
+    }
+
+    #[test]
+    fn addon_quality_selection_starts_at_the_legacy_tier() {
         use livethemusic_extractor::addon::AddonQuality;
         assert_eq!(
             addon_initial_stream_tier(AddonQuality::DolbyAtmos),
@@ -1126,36 +1576,15 @@ mod tests {
     }
 
     #[test]
-    fn selected_pcm_quality_is_enforced_against_probed_metadata() {
+    fn selected_pcm_quality_accepts_a_verified_downgrade_without_a_second_quota() {
         use livethemusic_extractor::addon::AddonQuality;
-        assert!(
-            addon_quality_violation(AddonQuality::Pcm24_96, "FLAC", Some(192_000), Some(24))
-                .is_some()
+        assert_eq!(
+            addon_quality_violation(AddonQuality::Pcm24_192, "FLAC", Some(44_100), Some(16),),
+            None
         );
-        assert!(
-            addon_quality_violation(AddonQuality::Pcm24_48, "FLAC", Some(96_000), Some(24))
-                .is_some()
-        );
-        assert!(
-            addon_quality_violation(AddonQuality::Pcm24_44_1, "FLAC", Some(44_100), Some(24))
-                .is_none()
-        );
-        assert!(
-            addon_quality_violation(AddonQuality::Pcm16_44_1, "FLAC", Some(44_100), Some(16))
-                .is_none()
-        );
-        // Legacy behavior treats the chosen tier as a ceiling; a lower master is playable.
-        assert!(
-            addon_quality_violation(AddonQuality::Pcm24_96, "FLAC", Some(44_100), Some(16))
-                .is_none()
-        );
-        assert!(
-            addon_quality_violation(AddonQuality::Mp3_320, "FLAC", Some(44_100), Some(24))
-                .is_some()
-        );
-        assert!(
-            addon_quality_violation(AddonQuality::Mp3_320, "MpegLayer3", Some(44_100), None)
-                .is_none()
+        assert_eq!(
+            addon_quality_violation(AddonQuality::Pcm24_96, "FLAC", Some(192_000), Some(24),),
+            None
         );
     }
 

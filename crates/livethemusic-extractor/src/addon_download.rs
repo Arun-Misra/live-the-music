@@ -19,6 +19,18 @@ pub fn download_to_file(
     generation: u64,
     current_generation: &AtomicU64,
 ) -> Result<u64, AddonError> {
+    download_to_file_with_progress(url, headers, output, generation, current_generation, |_| {})
+}
+
+#[cfg(windows)]
+pub fn download_to_file_with_progress(
+    url: &str,
+    headers: &[(String, String)],
+    output: &Path,
+    generation: u64,
+    current_generation: &AtomicU64,
+    mut on_progress: impl FnMut(u64),
+) -> Result<u64, AddonError> {
     use windows::{
         Win32::Networking::WinHttp::{
             WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS,
@@ -156,6 +168,7 @@ pub fn download_to_file(
     }
     let mut file = File::create(output)
         .map_err(|e| AddonError::Transport(format!("create media cache file: {e}")))?;
+    on_progress(0);
     let result = (|| {
         let mut total = 0u64;
         loop {
@@ -184,8 +197,10 @@ pub fn download_to_file(
                 break;
             }
             file.write_all(&chunk[..read as usize])
+                .and_then(|_| file.flush())
                 .map_err(|e| AddonError::Transport(format!("write media cache: {e}")))?;
             total = total.saturating_add(read as u64);
+            on_progress(total);
         }
         file.flush()
             .map_err(|e| AddonError::Transport(format!("flush media cache: {e}")))?;
@@ -208,6 +223,20 @@ pub fn download_to_file(
     _output: &Path,
     _generation: u64,
     _current_generation: &AtomicU64,
+) -> Result<u64, AddonError> {
+    Err(AddonError::Transport(
+        "Media download currently targets Windows.".into(),
+    ))
+}
+
+#[cfg(not(windows))]
+pub fn download_to_file_with_progress(
+    _url: &str,
+    _headers: &[(String, String)],
+    _output: &Path,
+    _generation: u64,
+    _current_generation: &AtomicU64,
+    _on_progress: impl FnMut(u64),
 ) -> Result<u64, AddonError> {
     Err(AddonError::Transport(
         "Media download currently targets Windows.".into(),
