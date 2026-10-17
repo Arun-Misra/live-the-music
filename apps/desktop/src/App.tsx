@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { getDesktopStatus, isDesktopRuntime, type DesktopStatus } from "./lib/desktop";
+import { getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones";
 
@@ -40,6 +40,7 @@ function Artwork({ track }: { track: Track }) {
 export default function App() {
   const desktop = isDesktopRuntime();
   const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const [playerSnapshot, setPlayerSnapshot] = useState<PlaybackSnapshot | null>(null);
   const [statusError, setStatusError] = useState("");
   const [activeNav, setActiveNav] = useState("Home");
   const [query, setQuery] = useState("");
@@ -50,7 +51,10 @@ export default function App() {
   const [volume, setVolume] = useState(72);
   const [toast, setToast] = useState("");
 
-  useEffect(() => { getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error))); }, []);
+  useEffect(() => {
+    getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error)));
+    getPlayerSnapshot().then(setPlayerSnapshot).catch((error: unknown) => setStatusError(String(error)));
+  }, []);
   useEffect(() => {
     if (!playing || desktop) return;
     const timer = window.setInterval(() => setProgress((value) => value >= 100 ? 0 : value + 0.12), 1000);
@@ -119,7 +123,7 @@ export default function App() {
         <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line"/> YOUR PERSONAL SOUNDTRACK</div><h1>{query ? "Search results" : heading}<span className="title-period">.</span></h1><p className="welcome-subtitle">{query ? "Matching “" + query + "” in sample tracks" : subtitle}</p></div><div className="welcome-date"><span className="date-dot"/> YOUR SPACE, YOUR PACE</div></section>
 
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
-          <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Playback engine</strong><p>{status?.playbackAvailable ? "Connected" : "The standalone audio POC is being developed separately. Desktop playback is not connected yet."}</p></div><span className="status-tag">IN PROGRESS</span></div>
+          <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Playback engine</strong><p>{status?.playbackAvailable ? "Connected" : "Native coordinator: " + (playerSnapshot?.state ?? "loading") + ". Audio output is not integrated yet."}</p></div><span className="status-tag">IN PROGRESS</span></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
           {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
         </section> : <>

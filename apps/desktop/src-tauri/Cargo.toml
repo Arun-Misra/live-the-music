@@ -14,4 +14,5 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
+livethemusic-player-core = { path = "../../../crates/player-core" }
 tauri = { version = "2", features = [] }

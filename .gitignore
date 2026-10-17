@@ -2,5 +2,6 @@
 **/node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/gen/
+crates/player-core/Cargo.lock
 **/*.tsbuildinfo
 *.flac

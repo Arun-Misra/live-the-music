@@ -119,9 +119,9 @@ Tauri IPC remains only the UI-to-Rust boundary. Do not expose arbitrary HTTP or 
 
 ## 5. Playback state model
 
-Proposed states: Idle, Resolving, Buffering, Playing, Paused, Seeking, Stopping, Ended, RecoveringDevice, Failed.
+The initial `crates/player-core` implementation now defines these states: Idle, Resolving, Buffering, Playing, Paused, Seeking, Stopping, Ended, RecoveringDevice, Failed. Its coordinator serializes state transitions, assigns a new session generation, rejects stale-session updates, clamps position to known duration, and carries a stable error code/stage/message. Six unit tests cover the initial contract.
 
-Transitions are serialized by the Rust playback coordinator. Each playback session has a monotonically changing session ID or equivalent generation token. Results from stale extraction/decoder sessions are discarded.
+This is the tested state-model foundation, not yet the live playback engine: the Tauri shell currently exposes a read-only snapshot command and remains unable to play audio. The eventual audio engine must drive this coordinator from actual decoder/output lifecycle events.
 
 Rules:
 - Pause is distinct from stop.
@@ -184,7 +184,7 @@ This is a target layout, not an instruction to create every directory immediatel
     ├── apps/
     │   └── desktop/                   Tauri + React + TypeScript shell
     ├── crates/
-    │   ├── livethemusic-core/             Playback coordinator, state, contracts
+    │   ├── player-core/                   Playback coordinator, state, contracts (initial crate)
     │   ├── livethemusic-audio/            WASAPI output and PCM queue
     │   ├── livethemusic-decoder/          Decoder/input abstraction
     │   └── livethemusic-extractor/        Native HTTP/providers/player-script runtime

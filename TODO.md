@@ -125,8 +125,8 @@ This file is the actionable task list. Keep task states current; do not mark a t
 
 - [x] Scaffold Tauri 2 + React + TypeScript under `apps/desktop/` in parallel with audio POC hardening; frontend production build and Windows Tauri release build both pass.
 - [x] Define the initial typed Tauri status command and frontend status contract; do not expose fake playback as native playback.
-- [ ] Expand the typed command/event interface after the reusable audio-core boundary is established.
-- [ ] Define a single authoritative playback state model.
+- [x] Expose the typed player snapshot through Tauri; expand playback commands/events only after the reusable audio-core boundary is established.
+- [x] Define the initial authoritative playback state/session model in `crates/player-core`; live audio-engine integration remains pending.
 - [x] Build the first app shell and navigation layout; native playback is intentionally not wired yet.
 - [~] Build searchable sample-track results and empty states; native loading/error states remain pending.
 - [~] Build the now-playing layout and preview-only controls; native playback remains disabled until integration.

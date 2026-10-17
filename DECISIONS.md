@@ -441,3 +441,27 @@ The audio POC has accumulated useful WASAPI, decoder, endpoint-notification, and
 - UI layout, navigation, sample-library presentation, accessibility, and styling can progress in parallel.
 - The initial shell scaffold is not considered build-verified until the frontend and Tauri dependencies are available and offline/build checks pass.
 - Dependency installation or network access requires separate explicit authorization.
+
+---
+
+## ADR-021 — Establish a reusable playback state core before wiring the engine
+
+**Status:** Accepted
+**Date:** 2026-10-17
+
+### Context
+
+The Tauri shell needs an authoritative native playback snapshot and stale-session protection before it can safely reflect actual decoder and device activity. The standalone audio POC is a CLI test harness and must not become the product backend by subprocess coupling.
+
+### Decision
+
+- Start a reusable Rust crate at `crates/player-core` for playback states, track metadata, structured errors, session generations, position tracking, and transition validation.
+- Expose a read-only `get_player_snapshot` Tauri command backed by this coordinator.
+- Keep playback unavailable until actual native audio integration drives the coordinator; a valid state model alone is not playback.
+- Keep `audio-poc/` independent while the native playback engine boundary is designed and extracted incrementally.
+
+### Consequences
+
+- The React UI can query a typed, native-owned state snapshot without owning playback truth.
+- Unit tests cover session staleness, transition validity, pause/resume, position clamping, error structure, and stop completion.
+- Actual decoder/output lifecycle integration and command/event design remain future work.

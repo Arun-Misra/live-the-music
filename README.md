@@ -54,6 +54,7 @@ This is a provisional architecture decision, not a claim that the stack automati
 - [x] Installed the approved dependencies, added a minimal LiveTheMusic Windows icon, built the release executable, and launched it successfully (window title: `LiveTheMusic`). Real audio playback is not integrated yet.
 - [ ] Complete the audio POC acceptance matrix before integrating real playback into the desktop shell or declaring production readiness.
 - [x] Installed and locked frontend and Tauri dependencies after explicit authorization; the React/TypeScript production build and Windows Tauri release build pass.
+- [x] Added `crates/player-core` with the initial typed playback state/session coordinator, six unit tests, and a read-only Tauri snapshot command. Real decoder/WASAPI playback is still not connected.
 
 The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. Native FLAC playback now completes on Realtek for exact-format stereo S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, and S24/192 kHz fixtures. The 44.1 kHz cases required the documented WASAPI exclusive event-buffer alignment retry; all five playback commands completed with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain unconfirmed. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.
 
