@@ -254,19 +254,31 @@ pub fn parse_manifest(body: &[u8]) -> Result<AddonManifest, AddonError> {
     check_size(body)?;
     serde_json::from_slice(body).map_err(|_| AddonError::InvalidResponse("manifest"))
 }
+
+/// Accepts both protocol shapes seen in the wild: a direct array of tracks and
+/// the older { "tracks": [...] } wrapper. Validate both identically.
 pub fn parse_search_response(body: &[u8]) -> Result<Vec<AddonTrack>, AddonError> {
     check_size(body)?;
-    let response: AddonSearchResponse =
+    let value: serde_json::Value =
         serde_json::from_slice(body).map_err(|_| AddonError::InvalidResponse("search"))?;
-    if response.tracks.len() > MAX_RESULTS
-        || response
-            .tracks
+    let tracks_value = match &value {
+        serde_json::Value::Array(_) => value,
+        serde_json::Value::Object(object) => object
+            .get("tracks")
+            .cloned()
+            .ok_or(AddonError::InvalidResponse("search"))?,
+        _ => return Err(AddonError::InvalidResponse("search")),
+    };
+    let tracks: Vec<AddonTrack> =
+        serde_json::from_value(tracks_value).map_err(|_| AddonError::InvalidResponse("search"))?;
+    if tracks.len() > MAX_RESULTS
+        || tracks
             .iter()
             .any(|track| track.id.trim().is_empty() || track.title.trim().is_empty())
     {
         return Err(AddonError::InvalidResponse("search"));
     }
-    Ok(response.tracks)
+    Ok(tracks)
 }
 pub fn parse_stream_response(body: &[u8]) -> Result<AddonStream, AddonError> {
     check_size(body)?;
@@ -466,6 +478,18 @@ mod tests {
                 .bit_depth,
             Some(24)
         );
+    }
+
+    #[test]
+    fn parses_live_direct_array_search_response() {
+        let tracks = parse_search_response(
+            br#"[{"id":"243648388","title":"Cure For Me","artist":"AURORA","album":"The Gods We Can Touch","duration":202,"format":"flac","audioQuality":"LOSSLESS","audioModes":["STEREO"],"atmos":null,"artworkURL":"https://example.invalid/art.jpg"}]"#,
+        )
+        .unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "243648388");
+        assert_eq!(tracks[0].artist, "AURORA");
+        assert_eq!(tracks[0].audio_quality.as_deref(), Some("LOSSLESS"));
     }
 
     #[test]
