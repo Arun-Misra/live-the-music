@@ -162,6 +162,13 @@ pub enum PlaybackOutputMode {
     ExplicitShared,
 }
 
+pub use media_decoder::LocalMediaMetadata;
+
+/// Inspect supported media metadata without opening an output device or decoding the full file.
+pub fn probe_local_file(path: &Path) -> Result<LocalMediaMetadata, String> {
+    media_decoder::probe_local_file(path)
+}
+
 /// Play one local media file using the existing POC decoder and WASAPI render loops.
 ///
 /// This blocking API reuses the existing render loops. Callers must run it off the UI thread;

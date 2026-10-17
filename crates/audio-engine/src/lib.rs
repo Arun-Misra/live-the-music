@@ -6,7 +6,7 @@
 //! those operations remain explicitly unsupported.
 
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         mpsc::{self, Receiver, Sender},
@@ -116,6 +116,11 @@ impl std::fmt::Display for EngineError {
 }
 
 impl std::error::Error for EngineError {}
+
+/// Probe local media metadata through the same decoder library used by the native backend.
+pub fn probe_local_file(path: &Path) -> Result<livethemusic_audio_poc::LocalMediaMetadata, String> {
+    livethemusic_audio_poc::probe_local_file(path)
+}
 
 /// Backend contract. Implementations own decoder/output resources on their worker thread.
 /// Methods must not forward decoded PCM through application IPC.

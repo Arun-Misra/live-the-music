@@ -57,6 +57,19 @@ export type AudioEngineStatus = {
   positionReportingAvailable: boolean;
 };
 
+export type LocalFileMetadata = {
+  codec: string;
+  sampleRateHz: number | null;
+  channels: number | null;
+  bitsPerSample: number | null;
+  durationMs: number | null;
+};
+
+export async function probeLocalFile(path: string): Promise<LocalFileMetadata> {
+  if (!isTauri()) throw new Error("Local-file metadata probing is available only in the desktop app.");
+  return invoke<LocalFileMetadata>("probe_local_file", { path });
+}
+
 export type PlayLocalFileRequest = {
   path: string;
   title: string;

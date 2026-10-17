@@ -6,6 +6,7 @@ use livethemusic_player_core::{
 };
 use serde::Serialize;
 use std::{
+    path::Path,
     sync::{Arc, Mutex},
     thread,
 };
@@ -63,6 +64,28 @@ fn get_audio_engine_status() -> AudioEngineStatus {
         pause_resume_available: true,
         position_reporting_available: true,
     }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LocalFileMetadata {
+    codec: String,
+    sample_rate_hz: Option<u32>,
+    channels: Option<u16>,
+    bits_per_sample: Option<u32>,
+    duration_ms: Option<u64>,
+}
+
+#[tauri::command]
+fn probe_local_file(path: String) -> Result<LocalFileMetadata, String> {
+    let metadata = livethemusic_audio_engine::probe_local_file(Path::new(&path))?;
+    Ok(LocalFileMetadata {
+        codec: metadata.codec,
+        sample_rate_hz: metadata.sample_rate_hz,
+        channels: metadata.channels,
+        bits_per_sample: metadata.bits_per_sample,
+        duration_ms: metadata.duration_ms,
+    })
 }
 
 #[tauri::command]
@@ -211,6 +234,7 @@ pub fn run() {
             get_desktop_status,
             get_audio_engine_status,
             get_player_snapshot,
+            probe_local_file,
             play_local_file,
             pause_playback,
             resume_playback,

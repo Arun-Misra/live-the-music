@@ -87,6 +87,77 @@ pub(crate) enum DecodeMessage {
     Error(String),
 }
 
+/// Metadata discovered by probing a local media file without decoding the full track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalMediaMetadata {
+    pub codec: String,
+    pub sample_rate_hz: Option<u32>,
+    pub channels: Option<u16>,
+    pub bits_per_sample: Option<u32>,
+    pub duration_ms: Option<u64>,
+}
+
+/// Probe the selected audio track without starting a decoder or output stream.
+pub(crate) fn probe_local_file(path: &Path) -> Result<LocalMediaMetadata, String> {
+    let metadata = std::fs::metadata(path)
+        .map_err(|error| format!("could not inspect input file: {error}"))?;
+    if !metadata.is_file() {
+        return Err("input path is not a regular file".to_string());
+    }
+    if metadata.len() > MAX_INPUT_BYTES {
+        return Err(format!(
+            "input file is {} bytes; limit is {MAX_INPUT_BYTES} bytes",
+            metadata.len()
+        ));
+    }
+
+    let file = File::open(path).map_err(|error| format!("could not open input file: {error}"))?;
+    let source = MediaSourceStream::new(Box::new(file), Default::default());
+    let mut hint = Hint::new();
+    if let Some(extension) = path.extension().and_then(|value| value.to_str()) {
+        hint.with_extension(extension);
+    }
+    let format_reader = get_probe()
+        .probe(
+            &hint,
+            source,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
+        .map_err(|error| format!("could not parse media container: {error}"))?;
+
+    let track = format_reader
+        .default_track(TrackType::Audio)
+        .ok_or_else(|| "input has no default audio track".to_string())?;
+    let codec_params = track
+        .codec_params
+        .as_ref()
+        .ok_or_else(|| "audio track has no codec parameters".to_string())?;
+    let audio_params = codec_params
+        .audio()
+        .ok_or_else(|| "selected track is not audio".to_string())?;
+
+    let duration_ms = track
+        .num_frames
+        .zip(audio_params.sample_rate)
+        .filter(|(_, sample_rate)| *sample_rate > 0)
+        .map(|(frames, sample_rate)| {
+            ((u128::from(frames) * 1_000) / u128::from(sample_rate)).min(u128::from(u64::MAX))
+                as u64
+        });
+
+    Ok(LocalMediaMetadata {
+        codec: format!("{:?}", audio_params.codec),
+        sample_rate_hz: audio_params.sample_rate,
+        channels: audio_params
+            .channels
+            .as_ref()
+            .map(|channels| channels.count().min(u16::MAX as usize) as u16),
+        bits_per_sample: audio_params.bits_per_sample,
+        duration_ms,
+    })
+}
+
 pub(crate) fn spawn_decoder(
     path: PathBuf,
 ) -> (
@@ -547,5 +618,32 @@ mod tests {
             result.is_err(),
             "decoder must exit with cancellation instead of remaining blocked"
         );
+    }
+}
+
+#[cfg(test)]
+mod metadata_probe_tests {
+    use super::probe_local_file;
+    use std::path::Path;
+
+    #[test]
+    fn probes_duration_and_source_format_from_flac_streaminfo() {
+        let info = probe_local_file(Path::new("test-assets/stereo-192k-s24.flac")).unwrap();
+        assert_eq!(info.sample_rate_hz, Some(192_000));
+        assert_eq!(info.channels, Some(2));
+        assert_eq!(info.bits_per_sample, Some(24));
+        assert_eq!(info.duration_ms, Some(2_000));
+    }
+
+    #[test]
+    fn probes_short_flac_duration_without_decoding_the_track() {
+        let info = probe_local_file(Path::new("test-assets/stereo-192k-s24-short.flac")).unwrap();
+        assert_eq!(info.duration_ms, Some(5));
+    }
+
+    #[test]
+    fn reports_missing_file_during_metadata_probe() {
+        let error = probe_local_file(Path::new("test-assets/does-not-exist.flac")).unwrap_err();
+        assert!(error.contains("could not inspect input file"));
     }
 }
