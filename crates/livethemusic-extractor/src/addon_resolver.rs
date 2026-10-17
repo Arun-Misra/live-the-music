@@ -454,23 +454,21 @@ fn normalize_text(value: &str) -> String {
     let mut output = String::with_capacity(value.len());
     for ch in value.chars() {
         match ch {
-            'æ' | 'Æ' => output.push_str("ae"),
-            'ß' | 'ẞ' => output.push_str("ss"),
             '\u{0300}'..='\u{036f}' => {}
             _ => {
                 let mapped = match ch {
                     'á' | 'à' | 'â' | 'ä' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' | 'Á' | 'À' | 'Â' | 'Ä'
                     | 'Ã' | 'Å' | 'Ā' | 'Ă' | 'Ą' => 'a',
                     'ç' | 'ć' | 'č' | 'Ç' | 'Ć' | 'Č' => 'c',
-                    'ď' | 'đ' | 'Ď' | 'Đ' => 'd',
+                    'ď' | 'Ď' => 'd',
                     'é' | 'è' | 'ê' | 'ë' | 'ē' | 'ė' | 'ę' | 'É' | 'È' | 'Ê' | 'Ë' | 'Ē' | 'Ė'
                     | 'Ę' => 'e',
                     'í' | 'ì' | 'î' | 'ï' | 'ī' | 'į' | 'Í' | 'Ì' | 'Î' | 'Ï' | 'Ī' | 'Į' => {
                         'i'
                     }
                     'ñ' | 'ń' | 'ň' | 'Ñ' | 'Ń' | 'Ň' => 'n',
-                    'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ø' | 'ō' | 'ő' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ'
-                    | 'Ø' | 'Ō' | 'Ő' => 'o',
+                    'ó' | 'ò' | 'ô' | 'ö' | 'õ' | 'ō' | 'ő' | 'Ó' | 'Ò' | 'Ô' | 'Ö' | 'Õ' | 'Ō'
+                    | 'Ő' => 'o',
                     'ś' | 'š' | 'ş' | 'Ś' | 'Š' | 'Ş' => 's',
                     'ť' | 'ț' | 'Ť' | 'Ț' => 't',
                     'ú' | 'ù' | 'û' | 'ü' | 'ū' | 'ů' | 'ű' | 'ų' | 'Ú' | 'Ù' | 'Û' | 'Ü' | 'Ū'
@@ -479,7 +477,7 @@ fn normalize_text(value: &str) -> String {
                     'ž' | 'ź' | 'ż' | 'Ž' | 'Ź' | 'Ż' => 'z',
                     other => other,
                 };
-                if mapped.is_alphanumeric() || mapped.is_whitespace() {
+                if mapped.is_ascii_alphanumeric() || mapped.is_whitespace() {
                     output.extend(mapped.to_lowercase());
                 } else {
                     output.push(' ');
@@ -746,6 +744,12 @@ mod tests {
         assert!(
             verified_match_score(&item, "Love Song Hindi", "Artist", Some(200), None).is_none()
         );
+    }
+
+    #[test]
+    fn normalize_text_matches_kotlin_ascii_only_fold() {
+        assert_eq!(normalize_text("Café 東京 Καλημέρα"), "cafe");
+        assert_eq!(normalize_text("Straße Æther Øresund"), "stra e ther resund");
     }
 
     #[test]
