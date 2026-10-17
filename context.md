@@ -146,10 +146,18 @@ Latest integration validation: audio POC library tests pass (42), existing CLI t
 1. Implement native YouTube Music stream resolution and descriptor selection, porting the existing app's tested anonymous client fallback strategy into Rust fixtures first; keep network/extraction out of the audio output loop. Do not add a JVM/extractor daemon or fetch dependencies without authorization.
 2. Manually test the native search UI against the live service when the user is ready; no live YouTube request has been made yet. Verify empty results, timeout, upstream HTTP errors, and cancellation/stale-result handling.
 3. Connect resolved YouTube streams to the native audio engine without mixing network work into render/decoder output loops; keep remote rows metadata-only until this works.
-4. Build the authoritative Rust queue and connect queue add/remove/reorder, next/previous, repeat/shuffle and end-of-stream transitions to native playback.
-5. Implement actual seek with decoder/session cancellation and stale-output rejection, then make progress scrubbing interactive.
-6. Perform a controlled desktop test for folder scanning and local-file start, pause, resume, stop, natural completion, and error display. Do not run the deferred 30-minute soak or change Windows audio settings.
-7. Add output-device/audio-mode settings and test endpoint removal/state/default-change behavior under a controlled hardware scenario; no deliberate hot-unplug test has yet been run. Later add embedded tags and persistent library roots.
+4. Perform a controlled desktop test for local-file start, pause, resume, seek, stop, volume/mute, previous/next, natural completion, auto-advance, and error display. The code is wired, but actual device playback/seek/volume behavior has not been manually verified in the desktop UI yet.
+5. Add output-device/audio-mode settings and test endpoint removal/state/default-change behavior under a controlled hardware scenario; no deliberate hot-unplug test has yet been run. Later add embedded tags and persistent library roots.
+
+### Current player transport implementation
+
+- Local-file play/pause/resume/stop remain connected to the native WASAPI playback session and authoritative snapshot.
+- Seek restarts the native decoder at a Symphonia time target, cancels the prior render session, translates the new WASAPI clock back to media time, clamps to known duration, and ignores stale clock ticks while the coordinator is in Seeking.
+- The footer progress track is now an interactive seek slider.
+- Previous/next and end-of-track auto-advance work from the local playback queue; when that queue is empty, the scanned local library is used as the playback list. Queue state is still React-owned, not yet a Rust-authoritative queue.
+- Volume/mute use per-app software gain in the native PCM output path. They do not change Windows system volume. At 100%, PCM bytes are left untouched; lower settings modify samples, so output is no longer bit-identical to source PCM.
+- Shuffle/repeat and keyboard transport shortcuts are intentionally not implemented.
+- Decoder seek tests, software-gain tests, player-core tests, Tauri tests, and the frontend production build passed after these changes. Hardware/UI verification is still required.
 
 Keep 32-bit FLAC deferred. Do not claim bit-perfect output or report playback position until those behaviors are actually measured and implemented.
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, cancelYouTubeSearch, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
+import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
 
-type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
+type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "stop" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "volumeMute" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -15,11 +15,13 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     more: <><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/></>,
     play: <path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none"/>,
     pause: <><path d="M8 5h3v14H8z" fill="currentColor" stroke="none"/><path d="M15 5h3v14h-3z" fill="currentColor" stroke="none"/></>,
+    stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none"/>,
     next: <><path d="m5 5 10 7-10 7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></>,
     previous: <><path d="m19 5-10 7 10 7z" fill="currentColor" stroke="none"/><path d="M5 5v14"/></>,
     shuffle: <><path d="m3 7 2 0c5 0 9 10 14 10h2"/><path d="m17 14 4 3-4 3"/><path d="M3 17h2c4 0 6-10 14-10h2"/><path d="m17 4 4 3-4 3"/></>,
     repeat: <><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></>,
     volume: <><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6"/></>,
+    volumeMute: <><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="m17 9 5 6m0-6-5 6"/></>,
     devices: <><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></>,
     clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
     arrow: <><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></>,
@@ -78,6 +80,10 @@ export default function App() {
   const [liked, setLiked] = useState<string[]>(["3"]);
   const [progress, setProgress] = useState(29);
   const [volume, setVolume] = useState(72);
+  const volumeBeforeMute = useRef(72);
+  const [scrubPositionMs, setScrubPositionMs] = useState<number | null>(null);
+  const scrubPositionRef = useRef<number | null>(null);
+  const lastAutoAdvanceSession = useRef<number>(0);
   const [toast, setToast] = useState("");
   const [queue, setQueue] = useState<Track[]>([]);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -86,6 +92,7 @@ export default function App() {
     getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error)));
     getAudioEngineStatus().then(setEngineStatus).catch((error: unknown) => setStatusError(String(error)));
     getPlayerSnapshot().then(setPlayerSnapshot).catch((error: unknown) => setStatusError(String(error)));
+    if (desktop) setPlaybackVolume(72).catch((error: unknown) => setStatusError(String(error)));
   }, []);
   useEffect(() => {
     if (!desktop) return;
@@ -183,6 +190,13 @@ export default function App() {
     return term ? base.filter((track) => (track.title + " " + track.artist + " " + track.album).toLowerCase().includes(term)) : base;
   }, [activeNav, desktop, liked, libraryTracks, localLibraryScan, query, youtubeTracks]);
 
+  useEffect(() => {
+    const activeTrackId = playerSnapshot?.track?.id;
+    if (!activeTrackId) return;
+    const libraryTrack = libraryTracks.find((track) => track.id === activeTrackId);
+    if (libraryTrack) setCurrent(libraryTrack);
+  }, [playerSnapshot?.track?.id, libraryTracks]);
+
   async function scanLibrary() {
     const rootPath = localLibraryPath.trim();
     if (!rootPath) {
@@ -205,12 +219,66 @@ export default function App() {
   }
 
   function addToQueue(track: Track) {
+    const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
+    if (desktop && !localTrack) {
+      setToast(track.id.startsWith("youtube:")
+        ? "YouTube streaming playback is not connected yet, so this result cannot be queued for playback."
+        : "Only real local-library files can be added to the desktop playback queue right now.");
+      return;
+    }
     setQueue((items) => [...items, track]);
-    setToast(track.id.startsWith("youtube:")
-      ? "Added to the UI queue. Stream resolution and native queue playback are not connected yet."
-      : localLibraryScan?.tracks.some((item) => item.path === track.id)
-        ? "Added to the UI queue. Queue-driven native playback is the next integration step."
-        : "Added to the sample queue. Demo tracks are illustrative.");
+    setToast(localTrack ? `Queued “${track.title}”.` : "Added to the preview queue.");
+  }
+
+  async function waitForPreviousSessionToStop() {
+    const currentSnapshot = playerSnapshot ?? await getPlayerSnapshot();
+    if (currentSnapshot.sessionId === 0 || !["playing", "paused", "buffering", "seeking", "recovering_device", "stopping"].includes(currentSnapshot.state)) {
+      return;
+    }
+    if (currentSnapshot.state !== "stopping") {
+      await stopPlayback(currentSnapshot.sessionId);
+    }
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      await new Promise((resolve) => window.setTimeout(resolve, 100));
+      const snapshot = await getPlayerSnapshot();
+      setPlayerSnapshot(snapshot);
+      if (snapshot.sessionId === 0 || ["ended", "failed", "idle"].includes(snapshot.state)) return;
+    }
+    throw new Error("The previous track is still stopping. Try again in a moment.");
+  }
+
+  async function playLocalLibraryTrack(track: Track) {
+    const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
+    if (!localTrack) {
+      setToast("This track is not a playable local file.");
+      return;
+    }
+    if (!desktop) {
+      setToast("Open the desktop app to play files from your local library.");
+      return;
+    }
+    setNativeActionBusy(true);
+    try {
+      await waitForPreviousSessionToStop();
+      const snapshot = await playLocalFile({
+        path: localTrack.path,
+        title: localTrack.title,
+        artist: localTrack.artist,
+        album: localTrack.album,
+        durationMs: localTrack.durationMs,
+        outputMode: "prefer_exclusive",
+      });
+      setPlayerSnapshot(snapshot);
+      setCurrent(track);
+      setProgress(0);
+      setScrubPositionMs(null);
+      scrubPositionRef.current = null;
+      setToast(`Playing “${localTrack.title}”.`);
+    } catch (error) {
+      setToast(String(error));
+    } finally {
+      setNativeActionBusy(false);
+    }
   }
 
   async function chooseTrack(track: Track) {
@@ -223,39 +291,60 @@ export default function App() {
     }
     const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
     if (localTrack) {
-      if (!desktop) {
-        setToast("Open the desktop app to play files from your local library.");
-        return;
-      }
-      setNativeActionBusy(true);
-      try {
-        const snapshot = await playLocalFile({
-          path: localTrack.path,
-          title: localTrack.title,
-          artist: localTrack.artist,
-          album: localTrack.album,
-          durationMs: localTrack.durationMs,
-          outputMode: "prefer_exclusive",
-        });
-        setPlayerSnapshot(snapshot);
-        setToast("Starting local library track.");
-      } catch (error) {
-        setToast(String(error));
-      } finally {
-        setNativeActionBusy(false);
+      await playLocalLibraryTrack(track);
+      return;
+    }
+    if (desktop) {
+      setToast("Native playback needs a real local audio file; illustrative sample tracks do not contain audio.");
+    } else {
+      setPlaying(true);
+      setToast("Preview state only — no audio is being output.");
+    }
+  }
+
+  async function playQueueOffset(offset: -1 | 1) {
+    const source = desktop
+      ? (queue.length > 0 ? queue.filter((track) => localLibraryScan?.tracks.some((item) => item.path === track.id)) : libraryTracks)
+      : (queue.length > 0 ? queue : demoTracks);
+    if (source.length === 0) {
+      setToast(desktop ? "Scan your music folder or add local tracks to the queue first." : "The queue is empty.");
+      return;
+    }
+    const currentIndex = source.findIndex((track) => track.id === current.id || (desktop && track.id === playerSnapshot?.track?.id));
+    const nextIndex = currentIndex < 0
+      ? (offset > 0 ? 0 : source.length - 1)
+      : (currentIndex + offset + source.length) % source.length;
+    await chooseTrack(source[nextIndex]);
+  }
+
+  useEffect(() => {
+    if (!desktop || playerSnapshot?.state !== "ended" || playerSnapshot.sessionId === 0) return;
+    if (lastAutoAdvanceSession.current === playerSnapshot.sessionId) return;
+    const source = queue.length > 0
+      ? queue.filter((track) => localLibraryScan?.tracks.some((item) => item.path === track.id))
+      : libraryTracks;
+    const currentIsQueued = source.some((track) => track.id === current.id);
+    if (source.length === 0 || (source.length === 1 && currentIsQueued)) return;
+    lastAutoAdvanceSession.current = playerSnapshot.sessionId;
+    void playQueueOffset(1);
+  }, [desktop, playerSnapshot?.state, playerSnapshot?.sessionId, queue, libraryTracks, localLibraryScan, current.id]);
+
+  async function previewControl(action: string) {
+    if (desktop) {
+      if (action === "next" || action === "previous") {
+        await playQueueOffset(action === "next" ? 1 : -1);
+      } else if (action === "toggle") {
+        await toggleNativePauseResume();
+      } else if (action === "shuffle" || action === "repeat") {
+        setToast("Shuffle and repeat modes are not implemented yet.");
       }
       return;
     }
-    if (desktop) { setPlaying(false); setToast("Native playback is not connected to illustrative sample tracks."); }
-    else { setPlaying(true); setToast("Preview state only — no audio is being output."); }
-  }
-  function previewControl(action: string) {
-    if (desktop) { setToast("Playback controls will connect when the standalone audio engine is integrated."); return; }
     if (action === "toggle") setPlaying((value) => !value);
     if (action === "next" || action === "previous") {
       const index = demoTracks.findIndex((track) => track.id === current.id);
       const offset = action === "next" ? 1 : -1;
-      chooseTrack(demoTracks[(index + offset + demoTracks.length) % demoTracks.length]);
+      await chooseTrack(demoTracks[(index + offset + demoTracks.length) % demoTracks.length]);
     }
     if (action === "shuffle" || action === "repeat") setToast("This control is a UI preview only.");
   }
@@ -290,6 +379,16 @@ export default function App() {
         outputMode: "prefer_exclusive",
       });
       setPlayerSnapshot(snapshot);
+      const title = filename.replace(/\.[^.]+$/, "");
+      setCurrent({
+        id: path,
+        title,
+        artist: "Local file",
+        album: "Local file",
+        duration: formatMediaDuration(metadata.durationMs),
+        color: "slate",
+        initials: title.trim().charAt(0).toUpperCase() || "♪",
+      });
       const durationLabel = metadata.durationMs == null ? "duration unavailable" : formatPlaybackTime(metadata.durationMs);
       setToast(`Native playback request accepted · ${durationLabel} · ${metadata.sampleRateHz ?? "?"} Hz`);
     } catch (error) {
@@ -313,15 +412,32 @@ export default function App() {
   }
 
   async function toggleNativePauseResume() {
-    if (!playerSnapshot || playerSnapshot.sessionId === 0) return;
+    if (!playerSnapshot || playerSnapshot.sessionId === 0) {
+      if (localFilePath.trim() && current.id === localFilePath.trim()) {
+        await startLocalPlayback();
+      } else if (current.id.startsWith("youtube:")) {
+        setToast("YouTube streaming playback is not connected yet.");
+      } else if (localLibraryScan?.tracks.some((track) => track.path === current.id)) {
+        await chooseTrack(current);
+      } else {
+        setToast("Choose a local file or a track from Your library to start playback.");
+      }
+      return;
+    }
     setNativeActionBusy(true);
     try {
       if (playerSnapshot.state === "playing") {
         await pausePlayback(playerSnapshot.sessionId);
-        setToast("Pause requested. The native render thread will apply it at the next WASAPI event.");
       } else if (playerSnapshot.state === "paused") {
         await resumePlayback(playerSnapshot.sessionId);
-        setToast("Resume requested.");
+      } else if (playerSnapshot.state === "ended" || playerSnapshot.state === "failed") {
+        if (localLibraryScan?.tracks.some((track) => track.path === current.id)) {
+          await chooseTrack(current);
+        } else if (localFilePath.trim() && current.id === localFilePath.trim()) {
+          await startLocalPlayback();
+        } else {
+          setToast("Choose a local file to start playback again.");
+        }
       }
     } catch (error) {
       setToast(String(error));
@@ -330,12 +446,44 @@ export default function App() {
     }
   }
 
+  function handleVolumeChange(value: number) {
+    const next = Math.min(100, Math.max(0, Math.round(value)));
+    setVolume(next);
+    if (next > 0) volumeBeforeMute.current = next;
+    if (desktop) {
+      void setPlaybackVolume(next).catch((error: unknown) => setToast(String(error)));
+    }
+  }
+
+  function toggleMute() {
+    const next = volume > 0 ? 0 : (volumeBeforeMute.current || 72);
+    if (volume > 0) volumeBeforeMute.current = volume;
+    handleVolumeChange(next);
+  }
+
+  async function commitSeek() {
+    const target = scrubPositionRef.current;
+    if (target == null || !playerSnapshot || playerSnapshot.sessionId === 0) return;
+    setNativeActionBusy(true);
+    try {
+      await seekPlayback(playerSnapshot.sessionId, target);
+      setToast(`Seeking to ${formatPlaybackTime(target)}.`);
+    } catch (error) {
+      setToast(String(error));
+    } finally {
+      scrubPositionRef.current = null;
+      setScrubPositionMs(null);
+      setNativeActionBusy(false);
+    }
+  }
+
   const nativeTrackActive = Boolean(desktop && playerSnapshot?.track && playerSnapshot.sessionId !== 0);
   const nativePositionMs = nativeTrackActive ? playerSnapshot?.positionMs ?? 0 : 0;
   const nativeDurationMs = nativeTrackActive ? playerSnapshot?.durationMs ?? null : null;
-  const nativeProgress = nativeDurationMs != null && nativeDurationMs > 0
-    ? Math.min(100, (nativePositionMs / nativeDurationMs) * 100)
-    : 0;
+  const displayedPositionMs = scrubPositionMs ?? nativePositionMs;
+  const transportIsPlaying = desktop ? playerSnapshot?.state === "playing" : playing;
+  const canSkipTracks = desktop ? (queue.length > 0 || libraryTracks.length > 0) : true;
+  const canStopNative = Boolean(desktop && playerSnapshot && ["buffering", "playing", "paused", "seeking", "recovering_device"].includes(playerSnapshot.state));
 
   const heading = activeNav === "Home" ? "Good afternoon" : activeNav;
   const subtitle = activeNav === "Home" ? "A little space for your next favourite." : activeNav === "Liked songs" ? "The tracks you've kept close." : activeNav === "Your library" ? "Your music, all in one place." : activeNav === "Radio" ? "A thread to follow wherever it leads." : "Find something that feels like you.";
@@ -373,7 +521,7 @@ export default function App() {
 
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Native playback engine</strong><p>{status?.playbackAvailable ? "WASAPI + Symphonia backend connected. State: " + (playerSnapshot?.state ?? "loading") + "." : "Native playback is available only in the desktop runtime."}</p><p>{engineStatus?.pauseResumeAvailable ? "Pause and resume available." : "Pause/resume integration is still in progress."} {engineStatus?.positionReportingAvailable ? "Position reporting available." : "Position reporting is not connected yet."}</p></div><span className={"status-tag " + (status?.playbackAvailable ? "status-tag--ready" : "")}>{status?.playbackAvailable ? "CONNECTED" : "PREVIEW"}</span></div>
-          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="text-button" onClick={browseLocalFile} disabled={!desktop || nativeActionBusy}>Browse…</button><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","stopping"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
+          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="text-button" onClick={browseLocalFile} disabled={!desktop || nativeActionBusy}>Browse…</button><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
           {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
         </section> : <>
@@ -417,12 +565,12 @@ export default function App() {
 
     <footer className="player-bar">
       <div className="now-playing"><Artwork track={current}/><div className="now-playing-copy"><strong>{desktop && playerSnapshot?.track ? playerSnapshot.track.title : current.title}</strong><span>{desktop && playerSnapshot?.track ? playerSnapshot.track.artist : current.artist}</span></div><button className={"like-button now-playing-like " + (liked.includes(current.id) ? "is-liked" : "")} aria-label="Like current track" onClick={() => setLiked((items) => items.includes(current.id) ? items.filter((id) => id !== current.id) : [...items,current.id])}><Icon name="heart" size={16}/></button></div>
-      <div className="player-center"><div className="player-controls"><button className="player-secondary" aria-label="Shuffle" onClick={() => previewControl("shuffle")}><Icon name="shuffle" size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => previewControl("previous")}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={playing ? "Pause preview" : "Play preview"} onClick={() => previewControl("toggle")} disabled={desktop}><Icon name={playing ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => previewControl("next")}><Icon name="next" size={19}/></button><button className="player-secondary" aria-label="Repeat" onClick={() => previewControl("repeat")}><Icon name="repeat" size={17}/></button></div>
-        <div className="progress-row"><span>{desktop ? (nativeTrackActive ? formatPlaybackTime(nativePositionMs) : "—:—") : playing ? formatPlaybackTime(72_000) : "0:00"}</span><div className="progress-track" role="progressbar" aria-label={desktop ? "Native playback progress" : "Demo track progress"} aria-valuenow={desktop ? nativeProgress : progress} aria-valuemin={0} aria-valuemax={100}><div className="progress-fill" style={{width: desktop ? nativeProgress + "%" : progress + "%"}}/><span className="progress-thumb" style={{left: desktop ? nativeProgress + "%" : progress + "%"}}/></div><span>{desktop ? (nativeDurationMs == null ? "—:—" : formatPlaybackTime(nativeDurationMs)) : current.duration}</span></div>
+      <div className="player-center"><div className="player-controls"><button className="player-secondary" aria-label={desktop ? "Stop playback" : "Shuffle"} title={desktop ? "Stop playback" : "Shuffle"} onClick={() => desktop ? void stopNativePlayback() : void previewControl("shuffle")} disabled={desktop ? (!canStopNative || nativeActionBusy) : false}><Icon name={desktop ? "stop" : "shuffle"} size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => void previewControl("previous")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={transportIsPlaying ? "Pause playback" : "Play playback"} onClick={() => void previewControl("toggle")} disabled={nativeActionBusy}><Icon name={transportIsPlaying ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => void previewControl("next")} disabled={nativeActionBusy || (desktop && !canSkipTracks)}><Icon name="next" size={19}/></button><button className="player-secondary" aria-label="Repeat (not implemented)" title="Repeat is not implemented yet" onClick={() => void previewControl("repeat")} disabled={desktop}><Icon name="repeat" size={17}/></button></div>
+        <div className="progress-row"><span>{desktop ? (nativeTrackActive ? formatPlaybackTime(displayedPositionMs) : "—:—") : playing ? formatPlaybackTime(72_000) : "0:00"}</span><div className="progress-track"><div className="progress-fill" style={{width: desktop ? (nativeDurationMs ? Math.min(100, displayedPositionMs / nativeDurationMs * 100) : 0) + "%" : progress + "%"}}/><span className="progress-thumb" style={{left: desktop ? (nativeDurationMs ? Math.min(100, displayedPositionMs / nativeDurationMs * 100) : 0) + "%" : progress + "%"}}/>{desktop && <input className="progress-seek-input" type="range" min="0" max={nativeDurationMs ?? 0} step="250" value={Math.min(nativeDurationMs ?? 0, displayedPositionMs)} aria-label="Seek playback position" disabled={!nativeTrackActive || !playerSnapshot || !["playing", "paused"].includes(playerSnapshot.state) || nativeDurationMs == null || nativeDurationMs <= 0 || nativeActionBusy} onChange={(event) => { const value = Number(event.currentTarget.value); scrubPositionRef.current = value; setScrubPositionMs(value); }} onPointerUp={() => void commitSeek()} onPointerCancel={() => { scrubPositionRef.current = null; setScrubPositionMs(null); }} onKeyUp={() => void commitSeek()}/>}</div><span>{desktop ? (nativeDurationMs == null ? "—:—" : formatPlaybackTime(nativeDurationMs)) : current.duration}</span></div>
       </div>
-      <div className="player-right"><span className={"audio-state " + (desktop && !status?.playbackAvailable ? "audio-state--pending" : "")}><span/>{desktop ? (playerSnapshot?.state === "playing" ? "Playing" : playerSnapshot?.state === "paused" ? "Paused" : playerSnapshot?.state === "buffering" ? "Buffering" : playerSnapshot?.state === "stopping" ? "Stopping" : playerSnapshot?.state === "failed" ? "Playback failed" : playerSnapshot?.state === "ended" ? "Ended" : "Local playback") : "Preview only"}</span><button className={"player-secondary queue-toggle " + (queueOpen ? "is-active" : "")} aria-label={"Open sample queue, " + queue.length + " tracks"} aria-expanded={queueOpen} onClick={() => setQueueOpen((open) => !open)}><Icon name="queue" size={17}/>{queue.length > 0 && <span className="queue-count">{queue.length}</span>}</button><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><Icon name="volume" size={17}/><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} aria-label="Preview volume control" disabled={desktop}/></div>
+      <div className="player-right"><span className={"audio-state " + (desktop && !status?.playbackAvailable ? "audio-state--pending" : "")}><span/>{desktop ? (playerSnapshot?.state === "playing" ? "Playing" : playerSnapshot?.state === "paused" ? "Paused" : playerSnapshot?.state === "seeking" ? "Seeking" : playerSnapshot?.state === "buffering" ? "Buffering" : playerSnapshot?.state === "stopping" ? "Stopping" : playerSnapshot?.state === "failed" ? "Playback failed" : playerSnapshot?.state === "ended" ? "Ended" : "Local playback") : "Preview only"}</span><button className={"player-secondary queue-toggle " + (queueOpen ? "is-active" : "")} aria-label={"Open playback queue, " + queue.length + " tracks"} aria-expanded={queueOpen} onClick={() => setQueueOpen((open) => !open)}><Icon name="queue" size={17}/>{queue.length > 0 && <span className="queue-count">{queue.length}</span>}</button><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><button className="player-secondary" aria-label={volume === 0 ? "Unmute playback" : "Mute playback"} title={volume === 0 ? "Unmute" : "Mute"} onClick={toggleMute}><Icon name={volume === 0 ? "volumeMute" : "volume"} size={17}/></button><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Playback volume"/></div>
     </footer>
-    {queueOpen && <aside className="queue-panel" aria-label="Sample playback queue"><div className="queue-panel-header"><div><span className="eyebrow">PREVIEW ONLY</span><h2>Up next <span>{queue.length}</span></h2></div><button className="icon-button icon-button--small" aria-label="Close queue" onClick={() => setQueueOpen(false)}>×</button></div><p className="queue-panel-note">Illustrative queue · not connected to native playback</p>{queue.length === 0 ? <div className="queue-empty"><Icon name="queue" size={22}/><strong>Your queue is clear</strong><span>Add tracks with the + button in the collection.</span></div> : <div className="queue-list">{queue.map((track, index) => <div className="queue-row" key={track.id + "-" + index}><Artwork track={track}/><div className="queue-row-copy"><strong>{track.title}</strong><span>{track.artist}</span></div><button className="queue-remove-button" aria-label={"Remove " + track.title + " from sample queue"} onClick={() => setQueue((items) => items.filter((_, itemIndex) => itemIndex !== index))}>×</button></div>)}</div>}<div className="queue-panel-footer"><button className="text-button" onClick={() => setQueue([])} disabled={queue.length === 0}>Clear queue</button><span>Sample data only</span></div></aside>}
+    {queueOpen && <aside className="queue-panel" aria-label="Playback queue"><div className="queue-panel-header"><div><span className="eyebrow">{desktop ? "LOCAL PLAYBACK" : "PREVIEW ONLY"}</span><h2>Up next <span>{queue.length}</span></h2></div><button className="icon-button icon-button--small" aria-label="Close queue" onClick={() => setQueueOpen(false)}>×</button></div><p className="queue-panel-note">{desktop ? "Queue controls play scanned local audio files. YouTube stream playback is not connected yet." : "Illustrative queue · preview only"}</p>{queue.length === 0 ? <div className="queue-empty"><Icon name="queue" size={22}/><strong>Your queue is clear</strong><span>Add playable tracks with the + button in the collection.</span></div> : <div className="queue-list">{queue.map((track, index) => <div className="queue-row" key={track.id + "-" + index}><Artwork track={track}/><button className="queue-row-copy" onClick={() => void chooseTrack(track)}><strong>{track.title}</strong><span>{track.artist}</span></button><button className="queue-remove-button" aria-label={"Remove " + track.title + " from queue"} onClick={() => setQueue((items) => items.filter((_, itemIndex) => itemIndex !== index))}>×</button></div>)}</div>}<div className="queue-panel-footer"><button className="text-button" onClick={() => setQueue([])} disabled={queue.length === 0}>Clear queue</button><span>{desktop ? "Local files" : "Sample data"}</span></div></aside>}
     {toast && <div className="toast" role="status"><span className="toast-dot"/>{toast}</div>}
   </div>;
 }

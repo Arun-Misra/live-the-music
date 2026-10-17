@@ -1,9 +1,9 @@
 //! Stable contract between the application coordinator and native audio backends.
 //!
 //! This crate contains no Tauri types and never transports PCM over IPC. The native
-//! backend below adapts the existing WASAPI + Symphonia POC; it does not duplicate it.
-//! Until the POC exposes controllable render-loop pause/resume and position callbacks,
-//! those operations remain explicitly unsupported.
+//! backend adapts the existing WASAPI + Symphonia POC and keeps PCM in-process. It
+//! exposes session-scoped play/pause/resume/stop/seek, native-clock positions, and
+//! per-application software gain without changing Windows system volume.
 
 use std::{
     path::{Path, PathBuf},
@@ -26,6 +26,7 @@ pub struct LocalTrackRequest {
     pub path: PathBuf,
     pub endpoint_id: Option<String>,
     pub output_mode: OutputMode,
+    pub start_position_ms: u64,
 }
 
 impl LocalTrackRequest {
@@ -59,6 +60,7 @@ pub enum EngineCommand {
     Pause { session_id: u64 },
     Resume { session_id: u64 },
     Stop { session_id: u64 },
+    Seek { session_id: u64, position_ms: u64 },
     Shutdown,
 }
 
@@ -117,6 +119,11 @@ impl std::fmt::Display for EngineError {
 
 impl std::error::Error for EngineError {}
 
+/// Set per-application software gain without changing the Windows endpoint volume.
+pub fn set_playback_volume_percent(percent: u8) {
+    livethemusic_audio_poc::set_playback_volume_percent(percent);
+}
+
 /// Probe local media metadata through the same decoder library used by the native backend.
 pub fn probe_local_file(path: &Path) -> Result<livethemusic_audio_poc::LocalMediaMetadata, String> {
     livethemusic_audio_poc::probe_local_file(path)
@@ -129,12 +136,15 @@ pub trait AudioBackend: Send + 'static {
     fn pause(&mut self, session_id: u64) -> Result<(), EngineError>;
     fn resume(&mut self, session_id: u64) -> Result<(), EngineError>;
     fn stop(&mut self, session_id: u64) -> Result<(), EngineError>;
+    fn seek(&mut self, session_id: u64, position_ms: u64) -> Result<(), EngineError>;
 }
 
 #[derive(Debug, Clone, Copy)]
 struct ActiveSession {
     session_id: u64,
     stop_requested: bool,
+    seek_position_ms: Option<u64>,
+    paused: bool,
 }
 
 /// Async adapter over the already-tested audio POC. One output session is permitted at a
@@ -193,6 +203,8 @@ impl AudioBackend for NativeAudioBackend {
             *active = Some(ActiveSession {
                 session_id: request.session_id,
                 stop_requested: false,
+                seek_position_ms: None,
+                paused: false,
             });
         }
 
@@ -206,6 +218,7 @@ impl AudioBackend for NativeAudioBackend {
         let session_id = request.session_id;
         let path = request.path;
         let endpoint_id = request.endpoint_id;
+        let initial_position_ms = request.start_position_ms;
         let output_mode = match request.output_mode {
             OutputMode::PreferExclusive => {
                 livethemusic_audio_poc::PlaybackOutputMode::PreferExclusive
@@ -218,75 +231,110 @@ impl AudioBackend for NativeAudioBackend {
         let spawn_result = thread::Builder::new()
             .name(format!("native-audio-session-{session_id}"))
             .spawn(move || {
-                let observer_tx = tx.clone();
-                let observer = Arc::new(move |event| match event {
-                    livethemusic_audio_poc::PlaybackEvent::Started {
-                        sample_rate_hz,
-                        channels,
-                    } => {
-                        let _ = observer_tx.send(EngineEvent::Started {
-                            session_id,
+                let mut start_position_ms = initial_position_ms;
+                loop {
+                    livethemusic_audio_poc::reset_playback_cancel();
+                    let pending_seek = active.lock().ok().and_then(|mut current| {
+                        current
+                            .as_mut()
+                            .filter(|session| session.session_id == session_id)
+                            .and_then(|session| session.seek_position_ms.take())
+                    });
+                    if let Some(target) = pending_seek {
+                        start_position_ms = target;
+                        let _ = tx.send(EngineEvent::Buffering { session_id });
+                        continue;
+                    }
+                    let paused_at_seek = active
+                        .lock()
+                        .ok()
+                        .and_then(|current| current.as_ref().map(|session| session.paused))
+                        .unwrap_or(false);
+                    if paused_at_seek {
+                        livethemusic_audio_poc::request_playback_pause();
+                    }
+
+                    let observer_tx = tx.clone();
+                    let observer = Arc::new(move |event| match event {
+                        livethemusic_audio_poc::PlaybackEvent::Started {
                             sample_rate_hz,
                             channels,
-                        });
-                    }
-                    livethemusic_audio_poc::PlaybackEvent::Position { position_ms } => {
-                        let _ = observer_tx.send(EngineEvent::Position {
-                            session_id,
-                            position_ms,
-                        });
-                    }
-                    livethemusic_audio_poc::PlaybackEvent::Paused => {
-                        let _ = observer_tx.send(EngineEvent::Paused { session_id });
-                    }
-                    livethemusic_audio_poc::PlaybackEvent::Resumed => {
-                        let _ = observer_tx.send(EngineEvent::Resumed { session_id });
-                    }
-                });
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    livethemusic_audio_poc::play_local_file_with_observer(
-                        &path,
-                        endpoint_id.as_deref(),
-                        output_mode,
-                        observer,
-                    )
-                }))
-                .unwrap_or_else(|_| Err("native playback worker panicked".to_string()));
+                        } => {
+                            let _ = observer_tx.send(EngineEvent::Started {
+                                session_id,
+                                sample_rate_hz,
+                                channels,
+                            });
+                        }
+                        livethemusic_audio_poc::PlaybackEvent::Position { position_ms } => {
+                            let _ = observer_tx.send(EngineEvent::Position {
+                                session_id,
+                                position_ms: start_position_ms.saturating_add(position_ms),
+                            });
+                        }
+                        livethemusic_audio_poc::PlaybackEvent::Paused => {
+                            let _ = observer_tx.send(EngineEvent::Paused { session_id });
+                        }
+                        livethemusic_audio_poc::PlaybackEvent::Resumed => {
+                            let _ = observer_tx.send(EngineEvent::Resumed { session_id });
+                        }
+                    });
 
-                let stop_requested = if let Ok(mut current) = active.lock() {
-                    if current
-                        .as_ref()
-                        .is_some_and(|session| session.session_id == session_id)
-                    {
-                        let requested = current
-                            .as_ref()
-                            .is_some_and(|session| session.stop_requested);
-                        *current = None;
-                        requested
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        livethemusic_audio_poc::play_local_file_from_with_observer(
+                            &path,
+                            endpoint_id.as_deref(),
+                            output_mode,
+                            start_position_ms,
+                            observer,
+                        )
+                    }))
+                    .unwrap_or_else(|_| Err("native playback worker panicked".to_string()));
+
+                    let next = if let Ok(mut current) = active.lock() {
+                        if let Some(session) = current
+                            .as_mut()
+                            .filter(|session| session.session_id == session_id)
+                        {
+                            if let Some(target) = session.seek_position_ms.take() {
+                                Some(Ok((target, session.paused)))
+                            } else {
+                                let stopped = session.stop_requested;
+                                *current = None;
+                                Some(Err((stopped, result)))
+                            }
+                        } else {
+                            None
+                        }
                     } else {
-                        false
-                    }
-                } else {
-                    false
-                };
+                        None
+                    };
 
-                let terminal = if stop_requested {
-                    EngineEvent::Stopped { session_id }
-                } else {
-                    match result {
-                        Ok(()) => EngineEvent::Ended { session_id },
-                        Err(message) => {
+                    match next {
+                        Some(Ok((target, _paused))) => {
+                            start_position_ms = target;
+                            let _ = tx.send(EngineEvent::Buffering { session_id });
+                            continue;
+                        }
+                        Some(Err((true, _))) => {
+                            let _ = tx.send(EngineEvent::Stopped { session_id });
+                        }
+                        Some(Err((false, Ok(())))) => {
+                            let _ = tx.send(EngineEvent::Ended { session_id });
+                        }
+                        Some(Err((false, Err(message)))) => {
                             eprintln!("Native playback session {session_id} failed: {message}");
-                            EngineEvent::Failed {
+                            let _ = tx.send(EngineEvent::Failed {
                                 session_id,
                                 code: "native_playback_failed".into(),
                                 stage: "wasapi_playback".into(),
                                 message,
-                            }
+                            });
                         }
+                        None => {}
                     }
-                };
-                let _ = tx.send(terminal);
+                    break;
+                }
             });
 
         if let Err(error) = spawn_result {
@@ -310,13 +358,41 @@ impl AudioBackend for NativeAudioBackend {
     }
 
     fn pause(&mut self, session_id: u64) -> Result<(), EngineError> {
-        self.require_active_session(session_id)?;
+        {
+            let mut active = self
+                .active
+                .lock()
+                .map_err(|_| EngineError::BackendUnavailable)?;
+            let session = active
+                .as_mut()
+                .filter(|session| session.session_id == session_id)
+                .ok_or_else(|| {
+                    EngineError::InvalidRequest(format!(
+                        "session {session_id} is not the active native playback session"
+                    ))
+                })?;
+            session.paused = true;
+        }
         livethemusic_audio_poc::request_playback_pause();
         Ok(())
     }
 
     fn resume(&mut self, session_id: u64) -> Result<(), EngineError> {
-        self.require_active_session(session_id)?;
+        {
+            let mut active = self
+                .active
+                .lock()
+                .map_err(|_| EngineError::BackendUnavailable)?;
+            let session = active
+                .as_mut()
+                .filter(|session| session.session_id == session_id)
+                .ok_or_else(|| {
+                    EngineError::InvalidRequest(format!(
+                        "session {session_id} is not the active native playback session"
+                    ))
+                })?;
+            session.paused = false;
+        }
         livethemusic_audio_poc::request_playback_resume();
         Ok(())
     }
@@ -339,28 +415,38 @@ impl AudioBackend for NativeAudioBackend {
                 )));
             }
             session.stop_requested = true;
+            session.seek_position_ms = None;
         }
         livethemusic_audio_poc::request_playback_cancel();
         Ok(())
     }
-}
 
-impl NativeAudioBackend {
-    fn require_active_session(&self, session_id: u64) -> Result<(), EngineError> {
-        let active = self
-            .active
-            .lock()
-            .map_err(|_| EngineError::BackendUnavailable)?;
-        if active
-            .as_ref()
-            .is_some_and(|session| session.session_id == session_id)
+    fn seek(&mut self, session_id: u64, position_ms: u64) -> Result<(), EngineError> {
         {
-            Ok(())
-        } else {
-            Err(EngineError::InvalidRequest(format!(
-                "session {session_id} is not the active native playback session"
-            )))
+            let mut active = self
+                .active
+                .lock()
+                .map_err(|_| EngineError::BackendUnavailable)?;
+            let Some(session) = active.as_mut() else {
+                return Err(EngineError::InvalidRequest(
+                    "no native playback session is active".into(),
+                ));
+            };
+            if session.session_id != session_id {
+                return Err(EngineError::InvalidRequest(format!(
+                    "seek session {session_id} does not match active session {}",
+                    session.session_id
+                )));
+            }
+            if session.stop_requested {
+                return Err(EngineError::InvalidRequest(
+                    "cannot seek while playback is stopping".into(),
+                ));
+            }
+            session.seek_position_ms = Some(position_ms);
         }
+        livethemusic_audio_poc::request_playback_cancel();
+        Ok(())
     }
 }
 
@@ -374,6 +460,7 @@ mod tests {
             path: PathBuf::from("track.flac"),
             endpoint_id: Some("{endpoint-id}".into()),
             output_mode: OutputMode::PreferExclusive,
+            start_position_ms: 0,
         }
     }
 
@@ -420,6 +507,7 @@ mod tests {
                 path,
                 endpoint_id: None,
                 output_mode: OutputMode::PreferExclusive,
+                start_position_ms: 0,
             })
             .unwrap();
 

@@ -55,6 +55,8 @@ export type AudioEngineStatus = {
   outputPolicies: string[];
   pauseResumeAvailable: boolean;
   positionReportingAvailable: boolean;
+  seekAvailable: boolean;
+  volumeControlAvailable: boolean;
 };
 
 export type LocalFileMetadata = {
@@ -161,6 +163,8 @@ export async function getAudioEngineStatus(): Promise<AudioEngineStatus> {
       outputPolicies: [],
       pauseResumeAvailable: false,
       positionReportingAvailable: false,
+      seekAvailable: false,
+      volumeControlAvailable: false,
     };
   }
   return invoke<AudioEngineStatus>("get_audio_engine_status");
@@ -185,6 +189,17 @@ export async function pausePlayback(sessionId: number): Promise<void> {
 export async function resumePlayback(sessionId: number): Promise<void> {
   if (!isTauri()) throw new Error("Native playback is unavailable in browser preview.");
   return invoke<void>("resume_playback", { sessionId });
+}
+
+export async function seekPlayback(sessionId: number, positionMs: number): Promise<void> {
+  if (!isTauri()) throw new Error("Native playback is unavailable in browser preview.");
+  return invoke<void>("seek_playback", { sessionId, positionMs: Math.max(0, Math.floor(positionMs)) });
+}
+
+export async function setPlaybackVolume(percent: number): Promise<void> {
+  if (!isTauri()) return;
+  const safePercent = Math.min(100, Math.max(0, Math.round(percent)));
+  return invoke<void>("set_playback_volume", { percent: safePercent });
 }
 
 export function isDesktopRuntime(): boolean {

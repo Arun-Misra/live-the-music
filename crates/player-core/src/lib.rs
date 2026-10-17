@@ -154,6 +154,10 @@ impl PlaybackCoordinator {
         position_ms: u64,
     ) -> Result<(), CoordinatorError> {
         let current = self.snapshot_mut_for(session_id)?;
+        if current.state == PlaybackState::Seeking {
+            // Ignore old render-clock ticks until the restarted decoder reports Started.
+            return Ok(());
+        }
         if !matches!(
             current.state,
             PlaybackState::Buffering
@@ -333,6 +337,24 @@ mod tests {
             .transition(session, PlaybackState::Playing)
             .unwrap();
         assert_eq!(coordinator.snapshot().state, PlaybackState::Playing);
+    }
+
+    #[test]
+    fn stale_position_ticks_do_not_overwrite_a_seek_target() {
+        let mut coordinator = PlaybackCoordinator::default();
+        let session = coordinator.begin_resolution(track());
+        coordinator
+            .transition(session, PlaybackState::Buffering)
+            .unwrap();
+        coordinator
+            .transition(session, PlaybackState::Playing)
+            .unwrap();
+        coordinator.update_position(session, 1_500).unwrap();
+        coordinator
+            .transition(session, PlaybackState::Seeking)
+            .unwrap();
+        coordinator.update_position(session, 500).unwrap();
+        assert_eq!(coordinator.snapshot().position_ms, 1_500);
     }
 
     #[test]

@@ -28,7 +28,17 @@ pub(crate) fn play_shared(
     device: Device,
     test_pause_resume: bool,
 ) -> Result<(), Box<dyn Error>> {
-    let (receiver, worker) = media_decoder::spawn_decoder(path.to_path_buf());
+    play_shared_from(path, device, test_pause_resume, 0)
+}
+
+pub(crate) fn play_shared_from(
+    path: &Path,
+    device: Device,
+    test_pause_resume: bool,
+    start_position_ms: u64,
+) -> Result<(), Box<dyn Error>> {
+    let (receiver, worker) =
+        media_decoder::spawn_decoder_from(path.to_path_buf(), start_position_ms);
     let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
         Ok(None) => {
@@ -548,6 +558,10 @@ fn write_shared_available(
         return Ok((0, false, starved));
     }
     let write_bytes = write_frames * bytes_per_frame;
+    crate::volume::apply_playback_volume(
+        &mut bytes[..write_bytes],
+        crate::volume::OutputPcmFormat::Float32,
+    );
     render_client
         .write_to_device(write_frames, &bytes[..write_bytes], None)
         .map_err(|error| {
@@ -573,7 +587,17 @@ pub(crate) fn play(
     device: Device,
     test_pause_resume: bool,
 ) -> Result<(), Box<dyn Error>> {
-    let (receiver, worker) = media_decoder::spawn_decoder(path.to_path_buf());
+    play_from(path, device, test_pause_resume, 0)
+}
+
+pub(crate) fn play_from(
+    path: &Path,
+    device: Device,
+    test_pause_resume: bool,
+    start_position_ms: u64,
+) -> Result<(), Box<dyn Error>> {
+    let (receiver, worker) =
+        media_decoder::spawn_decoder_from(path.to_path_buf(), start_position_ms);
     let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
         Ok(None) => {
@@ -1162,6 +1186,13 @@ fn write_event_buffer(
         return Ok((0, false, false));
     }
 
+    crate::volume::apply_playback_volume(
+        &mut bytes,
+        match output_format {
+            MediaPcmOutputFormat::F32 => crate::volume::OutputPcmFormat::Float32,
+            MediaPcmOutputFormat::S24 => crate::volume::OutputPcmFormat::SignedInteger(24),
+        },
+    );
     render_client
         .write_to_device(buffer_frames, &bytes, None)
         .map_err(|error| {

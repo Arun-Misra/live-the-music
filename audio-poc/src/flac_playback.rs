@@ -21,11 +21,19 @@ const INITIAL_PREBUFFER_CHUNKS: usize = 3;
 const DECODE_WAIT: Duration = Duration::from_millis(25);
 
 pub(crate) fn play(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
-    play_inner(path, device, false)
+    play_from(path, device, 0)
+}
+
+pub(crate) fn play_from(
+    path: &Path,
+    device: Device,
+    start_position_ms: u64,
+) -> Result<(), Box<dyn Error>> {
+    play_inner(path, device, false, start_position_ms)
 }
 
 pub(crate) fn play_lifecycle(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
-    play_inner(path, device, true)
+    play_inner(path, device, true, 0)
 }
 
 /// Explicit shared-mode fallback for endpoints that do not permit exclusive mode.
@@ -33,8 +41,16 @@ pub(crate) fn play_lifecycle(path: &Path, device: Device) -> Result<(), Box<dyn 
 /// perform any required mix-format conversion. This is intentionally separate from
 /// source-native exclusive playback and never runs automatically.
 pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
+    play_shared_from(path, device, 0)
+}
+
+pub(crate) fn play_shared_from(
+    path: &Path,
+    device: Device,
+    start_position_ms: u64,
+) -> Result<(), Box<dyn Error>> {
     flac::ensure_file_is_bounded(path)?;
-    let (receiver, worker) = spawn_decoder(path.to_path_buf());
+    let (receiver, worker) = flac::spawn_decoder_from(path.to_path_buf(), start_position_ms);
     let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
         Ok(None) => {
@@ -215,7 +231,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
             )
             .into());
         }
-        let (bytes, frames, starved) = collect_shared_float_frames(
+        let (mut bytes, frames, starved) = collect_shared_float_frames(
             &receiver,
             &info,
             &mut queue,
@@ -233,6 +249,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
                 io::Error::other("shared-mode FLAC prebuffer produced no PCM frames").into(),
             );
         }
+        crate::volume::apply_playback_volume(&mut bytes, crate::volume::OutputPcmFormat::Float32);
         render_client
             .write_to_device(frames, &bytes, None)
             .map_err(|error| {
@@ -299,7 +316,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
             if available == 0 {
                 continue;
             }
-            let (bytes, frames, starved) = collect_shared_float_frames(
+            let (mut bytes, frames, starved) = collect_shared_float_frames(
                 &receiver,
                 &info,
                 &mut queue,
@@ -321,6 +338,10 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
                 );
             }
             if frames > 0 {
+                crate::volume::apply_playback_volume(
+                    &mut bytes,
+                    crate::volume::OutputPcmFormat::Float32,
+                );
                 render_client
                     .write_to_device(frames, &bytes, None)
                     .map_err(|error| {
@@ -405,11 +426,16 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
     Ok(())
 }
 
-fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<(), Box<dyn Error>> {
+fn play_inner(
+    path: &Path,
+    device: Device,
+    test_pause_resume: bool,
+    start_position_ms: u64,
+) -> Result<(), Box<dyn Error>> {
     flac::ensure_file_is_bounded(path)?;
     let path = path.to_path_buf();
     let display_path = path.clone();
-    let (receiver, worker) = spawn_decoder(path);
+    let (receiver, worker) = flac::spawn_decoder_from(path, start_position_ms);
 
     let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
@@ -1704,6 +1730,10 @@ fn write_event_buffer(
         return Ok((0, false, false));
     }
 
+    crate::volume::apply_playback_volume(
+        &mut bytes,
+        crate::volume::OutputPcmFormat::SignedInteger(info.bits_per_sample),
+    );
     render_client
         .write_to_device(buffer_frames, &bytes, None)
         .map_err(|error| {

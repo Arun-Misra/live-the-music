@@ -29,6 +29,9 @@ mod flac_playback;
 mod media_decoder;
 mod media_playback;
 mod playback_clock;
+mod volume;
+
+pub use volume::set_playback_volume_percent;
 
 #[cfg(windows)]
 mod console_ctrl {
@@ -180,7 +183,7 @@ pub fn play_local_file(
     output_mode: PlaybackOutputMode,
 ) -> Result<(), String> {
     reset_playback_cancel();
-    play_local_file_inner(path, endpoint_id, output_mode, None)
+    play_local_file_inner(path, endpoint_id, output_mode, None, 0)
 }
 
 /// Play a local file and report when WASAPI has actually started the stream.
@@ -192,7 +195,26 @@ pub fn play_local_file_with_observer(
     output_mode: PlaybackOutputMode,
     observer: PlaybackObserver,
 ) -> Result<(), String> {
-    play_local_file_inner(path, endpoint_id, output_mode, Some(observer))
+    play_local_file_from_with_observer(path, endpoint_id, output_mode, 0, observer)
+}
+
+/// Play a local file beginning at a requested position. The decoder seeks before
+/// producing PCM; the output clock is translated to the requested media position by
+/// the session adapter.
+pub fn play_local_file_from_with_observer(
+    path: &Path,
+    endpoint_id: Option<&str>,
+    output_mode: PlaybackOutputMode,
+    start_position_ms: u64,
+    observer: PlaybackObserver,
+) -> Result<(), String> {
+    play_local_file_inner(
+        path,
+        endpoint_id,
+        output_mode,
+        Some(observer),
+        start_position_ms,
+    )
 }
 
 /// Reset cancellation before starting a new worker-owned playback session.
@@ -216,6 +238,7 @@ fn play_local_file_inner(
     endpoint_id: Option<&str>,
     output_mode: PlaybackOutputMode,
     observer: Option<PlaybackObserver>,
+    start_position_ms: u64,
 ) -> Result<(), String> {
     if PLAYBACK_ACTIVE.swap(true, Ordering::AcqRel) {
         return Err("another audio POC playback session is already active".to_string());
@@ -266,7 +289,7 @@ fn play_local_file_inner(
         .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
     match (is_flac, output_mode) {
         (true, PlaybackOutputMode::PreferExclusive) => {
-            match flac_playback::play(path, device) {
+            match flac_playback::play_from(path, device, start_position_ms) {
                 Ok(()) => Ok(()),
                 Err(error)
                     if endpoint_id.is_none() && should_fallback_to_shared(&error.to_string()) =>
@@ -281,20 +304,22 @@ fn play_local_file_inner(
                     eprintln!(
                         "Exact-format exclusive FLAC output was rejected ({error}); retrying the same endpoint in shared mode. Windows mixer conversion may occur; this is not source-native or bit-perfect output."
                     );
-                    flac_playback::play_shared(path, same_device)
+                    flac_playback::play_shared_from(path, same_device, start_position_ms)
                         .map_err(|fallback_error| format!("exclusive FLAC playback failed ({error}); shared-mode fallback failed: {fallback_error}"))
                 }
                 Err(error) => Err(error.to_string()),
             }
         }
         (true, PlaybackOutputMode::ExplicitShared) => {
-            flac_playback::play_shared(path, device).map_err(|error| error.to_string())
+            flac_playback::play_shared_from(path, device, start_position_ms)
+                .map_err(|error| error.to_string())
         }
         (false, PlaybackOutputMode::ExplicitShared) => {
-            media_playback::play_shared(path, device, false).map_err(|error| error.to_string())
+            media_playback::play_shared_from(path, device, false, start_position_ms)
+                .map_err(|error| error.to_string())
         }
         (false, PlaybackOutputMode::PreferExclusive) => {
-            match media_playback::play(path, device, false) {
+            match media_playback::play_from(path, device, false, start_position_ms) {
                 Ok(()) => Ok(()),
                 Err(error)
                     if endpoint_id.is_none() && should_fallback_to_shared(&error.to_string()) =>
@@ -305,7 +330,7 @@ fn play_local_file_inner(
                     })?;
                     let same_device = choose_device(&enumerator, Some(&selected_id))
                         .map_err(|reopen_error| format!("exclusive playback failed ({error}); could not reopen the same endpoint: {reopen_error}"))?;
-                    media_playback::play_shared(path, same_device, false)
+                    media_playback::play_shared_from(path, same_device, false, start_position_ms)
                         .map_err(|fallback_error| format!("exclusive playback failed ({error}); shared-mode fallback failed: {fallback_error}"))
                 }
                 Err(error) => Err(error.to_string()),

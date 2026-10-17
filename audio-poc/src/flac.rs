@@ -12,9 +12,10 @@ use symphonia::{
         audio::{Audio, AudioBytes, GenericAudioBufferRef},
         codecs::audio::{AudioDecoderOptions, well_known::CODEC_ID_FLAC},
         errors::Error as SymphoniaError,
-        formats::{FormatOptions, TrackType, probe::Hint},
+        formats::{FormatOptions, SeekMode, SeekTo, TrackType, probe::Hint},
         io::MediaSourceStream,
         meta::MetadataOptions,
+        units::Time,
     },
     default::get_probe,
 };
@@ -95,20 +96,38 @@ pub(crate) fn spawn_decoder(
     Receiver<DecodeMessage>,
     thread::JoinHandle<Result<(), String>>,
 ) {
+    spawn_decoder_from(path, 0)
+}
+
+pub(crate) fn spawn_decoder_from(
+    path: PathBuf,
+    start_position_ms: u64,
+) -> (
+    Receiver<DecodeMessage>,
+    thread::JoinHandle<Result<(), String>>,
+) {
     let (sender, receiver) = mpsc::sync_channel(DECODE_QUEUE_CHUNKS);
-    let worker = thread::spawn(move || decode_file(&path, sender));
+    let worker = thread::spawn(move || decode_file(&path, sender, start_position_ms));
     (receiver, worker)
 }
 
-fn decode_file(path: &Path, sender: SyncSender<DecodeMessage>) -> Result<(), String> {
-    let result = decode_file_inner(path, &sender);
+fn decode_file(
+    path: &Path,
+    sender: SyncSender<DecodeMessage>,
+    start_position_ms: u64,
+) -> Result<(), String> {
+    let result = decode_file_inner(path, &sender, start_position_ms);
     if let Err(error) = &result {
         let _ = sender.send(DecodeMessage::Error(error.clone()));
     }
     result
 }
 
-fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<(), String> {
+fn decode_file_inner(
+    path: &Path,
+    sender: &SyncSender<DecodeMessage>,
+    start_position_ms: u64,
+) -> Result<(), String> {
     ensure_file_is_bounded(path).map_err(|error| format!("invalid FLAC input file: {error}"))?;
     let file = File::open(path).map_err(|error| format!("could not open FLAC file: {error}"))?;
     let source = MediaSourceStream::new(Box::new(file), Default::default());
@@ -139,6 +158,22 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
         }
         (track.id, params)
     };
+
+    if start_position_ms > 0 {
+        format_reader
+            .seek(
+                SeekMode::Accurate,
+                SeekTo::Time {
+                    time: Time::try_from_secs_f64(start_position_ms as f64 / 1_000.0).ok_or_else(
+                        || format!("seek position {start_position_ms} ms is out of range"),
+                    )?,
+                    track_id: Some(track_id),
+                },
+            )
+            .map_err(|error| {
+                format!("could not seek FLAC decoder to {start_position_ms} ms: {error}")
+            })?;
+    }
 
     let sample_rate = codec_params
         .sample_rate
@@ -214,7 +249,14 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
             .map_err(|_| "playback stopped while FLAC decoding was active".to_string())?;
     }
 
-    let verification = decoder.finalize().verify_ok;
+    let verification = if start_position_ms == 0 {
+        decoder.finalize().verify_ok
+    } else {
+        // Seeking intentionally decodes only a suffix, so a full-stream MD5 check
+        // cannot be used to validate this partial decode.
+        let _ = decoder.finalize();
+        None
+    };
     if verification == Some(false) {
         return Err("FLAC STREAMINFO MD5 verification failed".to_string());
     }
@@ -355,7 +397,10 @@ pub(crate) fn receive_message(
 mod tests {
     use std::{path::PathBuf, time::Duration};
 
-    use super::{DecodeMessage, PcmFormat, pack_s32_interleaved, receive_message, spawn_decoder};
+    use super::{
+        DecodeMessage, PcmFormat, pack_s32_interleaved, receive_message, spawn_decoder,
+        spawn_decoder_from,
+    };
 
     #[test]
     fn s32_packer_preserves_full_width_signed_samples() {
@@ -573,6 +618,33 @@ mod tests {
         assert!(
             worker_result.is_err(),
             "worker should report that playback stopped when its receiver was dropped"
+        );
+    }
+
+    #[test]
+    fn seeking_flac_decoder_starts_from_requested_media_time() {
+        let (receiver, worker) =
+            spawn_decoder_from(PathBuf::from("test-assets/stereo-192k-s24.flac"), 1_000);
+        let mut decoded_frames = 0_u64;
+        loop {
+            match receiver
+                .recv_timeout(Duration::from_secs(10))
+                .expect("seeked decoder should emit a message")
+            {
+                DecodeMessage::Info(_) => {}
+                DecodeMessage::Pcm(chunk) => decoded_frames += chunk.frames as u64,
+                DecodeMessage::End { .. } => break,
+                DecodeMessage::Error(error) => panic!("seeked FLAC decode failed: {error}"),
+            }
+        }
+        worker
+            .join()
+            .expect("seek worker should not panic")
+            .expect("seek decode should succeed");
+        assert!(decoded_frames > 0);
+        assert!(
+            decoded_frames < 384_000,
+            "seek should decode only the remaining suffix"
         );
     }
 

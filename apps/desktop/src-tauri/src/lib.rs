@@ -33,6 +33,8 @@ struct AudioEngineStatus {
     output_policies: Vec<&'static str>,
     pause_resume_available: bool,
     position_reporting_available: bool,
+    seek_available: bool,
+    volume_control_available: bool,
 }
 
 #[tauri::command]
@@ -64,6 +66,8 @@ fn get_audio_engine_status() -> AudioEngineStatus {
         output_policies,
         pause_resume_available: true,
         position_reporting_available: true,
+        seek_available: true,
+        volume_control_available: true,
     }
 }
 
@@ -304,6 +308,15 @@ fn cancel_youtube_search() {
 }
 
 #[tauri::command]
+fn set_playback_volume(percent: u8) -> Result<(), String> {
+    if percent > 100 {
+        return Err("Playback volume must be between 0 and 100.".to_owned());
+    }
+    livethemusic_audio_engine::set_playback_volume_percent(percent);
+    Ok(())
+}
+
+#[tauri::command]
 fn get_player_snapshot(
     coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
 ) -> Result<PlaybackSnapshot, String> {
@@ -352,6 +365,7 @@ fn play_local_file(
             Some("explicit_shared") => OutputMode::ExplicitShared,
             _ => OutputMode::PreferExclusive,
         },
+        start_position_ms: 0,
     };
 
     if let Err(error) = backend.play(request) {
@@ -397,6 +411,61 @@ fn stop_playback(
     Ok(())
 }
 
+#[tauri::command]
+fn seek_playback(
+    session_id: u64,
+    position_ms: u64,
+    coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
+    backend: State<'_, Mutex<NativeAudioBackend>>,
+) -> Result<(), String> {
+    // Match play/stop lock ordering: backend first, then coordinator.
+    let mut backend = backend
+        .lock()
+        .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
+    let mut coordinator = coordinator
+        .lock()
+        .map_err(|_| "Playback coordinator state is unavailable.".to_owned())?;
+    let current = coordinator.snapshot();
+    if current.session_id != session_id {
+        return Err(format!(
+            "seek session {session_id} does not match current session {}",
+            current.session_id
+        ));
+    }
+    if !matches!(
+        current.state,
+        PlaybackState::Playing | PlaybackState::Paused
+    ) {
+        return Err(format!("cannot seek while playback is {:?}", current.state));
+    }
+    let original_position_ms = current.position_ms;
+    let target_ms = current.duration_ms.map_or(position_ms, |duration| {
+        if duration == 0 {
+            0
+        } else {
+            position_ms.min(duration.saturating_sub(1))
+        }
+    });
+    let was_paused = current.state == PlaybackState::Paused;
+    coordinator
+        .update_position(session_id, target_ms)
+        .map_err(|error| error.to_string())?;
+    coordinator
+        .transition(session_id, PlaybackState::Seeking)
+        .map_err(|error| error.to_string())?;
+
+    if let Err(error) = backend.seek(session_id, target_ms) {
+        let fallback = if was_paused {
+            PlaybackState::Paused
+        } else {
+            PlaybackState::Playing
+        };
+        let _ = coordinator.transition(session_id, fallback);
+        let _ = coordinator.update_position(session_id, original_position_ms);
+        return Err(error.to_string());
+    }
+    Ok(())
+}
 #[tauri::command]
 fn pause_playback(
     session_id: u64,
@@ -449,6 +518,7 @@ pub fn run() {
             get_desktop_status,
             get_audio_engine_status,
             get_player_snapshot,
+            set_playback_volume,
             search_youtube_music,
             cancel_youtube_search,
             probe_local_file,
@@ -457,6 +527,7 @@ pub fn run() {
             play_local_file,
             pause_playback,
             resume_playback,
+            seek_playback,
             stop_playback
         ])
         .run(tauri::generate_context!())

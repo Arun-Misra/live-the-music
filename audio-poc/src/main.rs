@@ -16,6 +16,7 @@ mod media_decoder;
 mod media_playback;
 mod playback_clock;
 mod signal;
+mod volume;
 #[cfg(test)]
 mod wav;
 
