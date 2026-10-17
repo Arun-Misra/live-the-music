@@ -28,6 +28,7 @@ mod flac;
 mod flac_playback;
 mod media_decoder;
 mod media_playback;
+mod playback_clock;
 
 #[cfg(windows)]
 mod console_ctrl {
@@ -67,10 +68,11 @@ mod console_ctrl {
 static PLAYBACK_ACTIVE: AtomicBool = AtomicBool::new(false);
 static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
 
-/// Lifecycle information emitted by the existing WASAPI render loops.
+/// Lifecycle and audio-clock position events emitted by the WASAPI render loops.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlaybackEvent {
     Started { sample_rate_hz: u32, channels: u16 },
+    Position { position_ms: u64 },
     Paused,
     Resumed,
 }
@@ -89,6 +91,13 @@ pub(crate) fn notify_playback_started(sample_rate_hz: u32, channels: usize) {
             sample_rate_hz,
             channels: channels.min(u16::MAX as usize) as u16,
         });
+    }
+}
+
+pub(crate) fn notify_playback_position(position_ms: u64) {
+    let observer = observer_slot().lock().ok().and_then(|slot| slot.clone());
+    if let Some(observer) = observer {
+        observer(PlaybackEvent::Position { position_ms });
     }
 }
 

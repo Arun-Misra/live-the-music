@@ -225,6 +225,12 @@ impl AudioBackend for NativeAudioBackend {
                             channels,
                         });
                     }
+                    livethemusic_audio_poc::PlaybackEvent::Position { position_ms } => {
+                        let _ = observer_tx.send(EngineEvent::Position {
+                            session_id,
+                            position_ms,
+                        });
+                    }
                     livethemusic_audio_poc::PlaybackEvent::Paused => {
                         let _ = observer_tx.send(EngineEvent::Paused { session_id });
                     }

@@ -197,6 +197,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
     let mut starvation_events = 0_u64;
     let mut last_endpoint_check = Instant::now();
     let playback_started = Instant::now();
+    let mut playback_clock = crate::playback_clock::PlaybackClock::new(&audio_client);
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
@@ -285,6 +286,9 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
                 "flac_shared_conversion",
                 &mut stream_paused,
             )?;
+            if let Some(clock) = playback_clock.as_mut() {
+                clock.report_if_due(crate::notify_playback_position);
+            }
             crate::check_selected_endpoint_notification(&device, "flac_shared_conversion")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "flac_shared_conversion")?;
@@ -503,6 +507,7 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
     let mut stream_paused = false;
     let mut pause_resume_tested = false;
     let mut buffer_frames_observed = 0_usize;
+    let mut playback_clock = crate::playback_clock::PlaybackClock::new(&audio_client);
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let buffer_frames = audio_client.get_buffer_size()? as usize;
@@ -601,6 +606,9 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
             })?;
             crate::console_ctrl::check_cancelled()?;
             crate::handle_pause_state(&audio_client, &device, "native_flac", &mut stream_paused)?;
+            if let Some(clock) = playback_clock.as_mut() {
+                clock.report_if_due(crate::notify_playback_position);
+            }
             crate::check_selected_endpoint_notification(&device, "native_flac")?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, "native_flac")?;

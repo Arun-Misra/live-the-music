@@ -14,6 +14,7 @@ mod flac;
 mod flac_playback;
 mod media_decoder;
 mod media_playback;
+mod playback_clock;
 mod signal;
 #[cfg(test)]
 mod wav;
@@ -113,6 +114,8 @@ use wasapi::{
 // The CLI binary compiles the playback modules independently of the library facade.
 // It has no UI observer, so lifecycle notifications are intentionally ignored here.
 pub(crate) fn notify_playback_started(_sample_rate_hz: u32, _channels: usize) {}
+#[allow(dead_code)]
+pub(crate) fn notify_playback_position(_position_ms: u64) {}
 #[allow(dead_code)]
 pub(crate) fn notify_playback_paused() {}
 #[allow(dead_code)]

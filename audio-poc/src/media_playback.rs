@@ -229,6 +229,7 @@ pub(crate) fn play_shared(
     let mut pause_resume_tested = false;
     let mut last_write_frames = 0_usize;
     let mut last_endpoint_check = Instant::now();
+    let mut playback_clock = crate::playback_clock::PlaybackClock::new(&audio_client);
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let initial_space = audio_client.get_available_space_in_frames()? as usize;
@@ -294,6 +295,9 @@ pub(crate) fn play_shared(
             })?;
             crate::console_ctrl::check_cancelled()?;
             crate::handle_pause_state(&audio_client, &device, &info.codec, &mut stream_paused)?;
+            if let Some(clock) = playback_clock.as_mut() {
+                clock.report_if_due(crate::notify_playback_position);
+            }
             crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;
@@ -699,6 +703,7 @@ pub(crate) fn play(
     let mut stream_paused = false;
     let mut pause_resume_tested = false;
     let mut buffer_frames_observed = 0_usize;
+    let mut playback_clock = crate::playback_clock::PlaybackClock::new(&audio_client);
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         let buffer_frames = audio_client.get_buffer_size()? as usize;
@@ -807,6 +812,9 @@ pub(crate) fn play(
             })?;
             crate::console_ctrl::check_cancelled()?;
             crate::handle_pause_state(&audio_client, &device, &info.codec, &mut stream_paused)?;
+            if let Some(clock) = playback_clock.as_mut() {
+                clock.report_if_due(crate::notify_playback_position);
+            }
             crate::check_selected_endpoint_notification(&device, &info.codec)?;
             if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
                 crate::check_selected_endpoint_active(&device, &info.codec)?;

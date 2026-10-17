@@ -1,11 +1,11 @@
 # LiveTheMusic — Codex Context
 
-**Snapshot date:** 2026-10-17 (native local playback integration checkpoint)
+**Snapshot date:** 2026-10-17 (native audio-clock position reporting wired; hardware validation pending)
 **Purpose:** Fast handoff for Codex or another coding agent. Read this first; consult the project documents only when a task needs more detail.
 
 ## 1. Project in one minute
 
-LiveTheMusic is a Windows-first Tauri 2 + React + TypeScript desktop player with a native Rust core, developed separately from the existing LastWave application. The tested WASAPI + Symphonia pipeline in `audio-poc/` is now connected through `crates/audio-engine/`, `crates/player-core/`, and Tauri for local-file playback. The desktop currently supports asynchronous play, pause, resume, and stop requests with real native lifecycle events. Native position reporting, seeking, the file picker/library scanner, and YouTube Music stream resolution are still pending.
+LiveTheMusic is a Windows-first Tauri 2 + React + TypeScript desktop player with a native Rust core, developed separately from the existing LastWave application. The tested WASAPI + Symphonia pipeline in `audio-poc/` is now connected through `crates/audio-engine/`, `crates/player-core/`, and Tauri for local-file playback. The desktop currently supports asynchronous play, pause, resume, and stop requests with real native lifecycle events. WASAPI `AudioClock` position reporting is now wired through the render loops, audio-engine events, playback coordinator, and Settings UI; it reports the device clock rather than wall-clock time or queued decoder frames. The implementation has compile/test coverage but still needs a real playback check on the user's device. Seeking, the native file picker/library scanner, and YouTube Music stream resolution remain pending.
 
 The existing POC remains the source of truth for decoder/output behavior. Preserve its bounded queues, exact-format FLAC safeguards, explicit shared-mode paths, endpoint pinning/notifications, and S32 FLAC rejection. Sample catalogue tracks are still illustrative and must not be presented as playable media.
 
@@ -35,6 +35,7 @@ The existing POC remains the source of truth for decoder/output behavior. Preser
 - Tauri now reports `integrationStage: native_audio_backend`, `audioEngine: wasapi_symphonia_local_file_backend`, and `playbackAvailable: true` for local files. `get_player_snapshot` returns authoritative state from `crates/player-core`. The settings panel has a temporary full-path local-file control with play/pause/resume/stop. The main sample catalogue remains illustrative and its play controls stay disconnected until real library tracks are wired.
 - `package.json`, `package-lock.json`, Vite, TypeScript, Tauri configuration, minimal `core:default` capability, Rust entry points, `Cargo.toml`, `Cargo.lock`, and a minimal Windows `icons/icon.ico` are present. The user explicitly authorized dependency installation on 2026-10-17; 72 npm packages and the Tauri Rust dependency graph were installed/fetched and lockfiles are committed. `npm run build`, `cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml`, and `npm run tauri -- build` pass. The release executable was launched and remained running with window title `LiveTheMusic`. Generated `node_modules/`, `dist/`, `target/`, Tauri `gen/`, and TypeScript build-info files are ignored.
 - `crates/player-core/` defines `PlaybackState`, `PlaybackSnapshot`, `TrackMetadata`, `PlaybackError`, and a transition-validating `PlaybackCoordinator` with session generation/stale-session rejection. Nine unit tests pass, including native event mapping and stopped-session cleanup.
+- Native position updates originate from `wasapi::AudioClient::get_audioclock()` and `AudioClock::get_position()/get_frequency()`, are emitted about every 250 ms while the render loop runs, and freeze naturally when the WASAPI stream is paused. Clock initialization/read failures produce structured diagnostics and do not abort audio playback. Settings displays the elapsed position; seeking and a trustworthy duration are not implemented yet.
 - Key UI files: `apps/desktop/src/App.tsx`, `src/styles.css`, `src/lib/desktop.ts`, `src/lib/demo.ts`; native status/snapshot commands: `apps/desktop/src-tauri/src/lib.rs`.
 
 ### Standalone audio POC

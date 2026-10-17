@@ -61,7 +61,7 @@ fn get_audio_engine_status() -> AudioEngineStatus {
         input_kind: "local_file",
         output_policies,
         pause_resume_available: true,
-        position_reporting_available: false,
+        position_reporting_available: true,
     }
 }
 
