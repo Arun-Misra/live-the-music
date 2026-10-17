@@ -65,6 +65,11 @@ export type LocalFileMetadata = {
   durationMs: number | null;
 };
 
+export async function pickLocalFile(): Promise<string | null> {
+  if (!isTauri()) throw new Error("The native file picker is available only in the desktop app.");
+  return invoke<string | null>("pick_local_file");
+}
+
 export async function probeLocalFile(path: string): Promise<LocalFileMetadata> {
   if (!isTauri()) throw new Error("Local-file metadata probing is available only in the desktop app.");
   return invoke<LocalFileMetadata>("probe_local_file", { path });

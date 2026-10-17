@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
+import { getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, pausePlayback, resumePlayback, stopPlayback, type AudioEngineStatus, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -132,6 +132,18 @@ export default function App() {
     if (action === "shuffle" || action === "repeat") setToast("This control is a UI preview only.");
   }
 
+  async function browseLocalFile() {
+    try {
+      const path = await pickLocalFile();
+      if (path) {
+        setLocalFilePath(path);
+        setToast("Selected local audio file.");
+      }
+    } catch (error) {
+      setToast(String(error));
+    }
+  }
+
   async function startLocalPlayback() {
     const path = localFilePath.trim();
     if (!path) {
@@ -233,7 +245,7 @@ export default function App() {
 
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Native playback engine</strong><p>{status?.playbackAvailable ? "WASAPI + Symphonia backend connected. State: " + (playerSnapshot?.state ?? "loading") + "." : "Native playback is available only in the desktop runtime."}</p><p>{engineStatus?.pauseResumeAvailable ? "Pause and resume available." : "Pause/resume integration is still in progress."} {engineStatus?.positionReportingAvailable ? "Position reporting available." : "Position reporting is not connected yet."}</p></div><span className={"status-tag " + (status?.playbackAvailable ? "status-tag--ready" : "")}>{status?.playbackAvailable ? "CONNECTED" : "PREVIEW"}</span></div>
-          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","stopping"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
+          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="text-button" onClick={browseLocalFile} disabled={!desktop || nativeActionBusy}>Browse…</button><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","stopping"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
           {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
         </section> : <>

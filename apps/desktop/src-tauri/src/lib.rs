@@ -89,6 +89,71 @@ fn probe_local_file(path: String) -> Result<LocalFileMetadata, String> {
 }
 
 #[tauri::command]
+fn pick_local_file() -> Result<Option<String>, String> {
+    #[cfg(windows)]
+    {
+        pick_windows_local_file()
+    }
+    #[cfg(not(windows))]
+    {
+        Err("The native local-file picker is currently implemented for Windows only.".to_string())
+    }
+}
+
+#[cfg(windows)]
+fn pick_windows_local_file() -> Result<Option<String>, String> {
+    use std::mem::size_of;
+    use windows::{
+        core::{PCWSTR, PWSTR},
+        Win32::{
+            Foundation::{HINSTANCE, HWND},
+            UI::Controls::Dialogs::{
+                CommDlgExtendedError, GetOpenFileNameW, OFN_FILEMUSTEXIST, OFN_NOCHANGEDIR,
+                OFN_PATHMUSTEXIST, OPENFILENAMEW,
+            },
+        },
+    };
+
+    let filter: Vec<u16> =
+        "Audio Files\0*.flac;*.m4a;*.mp3;*.mp4;*.ogg;*.opus;*.aac;*.wav\0All Files\0*.*\0\0"
+            .encode_utf16()
+            .collect();
+    let title: Vec<u16> = "Choose a music file\0".encode_utf16().collect();
+    let mut file_buffer = vec![0_u16; 32_768];
+
+    let mut dialog = OPENFILENAMEW::default();
+    dialog.lStructSize = size_of::<OPENFILENAMEW>() as u32;
+    dialog.hwndOwner = HWND::default();
+    dialog.hInstance = HINSTANCE::default();
+    dialog.lpstrFilter = PCWSTR(filter.as_ptr());
+    dialog.nFilterIndex = 1;
+    dialog.lpstrFile = PWSTR(file_buffer.as_mut_ptr());
+    dialog.nMaxFile = file_buffer.len() as u32;
+    dialog.lpstrTitle = PCWSTR(title.as_ptr());
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+
+    if !unsafe { GetOpenFileNameW(&mut dialog) }.as_bool() {
+        let error = unsafe { CommDlgExtendedError() };
+        if error.0 != 0 {
+            return Err(format!(
+                "Windows file picker failed (common dialog error 0x{:08X}).",
+                error.0
+            ));
+        }
+        return Ok(None);
+    }
+
+    let end = file_buffer
+        .iter()
+        .position(|character| *character == 0)
+        .ok_or_else(|| "Windows file picker returned an unterminated path.".to_string())?;
+    if end == 0 {
+        return Ok(None);
+    }
+    Ok(Some(String::from_utf16_lossy(&file_buffer[..end])))
+}
+
+#[tauri::command]
 fn get_player_snapshot(
     coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
 ) -> Result<PlaybackSnapshot, String> {
@@ -235,6 +300,7 @@ pub fn run() {
             get_audio_engine_status,
             get_player_snapshot,
             probe_local_file,
+            pick_local_file,
             play_local_file,
             pause_playback,
             resume_playback,
