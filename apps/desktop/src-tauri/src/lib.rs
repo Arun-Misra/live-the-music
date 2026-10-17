@@ -533,6 +533,13 @@ fn resolve_lossless_addon_stream(
                 Some("The add-on returned a known decoy media URL; refusing to use it.".to_owned());
             continue;
         }
+        if !addon_stream_matches_tier(&stream, tier_atmos) {
+            last_unusable = Some(format!(
+                "The add-on returned Atmos audio for the stereo {} tier.",
+                tier.as_stream_query_value()
+            ));
+            continue;
+        }
         if !addon_stream_has_locator(&stream) {
             last_unusable = Some(format!(
                 "The add-on returned no playable URL or DASH manifest at the {} tier.",
@@ -736,21 +743,31 @@ fn addon_stream_has_locator(stream: &livethemusic_extractor::addon::AddonStream)
 }
 
 fn addon_stream_is_atmos(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
-    stream.audio_mode.as_deref().is_some_and(|mode| {
-        let mode = mode.to_ascii_lowercase();
-        mode.contains("atmos") || mode.contains("spatial")
-    }) || [
-        stream.data_url.as_deref(),
-        stream.manifest.as_deref(),
-        stream.manifest_xml.as_deref(),
-        stream.url.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
-    .any(|value| {
-        let value = value.to_ascii_lowercase();
-        value.contains("dolby-atmos") || value.contains("dolby_atmos") || value.contains("joc")
-    })
+    stream
+        .audio_mode
+        .as_deref()
+        .is_some_and(|mode| mode.to_ascii_lowercase().contains("atmos"))
+        || [
+            stream.data_url.as_deref(),
+            stream.manifest.as_deref(),
+            stream.manifest_xml.as_deref(),
+            stream.url.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .any(|value| {
+            let value = value.to_ascii_lowercase();
+            value.contains("dolby-atmos") || value.contains("dolby_atmos") || value.contains("joc")
+        })
+}
+
+fn addon_stream_matches_tier(
+    stream: &livethemusic_extractor::addon::AddonStream,
+    tier_atmos: bool,
+) -> bool {
+    // The legacy resolver evaluates Atmos against the current ladder tier, not
+    // the user's overall preference. Its hi_res/max fallbacks are stereo tiers.
+    tier_atmos || !addon_stream_is_atmos(stream)
 }
 
 fn addon_stream_is_decoy(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
@@ -949,12 +966,13 @@ async fn play_lossless_addon(
                     saw_decoy = true;
                     continue 'candidate;
                 }
-                if !request_atmos && addon_stream_is_atmos(&stream) {
+                if !addon_stream_matches_tier(&stream, tier_atmos) {
                     last_unusable = Some(format!(
-                        "Candidate {} returned Atmos audio when stereo was requested.",
-                        resolved_id
+                        "Candidate {} returned Atmos audio for the stereo {} tier.",
+                        resolved_id,
+                        tier.as_stream_query_value()
                     ));
-                    continue 'candidate;
+                    continue;
                 }
                 if !addon_stream_has_locator(&stream) {
                     last_unusable = Some(format!(
@@ -1583,7 +1601,8 @@ mod tests {
     use super::{
         addon_codec_family, addon_initial_stream_tier, addon_playback_extension,
         addon_quality_violation, addon_stream_has_locator, addon_stream_is_atmos,
-        addon_stream_is_decoy, addon_stream_tier_ladder, is_supported_audio_file,
+        addon_stream_is_decoy, addon_stream_matches_tier, addon_stream_tier_ladder,
+        is_supported_audio_file,
     };
     use std::path::Path;
 
@@ -1636,9 +1655,18 @@ mod tests {
 
         let atmos = AddonStream {
             audio_mode: Some("DOLBY_ATMOS".into()),
-            ..stereo
+            ..stereo.clone()
         };
         assert!(addon_stream_is_atmos(&atmos));
+        assert!(!addon_stream_matches_tier(&atmos, false));
+        assert!(addon_stream_matches_tier(&atmos, true));
+
+        let spatial = AddonStream {
+            audio_mode: Some("360RA SPATIAL".into()),
+            ..stereo
+        };
+        assert!(!addon_stream_is_atmos(&spatial));
+        assert!(addon_stream_matches_tier(&spatial, false));
     }
 
     #[test]
