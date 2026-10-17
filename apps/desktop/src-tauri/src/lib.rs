@@ -494,29 +494,86 @@ fn resolve_lossless_addon_stream(
     quality: Option<String>,
     atmos: Option<bool>,
 ) -> Result<AddonResolvedStream, String> {
+    use livethemusic_extractor::addon::AddonQuality;
+
     let quality = parse_addon_quality(quality)?;
+    if quality == AddonQuality::YoutubeOnly {
+        return Err("YouTube-only quality skips the lossless add-on.".to_owned());
+    }
     let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
         .map_err(|error| error.to_string())?;
-    let stream = client
-        .stream(&track_id, quality, atmos.unwrap_or(false))
-        .map_err(|error| error.to_string())?;
-    let request_headers = match stream
-        .url
-        .as_deref()
-        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
-    {
-        Some(url) => client
-            .media_headers(url, livethemusic_extractor::addon::AddonIntent::Stream)
-            .map_err(|error| error.to_string())?
-            .into_iter()
-            .map(|(name, value)| AddonRequestHeader { name, value })
-            .collect(),
-        None => Vec::new(),
-    };
-    Ok(AddonResolvedStream {
-        stream,
-        request_headers,
-    })
+    let prefer_atmos = atmos.unwrap_or(false) || quality == AddonQuality::DolbyAtmos;
+    let initial_tier = addon_initial_stream_tier(quality);
+    let mut last_unusable = None;
+
+    // Match LosslessResolver.resolveFromAddon: keep asking the quality ladder only
+    // when a response is unusable. A valid downgraded stream is accepted immediately.
+    for tier in addon_stream_tier_ladder(initial_tier, prefer_atmos) {
+        let tier_atmos = tier == AddonQuality::DolbyAtmos;
+        let stream = match client.stream(&track_id, tier, tier_atmos) {
+            Ok(stream) => stream,
+            Err(error) => {
+                last_unusable = Some(format!(
+                    "{} tier failed: {error}",
+                    tier.as_stream_query_value()
+                ));
+                continue;
+            }
+        };
+
+        if stream.encrypted.unwrap_or(false) {
+            last_unusable = Some(
+                "The add-on returned an encrypted stream; native playback cannot decode it."
+                    .to_owned(),
+            );
+            continue;
+        }
+        if addon_stream_is_decoy(&stream) {
+            last_unusable =
+                Some("The add-on returned a known decoy media URL; refusing to use it.".to_owned());
+            continue;
+        }
+        if !addon_stream_has_locator(&stream) {
+            last_unusable = Some(format!(
+                "The add-on returned no playable URL or DASH manifest at the {} tier.",
+                tier.as_stream_query_value()
+            ));
+            continue;
+        }
+
+        let media_url =
+            stream
+                .data_url
+                .as_deref()
+                .filter(|value| value.starts_with("http://") || value.starts_with("https://"))
+                .or_else(|| {
+                    stream.url.as_deref().filter(|value| {
+                        value.starts_with("http://") || value.starts_with("https://")
+                    })
+                })
+                .or_else(|| {
+                    stream.manifest.as_deref().filter(|value| {
+                        value.starts_with("http://") || value.starts_with("https://")
+                    })
+                });
+        let request_headers = match media_url {
+            Some(url) => client
+                .media_headers(url, livethemusic_extractor::addon::AddonIntent::Stream)
+                .map_err(|error| error.to_string())?
+                .into_iter()
+                .map(|(name, value)| AddonRequestHeader { name, value })
+                .collect(),
+            None => Vec::new(),
+        };
+        return Ok(AddonResolvedStream {
+            stream,
+            request_headers,
+        });
+    }
+
+    Err(last_unusable.unwrap_or_else(|| {
+        "The add-on did not return a usable stream at any supported quality tier.".to_owned()
+    }))
 }
 
 fn addon_codec_family(codec: &str) -> Option<&'static str> {
@@ -664,6 +721,18 @@ fn addon_stream_tier_ladder(
             .unwrap_or(0)
     };
     ladder[first..].to_vec()
+}
+
+fn addon_stream_has_locator(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
+    [
+        stream.data_url.as_deref(),
+        stream.manifest_xml.as_deref(),
+        stream.url.as_deref(),
+        stream.manifest.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| !value.trim().is_empty())
 }
 
 fn addon_stream_is_decoy(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
@@ -858,6 +927,13 @@ async fn play_lossless_addon(
                 );
                 continue;
             }
+            if !addon_stream_has_locator(&stream) {
+                last_unusable = Some(format!(
+                    "The add-on returned no playable URL or DASH manifest at the {} tier.",
+                    tier.as_stream_query_value()
+                ));
+                continue;
+            }
 
             selected = Some((tier, cache_key, stream));
             break;
@@ -909,21 +985,6 @@ async fn play_lossless_addon(
             .as_deref()
             .or(stream.codec.as_deref())
             .is_some_and(|value| value.to_ascii_lowercase().contains("dash"));
-
-        if stream
-            .data_url
-            .as_deref()
-            .or(stream.url.as_deref())
-            .or(stream.manifest.as_deref())
-            .is_some_and(|url| {
-                let lowered = url.to_ascii_lowercase();
-                lowered.contains("pranks-cdn") || lowered.contains("definatelynagato")
-            })
-        {
-            return Err(
-                "The add-on returned a known decoy media URL; refusing to download it.".to_owned(),
-            );
-        }
 
         if has_dash_manifest
             || (declared_dash
@@ -1485,8 +1546,8 @@ pub fn run() {
 mod tests {
     use super::{
         addon_codec_family, addon_initial_stream_tier, addon_playback_extension,
-        addon_quality_violation, addon_stream_is_decoy, addon_stream_tier_ladder,
-        is_supported_audio_file,
+        addon_quality_violation, addon_stream_has_locator, addon_stream_is_decoy,
+        addon_stream_tier_ladder, is_supported_audio_file,
     };
     use std::path::Path;
 
@@ -1515,6 +1576,33 @@ mod tests {
             ..decoy
         };
         assert!(!addon_stream_is_decoy(&real));
+    }
+
+    #[test]
+    fn addon_stream_locator_validation_rejects_empty_responses() {
+        use livethemusic_extractor::addon::AddonStream;
+
+        let empty = AddonStream {
+            url: None,
+            data_url: None,
+            format: None,
+            codec: None,
+            quality: None,
+            sample_rate: None,
+            bit_depth: None,
+            bitrate: None,
+            manifest: None,
+            manifest_xml: None,
+            audio_mode: None,
+            encrypted: None,
+        };
+        assert!(!addon_stream_has_locator(&empty));
+
+        let manifest = AddonStream {
+            manifest_xml: Some("<MPD></MPD>".into()),
+            ..empty
+        };
+        assert!(addon_stream_has_locator(&manifest));
     }
 
     #[test]
