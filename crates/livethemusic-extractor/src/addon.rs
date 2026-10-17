@@ -300,16 +300,20 @@ pub fn parse_search_response(body: &[u8]) -> Result<Vec<AddonTrack>, AddonError>
             .ok_or(AddonError::InvalidResponse("search"))?,
         _ => return Err(AddonError::InvalidResponse("search")),
     };
-    let tracks: Vec<AddonTrack> =
-        serde_json::from_value(tracks_value).map_err(|_| AddonError::InvalidResponse("search"))?;
-    if tracks.len() > MAX_RESULTS
-        || tracks
-            .iter()
-            .any(|track| track.id.trim().is_empty() || track.title.trim().is_empty())
-    {
-        return Err(AddonError::InvalidResponse("search"));
-    }
-    Ok(tracks)
+    let values = match tracks_value {
+        serde_json::Value::Array(values) => values,
+        _ => return Err(AddonError::InvalidResponse("search")),
+    };
+    // The legacy JSON decoder supplies defaults for missing fields, then the
+    // resolver naturally ignores tracks without an ID/title. Do not let one
+    // malformed row discard otherwise valid search results; cap parsing work
+    // without rejecting the entire response when a provider returns too many.
+    Ok(values
+        .into_iter()
+        .take(MAX_RESULTS)
+        .filter_map(|value| serde_json::from_value::<AddonTrack>(value).ok())
+        .filter(|track| !track.id.trim().is_empty() && !track.title.trim().is_empty())
+        .collect())
 }
 pub fn parse_stream_response(body: &[u8]) -> Result<AddonStream, AddonError> {
     check_size(body)?;
@@ -522,6 +526,17 @@ mod tests {
         assert_eq!(tracks[0].id, "243648388");
         assert_eq!(tracks[0].artist, "AURORA");
         assert_eq!(tracks[0].audio_quality.as_deref(), Some("LOSSLESS"));
+    }
+
+    #[test]
+    fn search_parser_skips_invalid_rows_without_discarding_valid_results() {
+        let tracks = parse_search_response(
+            br#"[{"id":"1","title":"Valid Song","artist":"Artist"},{"id":"","title":"Missing ID"},{"id":"2"},{"id":"3","title":"Malformed Duration","duration":"not-a-number"}]"#,
+        )
+        .unwrap();
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "1");
+        assert_eq!(tracks[0].title, "Valid Song");
     }
 
     #[test]
