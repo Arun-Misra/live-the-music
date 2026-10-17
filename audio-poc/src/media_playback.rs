@@ -645,7 +645,7 @@ pub(crate) fn play(
         "Output policy: prefer exact decoded float32 PCM; if the endpoint rejects it, explicitly convert to packed signed 24-bit PCM at the same sample rate and channel count."
     );
     println!(
-        "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. No resampling, channel remapping, or shared-mode fallback is attempted."
+        "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. This exclusive path does not resample or remap channels; only the default-output dispatcher may retry shared mode after an exclusive format rejection."
     );
 
     let (audio_client, render_client, event, negotiated_format, output_format) =

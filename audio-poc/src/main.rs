@@ -18,6 +18,17 @@ mod signal;
 mod wav;
 
 #[cfg(test)]
+mod output_fallback_tests {
+    use super::should_fallback_to_shared;
+    #[test]
+    fn shared_fallback_is_limited_to_exclusive_mode_or_format_rejection() {
+        assert!(should_fallback_to_shared("WASAPI HRESULT 0x88890008"));
+        assert!(should_fallback_to_shared("exclusive mode is not allowed"));
+        assert!(!should_fallback_to_shared("media decoder failed"));
+    }
+}
+
+#[cfg(test)]
 mod channel_mask_tests {
     use super::channel_mask_for_channels;
 
@@ -315,7 +326,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             })?;
             let filter = args.get(2).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
-            flac_playback::play(std::path::Path::new(path), device)
+            let endpoint_id = device.get_id()?;
+            match flac_playback::play(std::path::Path::new(path), device) {
+                Ok(()) => Ok(()),
+                Err(error) if filter.is_none() && should_fallback_to_shared(&error.to_string()) => {
+                    diagnostics::emit_event(
+                        "default_output_shared_fallback",
+                        &[
+                            ("pipeline", "flac".to_string()),
+                            ("endpoint_id", endpoint_id.clone()),
+                            ("exclusive_error", error.to_string()),
+                            (
+                                "reason",
+                                "Windows default endpoint rejected the exact exclusive PCM format; retrying through explicit shared-mode float32 conversion"
+                                    .to_string(),
+                            ),
+                        ],
+                    );
+                    let retry_device = choose_device(&enumerator, Some(&endpoint_id))?;
+                    flac_playback::play_shared(std::path::Path::new(path), retry_device)
+                }
+                Err(error) => Err(error),
+            }
         }
         "flac-shared" => {
             let path = args.get(1).ok_or_else(|| {
@@ -433,7 +465,28 @@ fn run() -> Result<(), Box<dyn Error>> {
             })?;
             let filter = args.get(2).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
-            media_playback::play(std::path::Path::new(path), device, false)
+            let endpoint_id = device.get_id()?;
+            match media_playback::play(std::path::Path::new(path), device, false) {
+                Ok(()) => Ok(()),
+                Err(error) if filter.is_none() && should_fallback_to_shared(&error.to_string()) => {
+                    diagnostics::emit_event(
+                        "default_output_shared_fallback",
+                        &[
+                            ("pipeline", "decoded_media".to_string()),
+                            ("endpoint_id", endpoint_id.clone()),
+                            ("exclusive_error", error.to_string()),
+                            (
+                                "reason",
+                                "Windows default endpoint rejected exclusive PCM output; retrying through shared-mode float32 output with Windows mixer conversion"
+                                    .to_string(),
+                            ),
+                        ],
+                    );
+                    let retry_device = choose_device(&enumerator, Some(&endpoint_id))?;
+                    media_playback::play_shared(std::path::Path::new(path), retry_device, false)
+                }
+                Err(error) => Err(error),
+            }
         }
         "media-shared" | "media-shared-lifecycle" => {
             let path = args.get(1).ok_or_else(|| {
@@ -773,6 +826,13 @@ fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(),
             .into())
         }
     }
+}
+
+fn should_fallback_to_shared(error_message: &str) -> bool {
+    let message = error_message.to_ascii_lowercase();
+    message.contains("0x88890008")
+        || message.contains("0x8889000e")
+        || message.contains("exclusive mode is not allowed")
 }
 
 fn choose_device(
