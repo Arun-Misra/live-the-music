@@ -730,6 +730,33 @@ fn addon_stream_tier_ladder(
     ladder[first..].to_vec()
 }
 
+fn addon_track_is_atmos_or_spatial(track: &livethemusic_extractor::addon::AddonTrack) -> bool {
+    let atmos = track.atmos.unwrap_or(false)
+        || track.audio_modes.as_deref().is_some_and(|modes| {
+            modes.iter().any(|mode| {
+                let mode = mode.to_ascii_uppercase();
+                mode.contains("DOLBY") || mode.contains("ATMOS")
+            })
+        });
+    let spatial = track.audio_modes.as_deref().is_some_and(|modes| {
+        modes.iter().any(|mode| {
+            let mode = mode.to_ascii_uppercase();
+            mode.contains("360") || mode.contains("SPATIAL")
+        })
+    });
+    atmos || spatial
+}
+
+fn select_addon_candidate_for_tier<'a>(
+    candidates: &'a [(String, String, bool)],
+    tier_atmos: bool,
+) -> Option<&'a (String, String, bool)> {
+    candidates
+        .iter()
+        .find(|(_, _, is_atmos_or_spatial)| *is_atmos_or_spatial == tier_atmos)
+        .or_else(|| candidates.first())
+}
+
 fn addon_stream_has_locator(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
     [
         stream.data_url.as_deref(),
@@ -743,10 +770,30 @@ fn addon_stream_has_locator(stream: &livethemusic_extractor::addon::AddonStream)
 }
 
 fn addon_stream_is_atmos(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
-    stream
-        .audio_mode
-        .as_deref()
-        .is_some_and(|mode| mode.to_ascii_lowercase().contains("atmos"))
+    let metadata_marks_atmos = [
+        stream.audio_mode.as_deref(),
+        stream.codec.as_deref(),
+        stream.format.as_deref(),
+        stream.quality.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    .any(|value| {
+        let value = value.to_ascii_lowercase();
+        [
+            "ec-3",
+            "eac3",
+            "ec3",
+            "ac-3",
+            "atmos",
+            "joc",
+            "dolby-atmos",
+            "dolby_atmos",
+        ]
+        .iter()
+        .any(|marker| value.contains(marker))
+    });
+    metadata_marks_atmos
         || [
             stream.data_url.as_deref(),
             stream.manifest.as_deref(),
@@ -756,8 +803,11 @@ fn addon_stream_is_atmos(stream: &livethemusic_extractor::addon::AddonStream) ->
         .into_iter()
         .flatten()
         .any(|value| {
-            let value = value.to_ascii_lowercase();
-            value.contains("dolby-atmos") || value.contains("dolby_atmos") || value.contains("joc")
+            let lowered = value.to_ascii_lowercase();
+            lowered.contains("dolby-atmos")
+                || lowered.contains("dolby_atmos")
+                || lowered.contains("joc")
+                || livethemusic_extractor::addon_dash::manifest_is_atmos_stream(value)
         })
 }
 
@@ -897,12 +947,14 @@ async fn play_lossless_addon(
         if candidates.is_empty() && track_id.trim().is_empty() {
             return Err("No matching add-on master was found for this track.".to_owned());
         }
-        let mut candidate_ids: Vec<(String, String)> = candidates
+        let mut candidate_ids: Vec<(String, String, bool)> = candidates
             .into_iter()
             .map(|track| {
+                let is_atmos_or_spatial = addon_track_is_atmos_or_spatial(&track);
                 (
                     track.id.clone(),
                     legacy_addon_cache_id(&track.id),
+                    is_atmos_or_spatial,
                 )
             })
             .collect();
@@ -910,6 +962,7 @@ async fn play_lossless_addon(
             candidate_ids.push((
                 track_id.clone(),
                 legacy_addon_cache_id(&track_id),
+                false,
             ));
         }
         let initial_tier = addon_initial_stream_tier(quality);
@@ -917,75 +970,75 @@ async fn play_lossless_addon(
             return Err("YouTube-only quality skips the lossless add-on.".to_owned());
         }
 
-        // A decoy is associated with a candidate ID, not merely a quality tier.
-        // Skip that candidate entirely and try the next verified match, so a dummy
-        // result cannot consume every tier and prevent a real master being reached.
-        // Valid playable downgrades are still accepted immediately.
+        // Mirror Kotlin's quality-first loop: each tier chooses its best matching
+        // Atmos/spatial or stereo candidate, with one metered /stream request per tier.
         let tiers = addon_stream_tier_ladder(initial_tier, request_atmos);
         let mut last_unusable = None;
         let mut saw_decoy = false;
         let mut selected = None;
-        'candidate: for (resolved_id, cache_id) in candidate_ids {
-            for tier in &tiers {
-                let tier_atmos = *tier == AddonQuality::DolbyAtmos;
-                let cache_key = format!(
-                    "{}|{}|{}|atmos={}",
-                    normalized_base,
-                    cache_id,
-                    tier.as_stream_query_value(),
-                    tier_atmos
-                );
-                if let Some(cached) = addon_cache::lookup(&cache_key) {
-                    return Ok((cached, None, cache_key, true, resolved_id, false));
-                }
+        'quality: for tier in &tiers {
+            let tier_atmos = *tier == AddonQuality::DolbyAtmos;
+            let candidate = select_addon_candidate_for_tier(&candidate_ids, tier_atmos);
+            let Some((resolved_id, cache_id, _)) = candidate else {
+                continue;
+            };
 
-                let stream = match client.stream(&resolved_id, *tier, tier_atmos) {
-                    Ok(stream) => stream,
-                    Err(error) => {
-                        last_unusable = Some(format!(
-                            "{} tier failed for candidate {}: {error}",
-                            tier.as_stream_query_value(),
-                            resolved_id
-                        ));
-                        continue;
-                    }
-                };
-                if stream.encrypted.unwrap_or(false) {
-                    last_unusable = Some(format!(
-                        "Candidate {} returned an encrypted stream; native playback cannot decode it.",
-                        resolved_id
-                    ));
-                    continue;
-                }
-
-                if addon_stream_is_decoy(&stream) {
-                    last_unusable = Some(format!(
-                        "Candidate {} returned a known decoy media URL.",
-                        resolved_id
-                    ));
-                    saw_decoy = true;
-                    continue 'candidate;
-                }
-                if !addon_stream_matches_tier(&stream, tier_atmos) {
-                    last_unusable = Some(format!(
-                        "Candidate {} returned Atmos audio for the stereo {} tier.",
-                        resolved_id,
-                        tier.as_stream_query_value()
-                    ));
-                    continue;
-                }
-                if !addon_stream_has_locator(&stream) {
-                    last_unusable = Some(format!(
-                        "Candidate {} returned no playable URL or DASH manifest at the {} tier.",
-                        resolved_id,
-                        tier.as_stream_query_value()
-                    ));
-                    continue;
-                }
-
-                selected = Some((*tier, cache_key, stream, resolved_id.clone()));
-                break 'candidate;
+            let cache_key = format!(
+                "{}|{}|{}",
+                normalized_base,
+                cache_id,
+                tier.as_stream_query_value()
+            );
+            if let Some(cached) = addon_cache::lookup(&cache_key) {
+                return Ok((cached, None, cache_key, true, resolved_id.clone(), false));
             }
+
+            let stream = match client.stream(resolved_id, *tier, tier_atmos) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    last_unusable = Some(format!(
+                        "{} tier failed for candidate {}: {error}",
+                        tier.as_stream_query_value(),
+                        resolved_id
+                    ));
+                    continue 'quality;
+                }
+            };
+            if stream.encrypted.unwrap_or(false) {
+                last_unusable = Some(format!(
+                    "Candidate {} returned an encrypted stream; native playback cannot decode it.",
+                    resolved_id
+                ));
+                continue 'quality;
+            }
+
+            if addon_stream_is_decoy(&stream) {
+                last_unusable = Some(format!(
+                    "Candidate {} returned a known decoy media URL.",
+                    resolved_id
+                ));
+                saw_decoy = true;
+                continue 'quality;
+            }
+            if !addon_stream_matches_tier(&stream, tier_atmos) {
+                last_unusable = Some(format!(
+                    "Candidate {} returned Atmos audio for the stereo {} tier.",
+                    resolved_id,
+                    tier.as_stream_query_value()
+                ));
+                continue 'quality;
+            }
+            if !addon_stream_has_locator(&stream) {
+                last_unusable = Some(format!(
+                    "Candidate {} returned no playable URL or DASH manifest at the {} tier.",
+                    resolved_id,
+                    tier.as_stream_query_value()
+                ));
+                continue 'quality;
+            }
+
+            selected = Some((*tier, cache_key, stream, resolved_id.clone()));
+            break 'quality;
         }
         let (_tier, cache_key, stream, resolved_id) = selected.ok_or_else(|| {
             if saw_decoy {
@@ -1602,7 +1655,7 @@ mod tests {
         addon_codec_family, addon_initial_stream_tier, addon_playback_extension,
         addon_quality_violation, addon_stream_has_locator, addon_stream_is_atmos,
         addon_stream_is_decoy, addon_stream_matches_tier, addon_stream_tier_ladder,
-        is_supported_audio_file,
+        is_supported_audio_file, select_addon_candidate_for_tier,
     };
     use std::path::Path;
 
@@ -1652,6 +1705,12 @@ mod tests {
             encrypted: None,
         };
         assert!(!addon_stream_is_atmos(&stereo));
+
+        let ac3 = AddonStream {
+            codec: Some("ac-3".into()),
+            ..stereo.clone()
+        };
+        assert!(addon_stream_is_atmos(&ac3));
 
         let atmos = AddonStream {
             audio_mode: Some("DOLBY_ATMOS".into()),
@@ -1714,6 +1773,30 @@ mod tests {
                 .map(|tier| tier.as_stream_query_value())
                 .collect::<Vec<_>>(),
             vec!["atmos", "hi_res", "max", "lossless", "high", "low"]
+        );
+    }
+
+    #[test]
+    fn quality_tiers_choose_atmos_and_stereo_candidates_like_kotlin() {
+        let candidates = vec![
+            ("atmos".to_owned(), "cache-atmos".to_owned(), true),
+            ("stereo".to_owned(), "cache-stereo".to_owned(), false),
+        ];
+        assert_eq!(
+            select_addon_candidate_for_tier(&candidates, true)
+                .map(|candidate| candidate.0.as_str()),
+            Some("atmos")
+        );
+        assert_eq!(
+            select_addon_candidate_for_tier(&candidates, false)
+                .map(|candidate| candidate.0.as_str()),
+            Some("stereo")
+        );
+        let atmos_only = vec![("atmos".to_owned(), "cache-atmos".to_owned(), true)];
+        assert_eq!(
+            select_addon_candidate_for_tier(&atmos_only, false)
+                .map(|candidate| candidate.0.as_str()),
+            Some("atmos")
         );
     }
 

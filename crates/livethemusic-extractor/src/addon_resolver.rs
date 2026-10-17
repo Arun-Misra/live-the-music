@@ -206,7 +206,13 @@ fn verified_match_score(
     if let Some(duration) = expected_duration_seconds.filter(|value| *value > 0) {
         let candidate_duration = track.duration.filter(|value| *value > 0.0)? as u64;
         let difference = duration.abs_diff(candidate_duration);
-        let max_difference = if exact && !variant_mismatch { 12 } else { 8 };
+        let max_difference = if exact && artist_exact && !variant_mismatch {
+            12
+        } else if exact || artist_exact {
+            8
+        } else {
+            5
+        };
         if difference > max_difference {
             return None;
         }
@@ -337,23 +343,34 @@ fn clean_for_search(value: &str) -> String {
             result.push(ch);
         }
     }
-    let lower = result.to_lowercase();
-    for suffix in [
-        " - official music video",
-        " - official audio",
-        " - music video",
-        " - visualizer",
-        " - full song",
-        " - full audio",
-        " - official video",
-        " - audio",
-        " - video",
-        " - mv",
-    ] {
-        if lower.trim_end().ends_with(suffix) {
-            let end = result.trim_end().len() - suffix.len();
-            result.truncate(end);
-            break;
+    let trimmed_len = result.trim_end().len();
+    let lower = result[..trimmed_len].to_lowercase();
+    let labels = [
+        "audio",
+        "video",
+        "visualizer",
+        "mv",
+        "full song",
+        "full audio",
+    ];
+    let prefixes = ["", "official ", "music ", "official music "];
+    'display_suffix: for dash in ["-", "–", "—"] {
+        for prefix in prefixes {
+            for label in labels {
+                let spaced = format!("{dash} {prefix}{label}");
+                let compact = format!("{dash}{prefix}{label}");
+                let suffix = if lower.ends_with(&spaced) {
+                    Some(spaced)
+                } else if lower.ends_with(&compact) {
+                    Some(compact)
+                } else {
+                    None
+                };
+                if let Some(suffix) = suffix {
+                    result.truncate(trimmed_len - suffix.len());
+                    break 'display_suffix;
+                }
+            }
         }
     }
     result.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -518,39 +535,56 @@ fn normalize_text(value: &str) -> String {
 }
 
 fn normalize_title(title: &str, artist: &str) -> String {
-    let mut value = normalize_text(&clean_for_search(title));
-    let artist = normalize_text(artist);
-    if !artist.is_empty() {
-        let prefix = format!("{artist} ");
-        if value.starts_with(&prefix) {
-            value = value[prefix.len()..].to_owned();
-        }
-        let suffix = format!(" {artist}");
-        if value.ends_with(&suffix) {
-            value.truncate(value.len() - suffix.len());
+    let cleaned = clean_for_search(title);
+    let cleaned = strip_artist_delimiters(&cleaned, artist);
+    normalize_text(&cleaned)
+}
+
+fn strip_artist_delimiters(title: &str, artist: &str) -> String {
+    let clean_artist = clean_for_search(artist);
+    if clean_artist.is_empty() {
+        return title.to_owned();
+    }
+    let artist_key = clean_artist
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let same_artist = |value: &str| {
+        value
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+            == artist_key
+    };
+
+    let mut value = title.to_owned();
+    // Kotlin strips an artist only when a dash, en dash, em dash, or colon
+    // separates it from the title. Do not strip a meaningful "Artist Song"
+    // prefix merely because it begins with the artist's name.
+    let prefix_separator = value
+        .char_indices()
+        .find(|(_, ch)| matches!(ch, '-' | '–' | '—' | ':'));
+    if let Some((index, separator)) = prefix_separator {
+        if same_artist(value[..index].trim()) {
+            value = value[index + separator.len_utf8()..]
+                .trim_start()
+                .to_owned();
         }
     }
-    // The legacy matcher also strips trailing display labels after normalizing
-    // punctuation (for example "Title Official Audio"), but must not truncate
-    // meaningful words occurring inside a title such as "Audio Drama".
-    for suffix in [
-        " official music video",
-        " official video",
-        " official audio",
-        " music video",
-        " lyric video",
-        " visualizer",
-        " lyrics",
-        " audio",
-        " video",
-    ] {
-        if value.ends_with(suffix) {
-            value.truncate(value.len() - suffix.len());
+
+    let suffix_separator = value
+        .char_indices()
+        .rev()
+        .find(|(_, ch)| matches!(ch, '-' | '–' | '—' | ':'));
+    if let Some((index, separator)) = suffix_separator {
+        if same_artist(value[index + separator.len_utf8()..].trim()) {
+            value.truncate(index);
             value = value.trim_end().to_owned();
-            break;
         }
     }
-    value.split_whitespace().collect::<Vec<_>>().join(" ")
+    value
 }
 
 fn split_artists(value: &str) -> Vec<String> {
@@ -752,6 +786,12 @@ mod tests {
     }
 
     #[test]
+    fn exact_title_without_exact_primary_artist_uses_eight_second_duration_tolerance() {
+        let item = track("Song", "Artist", Some(212.0), None);
+        assert!(verified_match_score(&item, "Song", "The Artist", Some(202), None).is_none());
+    }
+
+    #[test]
     fn rejects_declared_language_mismatch() {
         let item = track("Love Song Telugu", "Artist", Some(200.0), None);
         assert!(
@@ -763,9 +803,17 @@ mod tests {
     fn normalizes_accents_and_video_noise() {
         assert_eq!(normalize_text("Beyoncé"), "beyonce");
         assert_eq!(
-            normalize_title("AURORA - Cure For Me Official Audio", "AURORA"),
+            normalize_title("AURORA - Cure For Me — Official Audio", "AURORA"),
             "cure for me"
         );
+    }
+
+    #[test]
+    fn strips_artist_only_when_a_legacy_separator_is_present() {
+        assert_eq!(normalize_title("Artist - Song", "Artist"), "song");
+        assert_eq!(normalize_title("Song — Artist", "Artist"), "song");
+        assert_eq!(normalize_title("Artist: Song", "Artist"), "song");
+        assert_eq!(normalize_title("Artist Song", "Artist"), "artist song");
     }
 
     #[test]

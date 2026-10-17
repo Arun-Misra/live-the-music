@@ -1259,6 +1259,73 @@ fn resolve_segment_url(
     Ok(resolved)
 }
 
+/// Detects the codec markers used by the legacy Kotlin resolver in raw DASH XML or
+/// an encoded DASH data URL. Remote manifest URLs must be fetched before inspecting XML.
+pub fn manifest_has_atmos_marker(value: &str) -> bool {
+    manifest_text(value).is_some_and(|xml| {
+        let lower = xml.to_ascii_lowercase();
+        ["ec-3", "eac3", "ec3", "atmos", "joc"]
+            .iter()
+            .any(|marker| lower.contains(marker))
+    })
+}
+
+/// Detects the spatial-audio markers used by the legacy Kotlin resolver.
+pub fn manifest_has_spatial_marker(value: &str) -> bool {
+    manifest_text(value).is_some_and(|xml| {
+        let lower = xml.to_ascii_lowercase();
+        ["mha1", "mhm1", "mpeg-h", "360ra", "sony_360", "spatial"]
+            .iter()
+            .any(|marker| lower.contains(marker))
+    })
+}
+
+fn manifest_text(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.starts_with("<") {
+        Some(trimmed.to_owned())
+    } else if trimmed
+        .to_ascii_lowercase()
+        .starts_with("data:application/dash+xml")
+    {
+        decode_data_url(trimmed).ok()
+    } else {
+        None
+    }
+}
+
+/// Extracts the first DASH `codecs` attribute, including from an encoded data URL.
+pub fn manifest_codec(value: &str) -> Option<String> {
+    let xml = manifest_text(value)?;
+    let lower = xml.to_ascii_lowercase();
+    let start = lower.find("codecs=\"")? + "codecs=\"".len();
+    let end = lower[start..].find('"')? + start;
+    let codec = xml[start..end].trim();
+    (!codec.is_empty()).then(|| codec.to_owned())
+}
+
+/// Extracts DASH audioSamplingRate in Hz, matching the Kotlin manifest helper.
+pub fn manifest_sample_rate_hz(value: &str) -> Option<u32> {
+    let xml = manifest_text(value)?;
+    let lower = xml.to_ascii_lowercase();
+    let marker = "audiosamplingrate=\"";
+    let start = lower.find(marker)? + marker.len();
+    let digits = lower[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect::<String>();
+    digits.parse::<u32>().ok().filter(|rate| *rate > 0)
+}
+
+/// Mirrors Kotlin's isAtmosCodec plus its manifest marker checks.
+pub fn manifest_is_atmos_stream(value: &str) -> bool {
+    manifest_has_atmos_marker(value)
+        || manifest_codec(value).is_some_and(|codec| {
+            let codec = codec.trim().to_ascii_lowercase();
+            codec.starts_with("ec-3") || codec.starts_with("eac3") || codec.starts_with("ac-3")
+        })
+}
+
 fn decode_data_url(url: &str) -> Result<String, AddonError> {
     let (_, payload) = url
         .split_once(',')
@@ -1501,6 +1568,35 @@ mod tests {
     }
 
     #[test]
+    fn manifest_codec_markers_match_legacy_atmos_and_spatial_detection() {
+        let atmos_xml = r#"<MPD><Representation codecs="ec-3"/></MPD>"#;
+        let spatial_xml = r#"<MPD><Representation codecs="mha1.0.0"/></MPD>"#;
+        assert!(super::manifest_has_atmos_marker(atmos_xml));
+        assert!(!super::manifest_has_spatial_marker(atmos_xml));
+        assert!(super::manifest_has_spatial_marker(spatial_xml));
+        assert!(!super::manifest_has_atmos_marker(spatial_xml));
+    }
+
+    #[test]
+    fn manifest_codec_and_sample_rate_match_legacy_data_url_helpers() {
+        let xml = r#"<MPD><Representation codecs="ac-3" audioSamplingRate="96000"/></MPD>"#;
+        let encoded = base64_encode_for_test(xml.as_bytes());
+        let data_url = format!("data:application/dash+xml;base64,{encoded}");
+        assert_eq!(super::manifest_codec(&data_url).as_deref(), Some("ac-3"));
+        assert_eq!(super::manifest_sample_rate_hz(&data_url), Some(96_000));
+        assert!(super::manifest_is_atmos_stream(&data_url));
+    }
+
+    #[test]
+    fn manifest_codec_markers_decode_base64_dash_data_urls() {
+        let xml = r#"<MPD><Representation codecs="ec-3"/></MPD>"#;
+        let encoded = base64_encode_for_test(xml.as_bytes());
+        let data_url = format!("data:application/dash+xml;base64,{encoded}");
+        assert!(super::manifest_has_atmos_marker(&data_url));
+        assert!(!super::manifest_has_spatial_marker(&data_url));
+    }
+
+    #[test]
     fn xml_decoder_matches_legacy_named_and_decimal_entities_in_one_pass() {
         assert_eq!(
             super::decode_xml("https://cdn.example/a?x=1&amp;y=2&amp;amp;z=3"),
@@ -1510,6 +1606,30 @@ mod tests {
             super::decode_xml("caf&#233; &#128512; &lt;audio&gt; &unknown;"),
             "café 😀 <audio> &unknown;"
         );
+    }
+
+    fn base64_encode_for_test(input: &[u8]) -> String {
+        const TABLE: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut output = String::new();
+        for chunk in input.chunks(3) {
+            let a = chunk[0];
+            let b = *chunk.get(1).unwrap_or(&0);
+            let c = *chunk.get(2).unwrap_or(&0);
+            output.push(TABLE[(a >> 2) as usize] as char);
+            output.push(TABLE[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
+            output.push(if chunk.len() > 1 {
+                TABLE[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            output.push(if chunk.len() > 2 {
+                TABLE[(c & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        output
     }
 
     #[test]
