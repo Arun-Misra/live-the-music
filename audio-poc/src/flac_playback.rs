@@ -28,6 +28,319 @@ pub(crate) fn play_lifecycle(path: &Path, device: Device) -> Result<(), Box<dyn 
     play_inner(path, device, true)
 }
 
+/// Explicit shared-mode fallback for endpoints that do not permit exclusive mode.
+/// Converts source S16/S24 integer PCM to float32 and lets the Windows shared mixer
+/// perform any required mix-format conversion. This is intentionally separate from
+/// source-native exclusive playback and never runs automatically.
+pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Error>> {
+    flac::ensure_file_is_bounded(path)?;
+    let (receiver, worker) = spawn_decoder(path.to_path_buf());
+    let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
+        Ok(Some(message)) => message,
+        Ok(None) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other("timed out waiting for FLAC stream metadata").into());
+        }
+        Err(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(error.into());
+        }
+    };
+    let info = match first_message {
+        DecodeMessage::Info(info) => info,
+        DecodeMessage::Error(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other(error).into());
+        }
+        _ => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(io::Error::other("FLAC decoder did not send metadata first").into());
+        }
+    };
+
+    if info.channels != 2 || !matches!(info.bits_per_sample, 16 | 24) {
+        drop(receiver);
+        let _ = worker.join();
+        return Err(io::Error::other(format!(
+            "explicit shared FLAC fallback currently requires stereo S16/S24 input; received {} channels / {} bits",
+            info.channels, info.bits_per_sample
+        ))
+        .into());
+    }
+
+    let endpoint_name = device.get_friendlyname()?;
+    let endpoint_id = device.get_id()?;
+    let mix_format = {
+        let client = device.get_iaudioclient()?;
+        client.get_mixformat()?
+    };
+    println!("Input FLAC: {}", path.display());
+    println!(
+        "Source PCM: {} Hz / {}-bit integer / {} channels",
+        info.sample_rate, info.bits_per_sample, info.channels
+    );
+    println!("Endpoint shared-mode mix format: {mix_format:?}");
+    println!(
+        "Explicit fallback: request float32 at {} Hz; Windows shared-mode mixer conversion is enabled. This is not source-native or bit-perfect output.",
+        info.sample_rate
+    );
+
+    let setup_result: Result<
+        (AudioClient, AudioRenderClient, wasapi::Handle, usize),
+        Box<dyn Error>,
+    > = (|| {
+        let mut audio_client: AudioClient = device.get_iaudioclient()?;
+        let desired_format = WaveFormat::new(
+            32,
+            32,
+            &SampleType::Float,
+            info.sample_rate as usize,
+            info.channels,
+            None,
+        );
+        let (default_period, minimum_period) = audio_client.get_device_period()?;
+        let mode = StreamMode::EventsShared {
+            autoconvert: true,
+            buffer_duration_hns: default_period.max(minimum_period),
+        };
+        audio_client.initialize_client(&desired_format, &Direction::Render, &mode)?;
+        let buffer_frames = audio_client.get_buffer_size()? as usize;
+        if buffer_frames == 0 {
+            return Err(
+                io::Error::other("WASAPI initialized a zero-frame shared render buffer").into(),
+            );
+        }
+        let event = audio_client.set_get_eventhandle()?;
+        let render_client = audio_client.get_audiorenderclient()?;
+        Ok((audio_client, render_client, event, buffer_frames))
+    })();
+
+    let (audio_client, render_client, event, buffer_frames) = match setup_result {
+        Ok(setup) => setup,
+        Err(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(error);
+        }
+    };
+
+    crate::diagnostics::emit_event(
+        "shared_flac_fallback_initialized",
+        &[
+            ("pipeline", "flac_shared_conversion".to_string()),
+            ("endpoint_name", endpoint_name.clone()),
+            ("endpoint_id", endpoint_id.clone()),
+            ("source_sample_rate_hz", info.sample_rate.to_string()),
+            ("source_bits_per_sample", info.bits_per_sample.to_string()),
+            ("channels", info.channels.to_string()),
+            ("output_sample_format", "float32".to_string()),
+            ("share_mode", "shared".to_string()),
+            ("autoconvert", "true".to_string()),
+            ("buffer_frames", buffer_frames.to_string()),
+            ("format_status", "shared_stream_initialized".to_string()),
+        ],
+    );
+
+    let mut queue = VecDeque::new();
+    let mut ended = false;
+    let mut current: Option<PcmChunk> = None;
+    let mut current_offset_frames = 0_usize;
+    let mut stream_started = false;
+    let mut written_frames = 0_u64;
+    let mut starvation_events = 0_u64;
+    let mut last_endpoint_check = Instant::now();
+
+    let playback_result = (|| -> Result<(), Box<dyn Error>> {
+        while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
+            if !receive_chunk(&receiver, &mut queue, &mut ended, Duration::from_secs(10))? {
+                return Err(
+                    io::Error::other("timed out prebuffering shared-mode FLAC playback").into(),
+                );
+            }
+        }
+
+        let initial_available = audio_client.get_available_space_in_frames()? as usize;
+        if initial_available == 0 {
+            return Err(io::Error::other(
+                "shared-mode WASAPI render buffer has no available frames",
+            )
+            .into());
+        }
+        let (bytes, frames, starved) = collect_shared_float_frames(
+            &receiver,
+            &info,
+            &mut queue,
+            &mut current,
+            &mut current_offset_frames,
+            &mut ended,
+            initial_available,
+            Duration::from_secs(2),
+        )?;
+        if starved {
+            starvation_events += 1;
+        }
+        if frames == 0 {
+            return Err(
+                io::Error::other("shared-mode FLAC prebuffer produced no PCM frames").into(),
+            );
+        }
+        render_client
+            .write_to_device(frames, &bytes, None)
+            .map_err(|error| {
+                crate::diagnostics::emit_event(
+                    "wasapi_buffer_write_failed",
+                    &[
+                        ("pipeline", "flac_shared_conversion".to_string()),
+                        ("buffer_frames", frames.to_string()),
+                        ("buffer_bytes", bytes.len().to_string()),
+                        ("required_full_packet", "false".to_string()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
+                io::Error::other(format!(
+                    "shared-mode FLAC prebuffer write failed: {error:?}"
+                ))
+            })?;
+        written_frames += frames as u64;
+        audio_client.start_stream()?;
+        stream_started = true;
+        crate::diagnostics::emit_event(
+            "shared_flac_playback_started",
+            &[
+                ("pipeline", "flac_shared_conversion".to_string()),
+                ("endpoint_name", endpoint_name.clone()),
+                ("endpoint_id", endpoint_id.clone()),
+                ("buffer_frames", buffer_frames.to_string()),
+                ("source_sample_rate_hz", info.sample_rate.to_string()),
+            ],
+        );
+
+        loop {
+            crate::console_ctrl::check_cancelled()?;
+            event.wait_for_event(1000).map_err(|error| {
+                crate::diagnostics::emit_event(
+                    "wasapi_render_event_failed",
+                    &[
+                        ("pipeline", "flac_shared_conversion".to_string()),
+                        ("endpoint_name", endpoint_name.clone()),
+                        ("endpoint_id", endpoint_id.clone()),
+                        ("error", format!("{error:?}")),
+                    ],
+                );
+                io::Error::other(format!("shared-mode FLAC render event failed: {error:?}"))
+            })?;
+            crate::console_ctrl::check_cancelled()?;
+            if last_endpoint_check.elapsed() >= Duration::from_secs(5) {
+                crate::check_selected_endpoint_active(&device, "flac_shared_conversion")?;
+                last_endpoint_check = Instant::now();
+            }
+
+            let available = audio_client.get_available_space_in_frames()? as usize;
+            if available == 0 {
+                continue;
+            }
+            let (bytes, frames, starved) = collect_shared_float_frames(
+                &receiver,
+                &info,
+                &mut queue,
+                &mut current,
+                &mut current_offset_frames,
+                &mut ended,
+                available,
+                DECODE_WAIT,
+            )?;
+            if starved {
+                starvation_events += 1;
+            }
+            if frames > 0 {
+                render_client
+                    .write_to_device(frames, &bytes, None)
+                    .map_err(|error| {
+                        crate::diagnostics::emit_event(
+                            "wasapi_buffer_write_failed",
+                            &[
+                                ("pipeline", "flac_shared_conversion".to_string()),
+                                ("buffer_frames", frames.to_string()),
+                                ("buffer_bytes", bytes.len().to_string()),
+                                ("required_full_packet", "false".to_string()),
+                                ("error", format!("{error:?}")),
+                            ],
+                        );
+                        io::Error::other(format!("shared-mode FLAC render write failed: {error:?}"))
+                    })?;
+                written_frames += frames as u64;
+            }
+
+            if ended
+                && current.is_none()
+                && queue.is_empty()
+                && audio_client.get_available_space_in_frames()? as usize >= buffer_frames
+            {
+                break;
+            }
+        }
+        Ok(())
+    })();
+
+    let stop_result = if stream_started {
+        audio_client
+            .stop_stream()
+            .map_err(|error| io::Error::other(format!("WASAPI shared FLAC stop failed: {error:?}")))
+    } else {
+        Ok(())
+    };
+    drop(receiver);
+    let worker_result = worker
+        .join()
+        .map_err(|_| io::Error::other("FLAC decoder thread panicked during shared playback"))
+        .and_then(|result| result.map_err(io::Error::other));
+
+    playback_result?;
+    stop_result?;
+    worker_result?;
+    if let Some(expected_frames) = info.total_frames {
+        if written_frames != expected_frames {
+            return Err(io::Error::other(format!(
+                "shared FLAC fallback queued {written_frames} frames, but decoder metadata declared {expected_frames}"
+            ))
+            .into());
+        }
+    }
+    crate::diagnostics::emit_event(
+        "playback_completed",
+        &[
+            ("pipeline", "flac_shared_conversion".to_string()),
+            ("endpoint_name", endpoint_name),
+            ("endpoint_id", endpoint_id),
+            ("share_mode", "shared".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            (
+                "format_status",
+                "explicit_float32_shared_conversion".to_string(),
+            ),
+            ("source_sample_rate_hz", info.sample_rate.to_string()),
+            ("channels", info.channels.to_string()),
+            ("source_bits_per_sample", info.bits_per_sample.to_string()),
+            ("output_format", "float32".to_string()),
+            ("buffer_frames", buffer_frames.to_string()),
+            ("source_frames_queued", written_frames.to_string()),
+            (
+                "decoder_starvation_observations",
+                starvation_events.to_string(),
+            ),
+            ("result", "success".to_string()),
+        ],
+    );
+    println!(
+        "Shared-mode FLAC fallback completed: {written_frames} source frames queued, {starvation_events} decoder-starvation observations. Windows shared-mode conversion was enabled; this is not source-native output."
+    );
+    Ok(())
+}
+
 fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<(), Box<dyn Error>> {
     flac::ensure_file_is_bounded(path)?;
     let path = path.to_path_buf();
@@ -954,6 +1267,35 @@ mod tests {
     }
 
     #[test]
+    fn signed_s16_and_s24_samples_convert_to_normalized_float() {
+        assert_eq!(
+            super::integer_pcm_sample_to_float(&[0x00, 0x80], 16).unwrap(),
+            -1.0
+        );
+        assert_eq!(
+            super::integer_pcm_sample_to_float(&[0x00, 0x00], 16).unwrap(),
+            0.0
+        );
+        assert!(super::integer_pcm_sample_to_float(&[0xFF, 0x7F], 16).unwrap() < 1.0);
+
+        assert_eq!(
+            super::integer_pcm_sample_to_float(&[0x00, 0x00, 0x80], 24).unwrap(),
+            -1.0
+        );
+        assert_eq!(
+            super::integer_pcm_sample_to_float(&[0x00, 0x00, 0x00], 24).unwrap(),
+            0.0
+        );
+        assert!(super::integer_pcm_sample_to_float(&[0xFF, 0xFF, 0x7F], 24).unwrap() < 1.0);
+    }
+
+    #[test]
+    fn integer_pcm_to_float_rejects_wrong_sample_width() {
+        assert!(super::integer_pcm_sample_to_float(&[0x00], 16).is_err());
+        assert!(super::integer_pcm_sample_to_float(&[0x00, 0x00], 24).is_err());
+    }
+
+    #[test]
     fn continuous_soak_fixture_decode_is_bounded_and_verified() {
         let (info, chunks) = super::decode_flac_for_continuous_soak(std::path::Path::new(
             "test-assets/stereo-192k-s24.flac",
@@ -1037,6 +1379,110 @@ fn receive_chunk(
         DecodeMessage::Info(_) => {
             Err(io::Error::other("FLAC decoder sent metadata more than once").into())
         }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collect_shared_float_frames(
+    receiver: &Receiver<DecodeMessage>,
+    info: &FlacInfo,
+    queue: &mut VecDeque<PcmChunk>,
+    current: &mut Option<PcmChunk>,
+    current_offset_frames: &mut usize,
+    ended: &mut bool,
+    max_frames: usize,
+    receive_timeout: Duration,
+) -> Result<(Vec<u8>, usize, bool), Box<dyn Error>> {
+    let bytes_per_sample = info.bits_per_sample as usize / 8;
+    let bytes_per_frame = info.channels * bytes_per_sample;
+    let mut bytes = Vec::with_capacity(max_frames * info.channels * 4);
+    let mut output_frames = 0_usize;
+    let mut starved = false;
+
+    while output_frames < max_frames {
+        if current.is_none() {
+            if let Some(chunk) = queue.pop_front() {
+                *current = Some(chunk);
+                *current_offset_frames = 0;
+            } else if *ended {
+                break;
+            } else if !receive_chunk(receiver, queue, ended, receive_timeout)? {
+                starved = true;
+                break;
+            } else {
+                continue;
+            }
+        }
+
+        let chunk = current
+            .as_ref()
+            .ok_or_else(|| io::Error::other("missing current shared FLAC PCM chunk"))?;
+        let expected_format = match info.bits_per_sample {
+            16 => PcmFormat::S16,
+            24 => PcmFormat::S24,
+            _ => return Err(io::Error::other("shared FLAC fallback only supports S16/S24").into()),
+        };
+        if chunk.format != expected_format {
+            return Err(io::Error::other(format!(
+                "decoded PCM format {:?} does not match expected {:?}",
+                chunk.format, expected_format
+            ))
+            .into());
+        }
+        if chunk.bytes.len() != chunk.frames * bytes_per_frame {
+            return Err(io::Error::other("shared FLAC PCM chunk is not frame-aligned").into());
+        }
+
+        let remaining_frames = chunk.frames.saturating_sub(*current_offset_frames);
+        if remaining_frames == 0 {
+            *current = None;
+            *current_offset_frames = 0;
+            continue;
+        }
+        let frames_to_copy = (max_frames - output_frames).min(remaining_frames);
+        for frame in *current_offset_frames..(*current_offset_frames + frames_to_copy) {
+            let frame_start = frame * bytes_per_frame;
+            for channel in 0..info.channels {
+                let sample_start = frame_start + channel * bytes_per_sample;
+                let sample = integer_pcm_sample_to_float(
+                    &chunk.bytes[sample_start..sample_start + bytes_per_sample],
+                    info.bits_per_sample,
+                )?;
+                bytes.extend_from_slice(&sample.to_le_bytes());
+            }
+        }
+        output_frames += frames_to_copy;
+        *current_offset_frames += frames_to_copy;
+        if *current_offset_frames == chunk.frames {
+            *current = None;
+            *current_offset_frames = 0;
+        }
+    }
+
+    Ok((bytes, output_frames, starved))
+}
+
+fn integer_pcm_sample_to_float(sample: &[u8], bits_per_sample: u32) -> Result<f32, Box<dyn Error>> {
+    match bits_per_sample {
+        16 if sample.len() == 2 => {
+            let value = i16::from_le_bytes([sample[0], sample[1]]);
+            Ok(value as f32 / 32_768.0)
+        }
+        24 if sample.len() == 3 => {
+            let raw =
+                i32::from(sample[0]) | (i32::from(sample[1]) << 8) | (i32::from(sample[2]) << 16);
+            let signed = if raw & 0x0080_0000 != 0 {
+                raw | !0x00FF_FFFF
+            } else {
+                raw
+            };
+            Ok(signed as f32 / 8_388_608.0)
+        }
+        _ => Err(io::Error::other(format!(
+            "cannot convert {}-byte PCM sample with declared depth {bits_per_sample} to float32",
+            sample.len()
+        ))
+        .into()),
     }
 }
 

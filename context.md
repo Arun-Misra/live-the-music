@@ -40,6 +40,7 @@ cargo run --locked -- probe "Realtek"
 cargo run --locked -- play "Realtek"
 cargo run --locked -- lifecycle "Realtek"
 cargo run --locked -- flac "path\\to\\track.flac" "Realtek"
+cargo run --locked -- flac-shared "path\\to\\track.flac" AB13X
 cargo run --locked -- flac-lifecycle "path\\to\\track.flac" "Realtek"
 cargo run --locked -- flac-stress "path\\to\\track.flac" "Realtek" 3
 cargo run --locked -- flac-soak "path\\to\\track.flac" "Realtek" 30
@@ -58,10 +59,11 @@ cargo test --locked
 - `play`: shared-mode 48 kHz stereo float32 diagnostic sequence (left-only, right-only, both, silence, impulse).
 - `lifecycle`: shared-mode lifecycle/pause/resume diagnostic.
 - `flac`: source-format-first FLAC decode and exact-format exclusive event-driven WASAPI output.
+- `flac-shared`: explicit fallback for stereo S16/S24 FLAC when exclusive mode is unavailable. Converts signed integer PCM to float32 and enables Windows shared-mode mixer conversion at the source sample rate; it never runs automatically and is not source-native or bit-perfect.
 - `flac-lifecycle`: FLAC playback plus pause/resume.
 - `flac-stress`: repeats full FLAC sessions with pause/resume, 1–10 iterations.
 - `flac-soak`: repeats full FLAC sessions for 1–30 minutes, reopening the output stream each time. This is a **repeated-session soak**, not a continuous-stream soak.
-- `flac-continuous-soak`: decodes a FLAC fixture once, verifies its STREAMINFO MD5 when available, caps cached decoded PCM at 64 MiB, then loops the decoded chunks through one continuously open exclusive WASAPI stream for 1–30 minutes (default 1). This validates continuous output-client stability; because decoding is completed before playback, it does not measure concurrent decoder throughput. Hardware soak has not yet been run.
+- `flac-continuous-soak`: decodes a FLAC fixture once, verifies its STREAMINFO MD5 when available, caps cached decoded PCM at 64 MiB, then loops the decoded chunks through one continuously open exclusive WASAPI stream for 1–30 minutes (default 1). This validates continuous output-client stability; because decoding is completed before playback, it does not measure concurrent decoder throughput. A one-minute hardware soak passed on Realtek; the attempted 30-minute soak is incomplete.
 - `decode-check`: decode supported media and report metadata without opening an output device.
 - `media`: generic Symphonia stereo PCM playback for supported AAC/Opus inputs, preferring F32 exclusive output and explicitly converting F32 to packed S24 only when the endpoint rejects F32.
 - `media-lifecycle` and `media-stress`: lifecycle and repeated-session checks for generic media.
@@ -82,7 +84,7 @@ cargo test --locked
 
 - `audio-poc/src/main.rs`: CLI, endpoint selection, commands, Ctrl+C handler.
 - `audio-poc/src/flac.rs`: bounded FLAC decoder worker, PCM packing, MD5 verification.
-- `audio-poc/src/flac_playback.rs`: exact-format FLAC output, event-buffer handling, aligned-buffer retry, lifecycle tests.
+- `audio-poc/src/flac_playback.rs`: exact-format FLAC output, explicit shared-mode float32 fallback, event-buffer handling, aligned-buffer retry, lifecycle tests.
 - `audio-poc/src/codec_registry.rs`: Symphonia registry and Opus adapter.
 - `audio-poc/src/media_decoder.rs`: generic bounded decoded-PCM pipeline.
 - `audio-poc/src/media_playback.rs`: generic AAC/Opus output and explicit F32-to-S24 fallback.
@@ -93,9 +95,10 @@ cargo test --locked
 
 ## 4. Current Git and verification state
 
-Latest known Git status before the current diagnostics implementation commit: changes in `audio-poc/src/diagnostics.rs`, `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, `audio-poc/src/media_playback.rs`, and this context file. They belong in one implementation commit.
+Latest known Git status before the current shared-mode fallback implementation commit: changes in `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, and this context file. They belong in one implementation commit.
 
 Recent commits, newest first:
+- `efa8ee7 Improve endpoint failure diagnostics`
 - `9239797 Add continuous FLAC output soak`
 - `08c789c Make media startup cancellation responsive`
 - `632ceeb Make FLAC startup cancellation responsive`
@@ -109,7 +112,7 @@ Recent commits, newest first:
 - `c7ec3cd Add repeated FLAC lifecycle stress test`
 - `3316840 Add exact exclusive PCM format probe`
 
-Latest validation after endpoint/HRESULT diagnostics changes: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (48 passed, 0 failed), and `git diff --check` passed. The USB DAC probe now reports exclusive mode unavailable instead of incorrectly implying every format was rejected. Its shared-mode signal and lifecycle tests passed. The one-minute continuous FLAC soak on Realtek passed with zero observed decoder starvation. A 30-minute soak attempt did not complete because the tool execution wrapper timed out; do not report it as a pass. The only compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
+Latest validation after the explicit shared-mode FLAC fallback: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (50 passed, 0 failed), and `git diff --check` passed. On AB13X USB Audio, the shared-mode signal diagnostic, shared-mode lifecycle test, and `flac-shared` S24/192 kHz fixture playback all completed. The fallback reported 384,000 source frames, passed STREAMINFO MD5, and observed zero decoder starvation. A one-minute continuous FLAC soak on Realtek passed at S24/192 kHz with zero starvation. A 30-minute soak attempt did not complete because the tool execution wrapper timed out; the still-running process was stopped to avoid leaving audio running unattended, so the 30-minute test is incomplete. The only compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
 
 ### Hardware evidence
 
@@ -122,6 +125,7 @@ Latest validation after endpoint/HRESULT diagnostics changes: `cargo fmt -- --ch
 - A 10-session FLAC lifecycle stress run passed previously with zero starvation observations.
 - Connected USB DAC: `Speakers (AB13X USB Audio)`, ID `{0.0.0.00000000}.{c694ed78-242f-4612-bb22-f51ff1d5693f}`. Its shared-mode mix format is 48 kHz, stereo, float32. The 10-second shared-mode left/right/stereo/silence/impulse diagnostic completed successfully, and the shared-mode pause/resume/stop/reset/restart lifecycle test passed.
 - The USB DAC's exclusive-format probe returned HRESULT `0x8889000E` on its first candidate. This means exclusive mode is not allowed by the endpoint/current system configuration, so the format candidates were not evaluated. The native source-format FLAC path correctly refuses fallback; do not claim the DAC supports or rejects specific integer PCM rates/depths. The generic shared-mode signal path works. Do not change Windows audio settings without explicit authorization.
+- Added and tested `flac-shared` as an explicit fallback. On AB13X USB Audio, the checked-in S24/192 kHz stereo fixture completed through shared-mode float32 output with Windows autoconversion enabled: 384,000 source frames queued, STREAMINFO MD5 passed, zero decoder-starvation observations, and buffer size 4,470 frames. This proves the shared-mode pipeline initialized and completed; it does not prove physical audibility or bit-perfect output.
 - A one-minute continuous S24/192 kHz FLAC soak on Realtek completed successfully: one exclusive WASAPI stream remained open for ~60.1 seconds, buffer size 1,920 frames, STREAMINFO MD5 passed, and zero decoder-starvation observations were recorded.
 - A 30-minute soak was attempted, but the command-execution wrapper timed out before a result could be captured. The still-running test process was stopped to avoid leaving audio running unattended. **The 30-minute test is incomplete and must not be marked passed.**
 - No end-to-end digital loopback comparison has been completed. Do not claim bit-perfect output.
@@ -138,10 +142,10 @@ Latest validation after endpoint/HRESULT diagnostics changes: `cargo fmt -- --ch
 
 ## 6. Next work, in priority order
 
-1. Add and test an explicit shared-mode FLAC conversion path for endpoints that disallow exclusive mode. Keep it separate from source-native playback and label the Windows mixer/conversion behavior explicitly; never silently fall back.
-2. Improve endpoint monitoring beyond the current five-second active-state polling if the installed `wasapi 0.26.0` APIs expose reliable device notifications. No new dependency or custom native layer without evidence.
-3. Run a supervised 30-minute continuous soak on Realtek. The one-minute run passed; the attempted 30-minute run was interrupted by the command wrapper and is not a result.
-4. Repeat key playback tests on the connected USB DAC using shared mode, and verify the explicit conversion path can play FLAC while preserving stereo routing.
+1. Extend the explicit shared-mode fallback to generic AAC/Opus playback so endpoints that disallow exclusive mode remain usable without silent fallback; keep the output-mode choice explicit.
+2. Repeat `flac-shared` with a real local track on AB13X when the path can be passed unambiguously, and confirm audible left/right routing on the physical DAC.
+3. Improve endpoint monitoring beyond the current five-second active-state polling if the installed `wasapi 0.26.0` APIs expose reliable device notifications. No new dependency or custom native layer without evidence.
+4. Run a supervised 30-minute continuous soak on Realtek. The one-minute run passed; the attempted 30-minute run was interrupted by the command wrapper and is not a result.
 5. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, device-failure handling, long-duration stability, and limitations. Manual Ctrl+C playback validation is not a priority per the user.
 6. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
 
