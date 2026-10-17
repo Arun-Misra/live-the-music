@@ -494,6 +494,34 @@ fn normalize_title(title: &str, artist: &str) -> String {
     normalize_text(&cleaned)
 }
 
+fn strip_artist_prefix_only(title: &str, artist: &str) -> String {
+    let clean_artist = clean_for_search(artist);
+    if clean_artist.is_empty() {
+        return title.to_owned();
+    }
+    let artist_key = clean_artist
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    for (index, separator) in title
+        .char_indices()
+        .filter(|(_, ch)| matches!(ch, '-' | '–' | '—' | ':'))
+    {
+        let prefix = title[..index]
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase();
+        if prefix == artist_key {
+            return title[index + separator.len_utf8()..]
+                .trim_start()
+                .to_owned();
+        }
+    }
+    title.to_owned()
+}
+
 fn strip_artist_delimiters(title: &str, artist: &str) -> String {
     let clean_artist = clean_for_search(artist);
     if clean_artist.is_empty() {
@@ -603,33 +631,68 @@ fn language_tokens(value: &str) -> HashSet<String> {
 }
 
 fn identity_variant(title: &str, artist: &str) -> HashSet<&'static str> {
-    let normalized = normalize_title(title, artist);
-    const VARIANTS: &[(&str, &str)] = &[
-        ("live", "live"),
-        ("acoustic", "acoustic"),
-        ("remix", "remix"),
-        ("cover", "cover"),
-        ("instrumental", "instrumental"),
-        ("karaoke", "karaoke"),
-        ("sped up", "sped up"),
-        ("slowed", "slowed"),
-        ("nightcore", "nightcore"),
-        ("8d", "8d"),
-        ("remaster", "remaster"),
-        ("radio edit", "radio edit"),
-        ("extended mix", "extended mix"),
-        ("demo", "demo"),
-        ("orchestral", "orchestral"),
-        ("piano", "piano"),
-        ("lofi", "lofi"),
-    ];
-    VARIANTS
-        .iter()
-        .filter_map(|(variant, needle)| {
-            let padded = format!(" {normalized} ");
-            padded.contains(&format!(" {needle} ")).then_some(*variant)
-        })
-        .collect()
+    // Kotlin's identityVariants strips only a literal artist prefix and does
+    // not run the broader display-noise cleaner used by normalizeTitle.
+    let normalized = normalize_text(&strip_artist_prefix_only(title, artist));
+    let padded = format!(" {normalized} ");
+    let mut variants = HashSet::new();
+    let has = |phrase: &str| padded.contains(&format!(" {phrase} "));
+    if has("live") {
+        variants.insert("live");
+    }
+    if has("acoustic") {
+        variants.insert("acoustic");
+    }
+    if has("karaoke") {
+        variants.insert("karaoke");
+    }
+    if has("instrumental") {
+        variants.insert("instrumental");
+    }
+    if has("tribute") {
+        variants.insert("tribute");
+    }
+    if has("cover") {
+        variants.insert("cover");
+    }
+    if has("remix") || has("remixed") {
+        variants.insert("remix");
+    }
+    if has("mashup") || has("mash up") || has("mash-up") {
+        variants.insert("mashup");
+    }
+    let words = normalized.split_whitespace().collect::<Vec<_>>();
+    if words.windows(3).any(|window| {
+        window[1] == "x"
+            && !window[0].is_empty()
+            && !window[2].is_empty()
+            && window[0].chars().all(|ch| ch.is_ascii_alphanumeric())
+            && window[2].chars().all(|ch| ch.is_ascii_alphanumeric())
+    }) {
+        variants.insert("mashup");
+    }
+    if has("demo") {
+        variants.insert("demo");
+    }
+    if has("slowed") {
+        variants.insert("slowed");
+    }
+    if has("reverb") {
+        variants.insert("reverb");
+    }
+    if has("sped up") {
+        variants.insert("sped-up");
+    }
+    if has("nightcore") {
+        variants.insert("nightcore");
+    }
+    if has("radio edit") {
+        variants.insert("radio-edit");
+    }
+    if has("extended") {
+        variants.insert("extended");
+    }
+    variants
 }
 
 fn mode_flags(track: &AddonTrack) -> (bool, bool) {
@@ -730,6 +793,17 @@ mod tests {
     fn rejects_wrong_duration() {
         let item = track("Cure For Me", "AURORA", Some(300.0), None);
         assert!(verified_match_score(&item, "Cure For Me", "AURORA", Some(202), None).is_none());
+    }
+
+    #[test]
+    fn identity_variant_flags_match_kotlin_variant_vocabulary() {
+        assert!(super::identity_variant("Song Remixed", "Artist").contains("remix"));
+        assert!(super::identity_variant("Song Mash-Up", "Artist").contains("mashup"));
+        assert!(super::identity_variant("Song Tribute", "Artist").contains("tribute"));
+        assert!(super::identity_variant("Song Reverb", "Artist").contains("reverb"));
+        assert!(super::identity_variant("Song Extended Version", "Artist").contains("extended"));
+        assert!(!super::identity_variant("Song Remastered", "Artist").contains("remaster"));
+        assert!(!super::identity_variant("Song Piano", "Artist").contains("piano"));
     }
 
     #[test]
