@@ -250,7 +250,26 @@ fn play_local_file_inner(
         .is_some_and(|ext| ext.eq_ignore_ascii_case("flac"));
     match (is_flac, output_mode) {
         (true, PlaybackOutputMode::PreferExclusive) => {
-            flac_playback::play(path, device).map_err(|error| error.to_string())
+            match flac_playback::play(path, device) {
+                Ok(()) => Ok(()),
+                Err(error)
+                    if endpoint_id.is_none() && should_fallback_to_shared(&error.to_string()) =>
+                {
+                    // Only the default-route policy may fall back. Re-open the same endpoint
+                    // by ID so a changed default device is never silently selected.
+                    let enumerator = DeviceEnumerator::new().map_err(|reopen_error| {
+                        format!("exclusive FLAC playback failed ({error}); could not re-enumerate endpoint: {reopen_error:?}")
+                    })?;
+                    let same_device = choose_device(&enumerator, Some(&selected_id))
+                        .map_err(|reopen_error| format!("exclusive FLAC playback failed ({error}); could not reopen the same endpoint: {reopen_error}"))?;
+                    eprintln!(
+                        "Exact-format exclusive FLAC output was rejected ({error}); retrying the same endpoint in shared mode. Windows mixer conversion may occur; this is not source-native or bit-perfect output."
+                    );
+                    flac_playback::play_shared(path, same_device)
+                        .map_err(|fallback_error| format!("exclusive FLAC playback failed ({error}); shared-mode fallback failed: {fallback_error}"))
+                }
+                Err(error) => Err(error.to_string()),
+            }
         }
         (true, PlaybackOutputMode::ExplicitShared) => {
             flac_playback::play_shared(path, device).map_err(|error| error.to_string())
