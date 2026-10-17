@@ -7,7 +7,6 @@ const MAX_RESULTS: usize = 100;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AddonError {
     InvalidUrl,
-    MissingSigningSecret,
     HttpStatus(u32),
     Transport(String),
     Cancelled,
@@ -19,7 +18,6 @@ impl fmt::Display for AddonError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::InvalidUrl => f.write_str("Invalid HTTP(S) URL."),
-            Self::MissingSigningSecret => f.write_str("This add-on URL requires a signing secret."),
             Self::HttpStatus(status) => write!(f, "The add-on returned HTTP {status}."),
             Self::Transport(message) => write!(f, "Add-on transport failed: {message}"),
             Self::Cancelled => f.write_str("The add-on request was cancelled."),
@@ -242,9 +240,15 @@ pub fn signed_headers(
             )]);
         }
     };
-    let key_material = key_material
-        .filter(|value| !value.is_empty())
-        .ok_or(AddonError::MissingSigningSecret)?;
+    // Signing credentials are optional: many add-on endpoints do not use
+    // signed /a/{token} routes. Without a configured key, send only the
+    // request intent instead of failing the request or inventing a secret.
+    let Some(key_material) = key_material.filter(|value| !value.is_empty()) else {
+        return Ok(vec![(
+            "X-LW-Intent".into(),
+            intent.as_header_value().into(),
+        )]);
+    };
     let (_, path_and_query) = split_http_url(media_url)?;
     let path = path_and_query.split('?').next().unwrap_or("/");
     let signature = hmac_sha256_hex(
@@ -447,8 +451,9 @@ mod tests {
                 "GET",
                 "https://addon.example/a/token/song.flac",
                 AddonIntent::Stream
-            ),
-            Err(AddonError::MissingSigningSecret)
+            )
+            .unwrap(),
+            vec![("X-LW-Intent".into(), "stream".into())]
         );
     }
 

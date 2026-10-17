@@ -198,6 +198,11 @@ impl AddonClient {
     /// Signs API requests hosted under /a/{token}; CDN requests remain unsigned.
     /// The legacy committed fallback secret is intentionally not embedded here.
     fn api_signature_headers(&self, url: &str) -> Result<Vec<(String, String)>, AddonError> {
+        // Do not require or synthesize credentials: unsigned add-on endpoints
+        // must remain usable when the user has no signing secret.
+        if self.signing_key.as_deref().is_none_or(str::is_empty) {
+            return Ok(Vec::new());
+        }
         let timestamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
@@ -491,10 +496,11 @@ mod tests {
         );
 
         let missing_key = AddonClient::new("https://addon.example/a/account-token", None).unwrap();
-        assert_eq!(
+        assert!(
             missing_key
-                .api_signature_headers("https://addon.example/a/account-token/manifest.json"),
-            Err(AddonError::MissingSigningSecret)
+                .api_signature_headers("https://addon.example/a/account-token/manifest.json")
+                .unwrap()
+                .is_empty()
         );
     }
 
