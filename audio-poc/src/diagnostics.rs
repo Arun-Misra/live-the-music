@@ -34,7 +34,9 @@ impl ErrorCategory {
 pub(crate) fn classify_error(error: &(dyn Error + 'static)) -> ErrorCategory {
     let message = error.to_string().to_ascii_lowercase();
 
-    if message.contains("0x8889000e") || message.contains("exclusive mode is not allowed") {
+    if is_endpoint_invalidated_message(&message) {
+        ErrorCategory::EndpointUnavailable
+    } else if message.contains("0x8889000e") || message.contains("exclusive mode is not allowed") {
         ErrorCategory::ExclusiveModeUnavailable
     } else if message.contains("timed out")
         || message.contains("timeout")
@@ -109,19 +111,41 @@ pub(crate) fn emit_error(command: &str, error: &(dyn Error + 'static)) {
             );
         }
     }
+    if category == ErrorCategory::EndpointUnavailable {
+        let _ = write!(
+            &mut record,
+            ",\"recovery_action\":{}",
+            json_string(
+                "select an active render endpoint and start a new playback session; an invalidated WASAPI client cannot be reused"
+            )
+        );
+    }
     record.push('}');
     eprintln!("{record}");
 }
 
+fn is_endpoint_invalidated_message(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    message.contains("0x88890004")
+        || message.contains("0x8889000f")
+        || message.contains("endpoint invalidated")
+        || message.contains("device removed")
+        || message.contains("endpoint disconnected")
+}
+
+pub(crate) fn is_endpoint_invalidated_error(error: &(dyn Error + 'static)) -> bool {
+    is_endpoint_invalidated_message(&error.to_string())
+}
+
 fn explain_hresult(hresult: &str) -> Option<&'static str> {
     match hresult.to_ascii_uppercase().as_str() {
+        "0X88890004" => Some("the render endpoint was invalidated or disconnected"),
+        "0X8889000F" => Some("WASAPI could not create the render endpoint"),
         "0X8889000E" => {
             Some("exclusive mode is not allowed by the endpoint or current system configuration")
         }
         "0X88890008" => Some("the requested audio format is unsupported"),
         "0X8889000A" => Some("the endpoint is already in use"),
-        "0X88890004" => Some("the endpoint was invalidated or disconnected"),
-        "0X8889000F" => Some("WASAPI could not create the endpoint"),
         _ => None,
     }
 }
@@ -195,6 +219,36 @@ mod tests {
             classify_error(&std::io::Error::other("exact format is not supported")),
             ErrorCategory::UnsupportedFormat
         );
+    }
+
+    #[test]
+    fn classifies_endpoint_invalidation_and_recommends_a_fresh_session() {
+        assert_eq!(
+            classify_error(&std::io::Error::other(
+                "WASAPI render write failed: HRESULT 0x88890004"
+            )),
+            ErrorCategory::EndpointUnavailable
+        );
+        assert_eq!(
+            classify_error(&std::io::Error::other(
+                "render endpoint disconnected while writing"
+            )),
+            ErrorCategory::EndpointUnavailable
+        );
+        assert_eq!(
+            explain_hresult("0x88890004"),
+            Some("the render endpoint was invalidated or disconnected")
+        );
+        assert_eq!(
+            explain_hresult("0x8889000F"),
+            Some("WASAPI could not create the render endpoint")
+        );
+        assert!(is_endpoint_invalidated_error(&std::io::Error::other(
+            "native WASAPI failure 0x88890004"
+        )));
+        assert!(!is_endpoint_invalidated_error(&std::io::Error::other(
+            "WASAPI exclusive mode denied: 0x8889000E"
+        )));
     }
 
     #[test]

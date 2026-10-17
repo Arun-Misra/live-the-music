@@ -595,17 +595,31 @@ fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(),
             .into())
         }
         Err(error) => {
+            let invalidated = diagnostics::is_endpoint_invalidated_error(&error);
             diagnostics::emit_event(
-                "render_endpoint_state_check_failed",
+                if invalidated {
+                    "render_endpoint_invalidated"
+                } else {
+                    "render_endpoint_state_check_failed"
+                },
                 &[
                     ("pipeline", pipeline.to_string()),
                     ("endpoint_name", name.clone()),
                     ("endpoint_id", id.clone()),
                     ("error", format!("{error:?}")),
+                    (
+                        "recovery_action",
+                        "stop using this endpoint client; select an active endpoint and start a fresh playback session".to_string(),
+                    ),
                 ],
             );
             Err(io::Error::other(format!(
-                "failed to query selected render endpoint '{name}' ({id}) state: {error:?}"
+                "{} selected render endpoint '{name}' ({id}) state: {error:?}; stop using this endpoint client and start a fresh playback session on an active endpoint",
+                if invalidated {
+                    "selected render endpoint was invalidated while querying"
+                } else {
+                    "failed to query"
+                }
             ))
             .into())
         }
