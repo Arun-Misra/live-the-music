@@ -264,12 +264,15 @@ impl AudioBackend for NativeAudioBackend {
                 } else {
                     match result {
                         Ok(()) => EngineEvent::Ended { session_id },
-                        Err(message) => EngineEvent::Failed {
-                            session_id,
-                            code: "native_playback_failed".into(),
-                            stage: "wasapi_playback".into(),
-                            message,
-                        },
+                        Err(message) => {
+                            eprintln!("Native playback session {session_id} failed: {message}");
+                            EngineEvent::Failed {
+                                session_id,
+                                code: "native_playback_failed".into(),
+                                stage: "wasapi_playback".into(),
+                                message,
+                            }
+                        }
                     }
                 };
                 let _ = tx.send(terminal);
