@@ -2,7 +2,7 @@
 
 **Document status:** v1.0 — initial planning baseline  
 **Date:** 2026-10-16  
-**Implementation status:** Standalone WASAPI signal/lifecycle tests pass; native FLAC fixture tests pass; exact-format Realtek S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, and S24/192 kHz playback commands complete, with physical audibility and digital bit-perfect verification still pending
+**Implementation status:** Standalone WASAPI signal/lifecycle tests pass; native FLAC fixture tests pass; the initial Tauri + React shell now passes frontend and Windows release builds and launches successfully. Exact-format Realtek S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, and S24/192 kHz playback commands complete, with physical audibility and digital bit-perfect verification still pending
 **Primary target:** Windows desktop first  
 **Project principle:** Prove the audio path before production integration and release; start the Tauri + React shell in parallel without coupling it to unverified playback.
 

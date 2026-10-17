@@ -123,7 +123,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 
 ## Milestone 6 — Tauri / React application shell
 
-- [~] Scaffold Tauri 2 + React + TypeScript under `apps/desktop/` in parallel with audio POC hardening; local dependencies are not installed and the shell has not yet been build-verified.
+- [x] Scaffold Tauri 2 + React + TypeScript under `apps/desktop/` in parallel with audio POC hardening; frontend production build and Windows Tauri release build both pass.
 - [x] Define the initial typed Tauri status command and frontend status contract; do not expose fake playback as native playback.
 - [ ] Expand the typed command/event interface after the reusable audio-core boundary is established.
 - [ ] Define a single authoritative playback state model.
@@ -132,7 +132,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [~] Build the now-playing layout and preview-only controls; native playback remains disabled until integration.
 - [ ] Build queue and basic track metadata display.
 - [ ] Build output-device and audio-mode settings.
-- [~] Add semantic navigation and accessible control labels; run keyboard/accessibility checks once the UI can be built.
+- [~] Add semantic navigation and accessible control labels; run keyboard/accessibility checks in a live webview.
 - [ ] Ensure webview reload reconnects to current state.
 - [ ] Ensure UI actions cannot create duplicate playback sessions.
 - [ ] Add themes/animations after lifecycle and state behavior are stable.
