@@ -142,6 +142,10 @@ fn find_hresult(message: &str) -> Option<String> {
     })
 }
 
+pub(crate) fn emit_track_output_report(fields: &[(&str, String)]) {
+    emit_event("track_output_report", fields);
+}
+
 pub(crate) fn emit_event(event: &str, fields: &[(&str, String)]) {
     let mut record = String::new();
     let _ = write!(&mut record, "{{\"event\":{}", json_string(event));

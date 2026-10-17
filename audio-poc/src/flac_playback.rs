@@ -144,6 +144,48 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
             ("format_status", "shared_stream_initialized".to_string()),
         ],
     );
+    crate::diagnostics::emit_track_output_report(&[
+        ("pipeline", "flac_shared_conversion".to_string()),
+        ("track_path", path.display().to_string()),
+        ("endpoint_name", endpoint_name.clone()),
+        ("endpoint_id", endpoint_id.clone()),
+        ("source_sample_rate_hz", info.sample_rate.to_string()),
+        ("source_bits_per_sample", info.bits_per_sample.to_string()),
+        ("source_channels", info.channels.to_string()),
+        ("decoded_sample_rate_hz", info.sample_rate.to_string()),
+        ("decoded_channels", info.channels.to_string()),
+        (
+            "decoded_sample_format",
+            format!("signed_integer_{}", info.bits_per_sample),
+        ),
+        (
+            "shared_device_format_property",
+            device
+                .get_device_format()
+                .map(|format| format!("{format:?}"))
+                .unwrap_or_else(|error| format!("unavailable: {error:?}")),
+        ),
+        (
+            "output_format_initialized",
+            format!(
+                "float32 {} Hz stereo with shared-mode autoconversion",
+                info.sample_rate
+            ),
+        ),
+        ("output_sample_format", "float32".to_string()),
+        ("share_mode", "shared".to_string()),
+        ("timing_mode", "event_driven".to_string()),
+        ("buffer_frames", buffer_frames.to_string()),
+        (
+            "conversion_path",
+            "source signed integer PCM to float32; Windows shared mixer conversion enabled"
+                .to_string(),
+        ),
+        (
+            "bit_perfect_status",
+            "not_verified; shared-mode conversion enabled".to_string(),
+        ),
+    ]);
 
     let mut queue = VecDeque::new();
     let mut ended = false;
@@ -427,6 +469,12 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
             }
         };
     println!("Exact format accepted by WASAPI: {negotiated_format:?}");
+    let endpoint_name = device.get_friendlyname()?;
+    let endpoint_id = device.get_id()?;
+    let shared_device_format = device
+        .get_device_format()
+        .map(|format| format!("{format:?}"))
+        .unwrap_or_else(|error| format!("unavailable: {error:?}"));
 
     let started = Instant::now();
     let mut current: Option<PcmChunk> = None;
@@ -443,6 +491,41 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
         if buffer_frames == 0 {
             return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
         }
+        crate::diagnostics::emit_track_output_report(&[
+            ("pipeline", "native_flac".to_string()),
+            ("track_path", display_path.display().to_string()),
+            ("endpoint_name", endpoint_name.clone()),
+            ("endpoint_id", endpoint_id.clone()),
+            ("source_sample_rate_hz", info.sample_rate.to_string()),
+            ("source_bits_per_sample", info.bits_per_sample.to_string()),
+            ("source_channels", info.channels.to_string()),
+            ("decoded_sample_rate_hz", info.sample_rate.to_string()),
+            ("decoded_channels", info.channels.to_string()),
+            (
+                "decoded_sample_format",
+                format!("signed_integer_{}", info.bits_per_sample),
+            ),
+            (
+                "shared_device_format_property",
+                shared_device_format.clone(),
+            ),
+            (
+                "output_format_initialized",
+                format!("{negotiated_format:?}"),
+            ),
+            (
+                "output_sample_format",
+                format!("signed_integer_{}", info.bits_per_sample),
+            ),
+            ("share_mode", "exclusive".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            ("buffer_frames", buffer_frames.to_string()),
+            (
+                "conversion_path",
+                "none; decoded integer PCM submitted unchanged".to_string(),
+            ),
+            ("bit_perfect_status", "not_verified".to_string()),
+        ]);
         let initial_space = audio_client
             .get_available_space_in_frames()
             .map_err(|error| {

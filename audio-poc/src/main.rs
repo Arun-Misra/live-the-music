@@ -7,6 +7,7 @@ use std::{
 
 mod codec_registry;
 mod decoder_check;
+mod device_inspection;
 mod diagnostics;
 mod flac;
 mod flac_playback;
@@ -110,6 +111,15 @@ fn run() -> Result<(), Box<dyn Error>> {
 
     match command {
         "list" => list_devices(&enumerator),
+        "device-format" => {
+            let filter = args.get(1).map(String::as_str);
+            let device = choose_device(&enumerator, filter)?;
+            device_inspection::print_endpoint_formats(&device)
+        }
+        "waveout-probe" => {
+            let filter = args.get(1).map(String::as_str);
+            device_inspection::probe_waveout_formats(filter)
+        }
         "probe" => {
             let filter = args.get(1).map(String::as_str);
             let device = choose_device(&enumerator, filter)?;
@@ -301,6 +311,8 @@ fn run() -> Result<(), Box<dyn Error>> {
 fn print_help() {
     println!("LiveTheMusic standalone WASAPI audio POC");
     println!("  cargo run -- list");
+    println!("  cargo run -- device-format [device name substring]");
+    println!("  cargo run -- waveout-probe [legacy waveOut device name substring]");
     println!("  cargo run -- probe [\"device name substring\"]");
     println!("  cargo run -- play");
     println!("  cargo run -- play \"device name substring\"");
@@ -324,6 +336,12 @@ fn print_help() {
         "  cargo run -- media-stress \"path to AAC or Opus file\" [\"device name substring\"] [iterations]"
     );
     println!();
+    println!(
+        "The device-format command reports the WASAPI shared mix format and PKEY_AudioEngine_DeviceFormat; neither is an exclusive-mode capability list."
+    );
+    println!(
+        "The waveout-probe command compares legacy WinMM WAVE_FORMAT_QUERY and WAVE_FORMAT_DIRECT_QUERY results; its device IDs are not WASAPI endpoint IDs."
+    );
     println!(
         "The probe command checks exact exclusive S16/S24 stereo format candidates; a positive probe is not an initialized stream."
     );

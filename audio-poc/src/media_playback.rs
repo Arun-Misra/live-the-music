@@ -124,6 +124,16 @@ pub(crate) fn play(
             }
         };
     println!("Selected WASAPI exclusive format: {negotiated_format:?}");
+    let endpoint_name = device.get_friendlyname()?;
+    let endpoint_id = device.get_id()?;
+    let shared_device_format = device
+        .get_device_format()
+        .map(|format| format!("{format:?}"))
+        .unwrap_or_else(|error| format!("unavailable: {error:?}"));
+    let conversion_path = match output_format {
+        MediaPcmOutputFormat::F32 => "decoded float32 submitted unchanged",
+        MediaPcmOutputFormat::S24 => "decoded float32 converted to packed signed 24-bit integer",
+    };
     match output_format {
         MediaPcmOutputFormat::F32 => {
             println!("Output conversion: none; decoded F32 PCM is submitted unchanged.")
@@ -148,6 +158,53 @@ pub(crate) fn play(
         if buffer_frames == 0 {
             return Err(io::Error::other("WASAPI initialized a zero-frame render buffer").into());
         }
+        crate::diagnostics::emit_track_output_report(&[
+            ("pipeline", info.codec.clone()),
+            ("track_path", path.display().to_string()),
+            ("endpoint_name", endpoint_name.clone()),
+            ("endpoint_id", endpoint_id.clone()),
+            (
+                "source_sample_rate_hz",
+                info.source_sample_rate
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_string()),
+            ),
+            (
+                "source_bits_per_sample",
+                info.source_bits_per_sample
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_string()),
+            ),
+            (
+                "source_channels",
+                info.source_channels
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_string()),
+            ),
+            ("decoded_sample_rate_hz", sample_rate.to_string()),
+            ("decoded_channels", channels.to_string()),
+            ("decoded_sample_format", "float32".to_string()),
+            (
+                "shared_device_format_property",
+                shared_device_format.clone(),
+            ),
+            (
+                "output_format_initialized",
+                format!("{negotiated_format:?}"),
+            ),
+            (
+                "output_sample_format",
+                match output_format {
+                    MediaPcmOutputFormat::F32 => "float32".to_string(),
+                    MediaPcmOutputFormat::S24 => "packed_signed_24_bit_integer".to_string(),
+                },
+            ),
+            ("share_mode", "exclusive".to_string()),
+            ("timing_mode", "event_driven".to_string()),
+            ("buffer_frames", buffer_frames.to_string()),
+            ("conversion_path", conversion_path.to_string()),
+            ("bit_perfect_status", "not_verified".to_string()),
+        ]);
         let initial_space = audio_client
             .get_available_space_in_frames()
             .map_err(|error| {
