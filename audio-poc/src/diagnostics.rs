@@ -168,6 +168,46 @@ fn find_hresult(message: &str) -> Option<String> {
     })
 }
 
+fn starvation_metrics(
+    requested_frames: usize,
+    source_frames: usize,
+    sample_rate_hz: u32,
+) -> (usize, f64) {
+    let missing_frames = requested_frames.saturating_sub(source_frames);
+    let missing_duration_ms = if sample_rate_hz == 0 {
+        0.0
+    } else {
+        missing_frames as f64 * 1_000.0 / f64::from(sample_rate_hz)
+    };
+    (missing_frames, missing_duration_ms)
+}
+
+pub(crate) fn emit_output_starvation(
+    pipeline: &str,
+    share_mode: &str,
+    sample_rate_hz: u32,
+    requested_frames: usize,
+    source_frames: usize,
+    elapsed_seconds: f64,
+) {
+    let (missing_frames, missing_duration_ms) =
+        starvation_metrics(requested_frames, source_frames, sample_rate_hz);
+    emit_event(
+        "output_buffer_starvation",
+        &[
+            ("pipeline", pipeline.to_string()),
+            ("share_mode", share_mode.to_string()),
+            ("sample_rate_hz", sample_rate_hz.to_string()),
+            ("requested_buffer_frames", requested_frames.to_string()),
+            ("source_frames_available", source_frames.to_string()),
+            ("missing_frames", missing_frames.to_string()),
+            ("missing_duration_ms", format!("{missing_duration_ms:.3}")),
+            ("elapsed_seconds", format!("{elapsed_seconds:.3}")),
+            ("meaning", "decoder PCM was not available in time for the requested output buffer; missing frames may be silent or leave shared output short".to_string()),
+        ],
+    );
+}
+
 pub(crate) fn emit_track_output_report(fields: &[(&str, String)]) {
     emit_event("track_output_report", fields);
 }
@@ -205,6 +245,13 @@ fn json_string(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn starvation_metrics_report_missing_frames_and_duration() {
+        assert_eq!(starvation_metrics(480, 360, 48_000), (120, 2.5));
+        assert_eq!(starvation_metrics(100, 120, 48_000), (0, 0.0));
+        assert_eq!(starvation_metrics(100, 25, 0), (75, 0.0));
+    }
 
     #[test]
     fn json_string_escapes_control_characters() {

@@ -328,6 +328,14 @@ pub(crate) fn play_shared(
             written_frames += frames as u64;
             if starved {
                 starvation_events += 1;
+                crate::diagnostics::emit_output_starvation(
+                    &info.codec,
+                    "shared",
+                    sample_rate,
+                    available,
+                    frames,
+                    started.elapsed().as_secs_f64(),
+                );
             }
             if wrote {
                 last_write_frames = if ended && current.is_none() && queue.is_empty() {
@@ -825,6 +833,14 @@ pub(crate) fn play(
             written_frames += source_frames as u64;
             if starved {
                 starvation_events += 1;
+                crate::diagnostics::emit_output_starvation(
+                    &info.codec,
+                    "exclusive",
+                    sample_rate,
+                    buffer_frames,
+                    source_frames,
+                    started.elapsed().as_secs_f64(),
+                );
             }
             if !wrote && ended && current.is_none() && queue.is_empty() {
                 break;

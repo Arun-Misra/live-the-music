@@ -195,6 +195,7 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
     let mut written_frames = 0_u64;
     let mut starvation_events = 0_u64;
     let mut last_endpoint_check = Instant::now();
+    let playback_started = Instant::now();
 
     let playback_result = (|| -> Result<(), Box<dyn Error>> {
         while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
@@ -297,6 +298,14 @@ pub(crate) fn play_shared(path: &Path, device: Device) -> Result<(), Box<dyn Err
             )?;
             if starved {
                 starvation_events += 1;
+                crate::diagnostics::emit_output_starvation(
+                    "native_flac",
+                    "shared",
+                    info.sample_rate,
+                    available,
+                    frames,
+                    playback_started.elapsed().as_secs_f64(),
+                );
             }
             if frames > 0 {
                 render_client
@@ -612,6 +621,14 @@ fn play_inner(path: &Path, device: Device, test_pause_resume: bool) -> Result<()
             written_frames += source_frames as u64;
             if starved {
                 starvation_events += 1;
+                crate::diagnostics::emit_output_starvation(
+                    "native_flac",
+                    "exclusive",
+                    info.sample_rate,
+                    buffer_frames,
+                    source_frames,
+                    started.elapsed().as_secs_f64(),
+                );
             }
             if !wrote_buffer && ended && current.is_none() && queue.is_empty() {
                 break;
@@ -895,6 +912,14 @@ pub(crate) fn soak_continuous(
             written_frames += frames as u64;
             if starved {
                 starvation_events += 1;
+                crate::diagnostics::emit_output_starvation(
+                    "native_flac_continuous_soak",
+                    "exclusive",
+                    info.sample_rate,
+                    buffer_frames,
+                    frames,
+                    started.elapsed().as_secs_f64(),
+                );
             }
             if !wrote && ended && current.is_none() && queue.is_empty() {
                 break;
