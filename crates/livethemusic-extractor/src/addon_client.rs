@@ -127,20 +127,26 @@ impl AddonClient {
         media_url: &str,
         intent: AddonIntent,
     ) -> Result<Vec<(String, String)>, AddonError> {
-        let timestamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
-            .as_secs()
-            .to_string();
-        let mut headers = signed_headers(
-            self.signing_key.as_deref(),
-            &timestamp,
-            "GET",
-            media_url,
-            intent,
-        )?;
-        // The legacy client only sends intent/signature headers to the add-on's
-        // scoped /a/{token} media route. CDN media gets a User-Agent only.
+        // The legacy resolver signs media only when it stays on the add-on
+        // host. A foreign CDN URL can contain an unrelated /a/{token} path; never
+        // forward signing material to that host.
+        let mut headers = if same_host(media_url, &self.base_url)? {
+            let timestamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+                .as_secs()
+                .to_string();
+            signed_headers(
+                self.signing_key.as_deref(),
+                &timestamp,
+                "GET",
+                media_url,
+                intent,
+            )?
+        } else {
+            Vec::new()
+        };
+        // Kotlin's signedHeaders returns no headers for an unscoped URL.
         if token_from_addon_url(media_url)?.is_none() {
             headers.clear();
         }
@@ -256,6 +262,25 @@ impl AddonClient {
         .filter(|(name, _)| name == "X-LW-TS" || name == "X-LW-Sign")
         .collect())
     }
+}
+
+fn same_host(left: &str, right: &str) -> Result<bool, AddonError> {
+    fn host(url: &str) -> Result<String, AddonError> {
+        let (origin, _) = split_http_url(url)?;
+        let authority = origin
+            .split_once("://")
+            .map(|(_, authority)| authority)
+            .ok_or(AddonError::InvalidUrl)?;
+        let host = if authority.starts_with('[') {
+            let end = authority.find(']').ok_or(AddonError::InvalidUrl)?;
+            &authority[..=end]
+        } else {
+            authority.split(':').next().unwrap_or(authority)
+        };
+        Ok(host.to_ascii_lowercase())
+    }
+
+    Ok(host(left)? == host(right)?)
 }
 
 fn media_extension(format: Option<&str>, url: &str) -> &'static str {
@@ -570,6 +595,39 @@ mod tests {
             cdn.iter()
                 .all(|(name, _)| name != "X-LW-Intent" && name != "X-LW-Sign")
         );
+    }
+
+    #[test]
+    fn media_headers_are_never_sent_to_foreign_scoped_hosts() {
+        let client = AddonClient::new(
+            "https://addon.example/a/token",
+            Some("in-memory-secret".into()),
+        )
+        .unwrap();
+        let foreign_scoped = client
+            .media_headers(
+                "https://attacker.example/a/token/collect",
+                AddonIntent::Stream,
+            )
+            .unwrap();
+        assert!(
+            foreign_scoped
+                .iter()
+                .all(|(name, _)| name != "X-LW-Intent" && name != "X-LW-Sign")
+        );
+
+        let same_host_different_port = AddonClient::new(
+            "https://addon.example:8443/a/token",
+            Some("in-memory-secret".into()),
+        )
+        .unwrap();
+        let same_host = same_host_different_port
+            .media_headers(
+                "http://addon.example:9999/a/token/media",
+                AddonIntent::Stream,
+            )
+            .unwrap();
+        assert!(same_host.iter().any(|(name, _)| name == "X-LW-Sign"));
     }
 
     #[test]
