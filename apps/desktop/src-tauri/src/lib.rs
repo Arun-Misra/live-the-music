@@ -308,6 +308,95 @@ fn cancel_youtube_search() {
 }
 
 #[tauri::command]
+fn check_lossless_addon(
+    base_url: String,
+) -> Result<livethemusic_extractor::addon::AddonManifest, String> {
+    livethemusic_extractor::addon_client::AddonClient::new(&base_url, None)
+        .and_then(|client| client.manifest())
+        .map_err(|error| error.to_string())
+}
+
+fn parse_addon_quality(
+    value: Option<String>,
+) -> Result<livethemusic_extractor::addon::AddonQuality, String> {
+    use livethemusic_extractor::addon::AddonQuality;
+    match value.as_deref().unwrap_or("24-192") {
+        "dolby-atmos" => Ok(AddonQuality::DolbyAtmos),
+        "24-192" => Ok(AddonQuality::Pcm24_192),
+        "24-96" => Ok(AddonQuality::Pcm24_96),
+        "24-48" => Ok(AddonQuality::Pcm24_48),
+        "24-44.1" => Ok(AddonQuality::Pcm24_44_1),
+        "16-44.1" => Ok(AddonQuality::Pcm16_44_1),
+        "mp3-320" => Ok(AddonQuality::Mp3_320),
+        "data-saver" => Ok(AddonQuality::DataSaver),
+        "youtube-only" => Ok(AddonQuality::YoutubeOnly),
+        _ => Err("Unsupported add-on quality option.".to_owned()),
+    }
+}
+
+#[tauri::command]
+fn search_lossless_addon(
+    base_url: String,
+    query: String,
+    quality: Option<String>,
+    atmos: Option<bool>,
+) -> Result<Vec<livethemusic_extractor::addon::AddonTrack>, String> {
+    let quality = parse_addon_quality(quality)?;
+    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, None)
+        .map_err(|error| error.to_string())?;
+    client
+        .search(&query, quality, atmos.unwrap_or(false))
+        .map_err(|error| error.to_string())
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AddonRequestHeader {
+    name: String,
+    value: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AddonResolvedStream {
+    stream: livethemusic_extractor::addon::AddonStream,
+    request_headers: Vec<AddonRequestHeader>,
+}
+
+#[tauri::command]
+fn resolve_lossless_addon_stream(
+    base_url: String,
+    signing_key: Option<String>,
+    track_id: String,
+    quality: Option<String>,
+    atmos: Option<bool>,
+) -> Result<AddonResolvedStream, String> {
+    let quality = parse_addon_quality(quality)?;
+    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+        .map_err(|error| error.to_string())?;
+    let stream = client
+        .stream(&track_id, quality, atmos.unwrap_or(false))
+        .map_err(|error| error.to_string())?;
+    let request_headers = match stream
+        .url
+        .as_deref()
+        .filter(|url| url.starts_with("http://") || url.starts_with("https://"))
+    {
+        Some(url) => client
+            .media_headers(url, livethemusic_extractor::addon::AddonIntent::Stream)
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(|(name, value)| AddonRequestHeader { name, value })
+            .collect(),
+        None => Vec::new(),
+    };
+    Ok(AddonResolvedStream {
+        stream,
+        request_headers,
+    })
+}
+
+#[tauri::command]
 fn set_playback_volume(percent: u8) -> Result<(), String> {
     if percent > 100 {
         return Err("Playback volume must be between 0 and 100.".to_owned());
@@ -521,6 +610,9 @@ pub fn run() {
             set_playback_volume,
             search_youtube_music,
             cancel_youtube_search,
+            check_lossless_addon,
+            search_lossless_addon,
+            resolve_lossless_addon_stream,
             probe_local_file,
             pick_local_file,
             scan_local_library,

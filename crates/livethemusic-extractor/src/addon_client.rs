@@ -1,0 +1,339 @@
+use crate::addon::{
+    AddonError, AddonIntent, AddonManifest, AddonQuality, AddonStream, AddonTrack, parse_manifest,
+    parse_search_response, parse_stream_response, signed_headers, split_http_url,
+};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+const USER_AGENT: &str = "LiveTheMusic-Desktop/0.1";
+const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
+
+pub struct AddonClient {
+    base_url: String,
+    signing_key: Option<String>,
+    generation: AtomicU64,
+}
+
+impl AddonClient {
+    pub fn new(base_url: &str, signing_key: Option<String>) -> Result<Self, AddonError> {
+        let base_url = normalize_base_url(base_url)?;
+        Ok(Self {
+            base_url,
+            signing_key: signing_key.filter(|value| !value.trim().is_empty()),
+            generation: AtomicU64::new(0),
+        })
+    }
+
+    pub fn cancel(&self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+    }
+
+    pub fn manifest(&self) -> Result<AddonManifest, AddonError> {
+        let generation = self.generation.load(Ordering::Acquire);
+        let body = self.get("/manifest.json", &[], generation)?;
+        parse_manifest(&body)
+    }
+
+    pub fn search(
+        &self,
+        query: &str,
+        quality: AddonQuality,
+        atmos: bool,
+    ) -> Result<Vec<AddonTrack>, AddonError> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        if query.chars().count() > 200 {
+            return Err(AddonError::InvalidResponse("query length"));
+        }
+        let generation = self.generation.load(Ordering::Acquire);
+        let path = format!(
+            "/search?q={}&quality={}&atmos={}",
+            percent_encode(query),
+            quality.as_query_value(),
+            atmos
+        );
+        let body = self.get(&path, &[], generation)?;
+        parse_search_response(&body)
+    }
+
+    pub fn stream(
+        &self,
+        track_id: &str,
+        quality: AddonQuality,
+        atmos: bool,
+    ) -> Result<AddonStream, AddonError> {
+        let generation = self.generation.load(Ordering::Acquire);
+        let path = format!(
+            "/stream/{}?quality={}&atmos={}",
+            percent_encode(track_id),
+            quality.as_query_value(),
+            atmos
+        );
+        let body = self.get(&path, &[("X-LW-Intent", "stream")], generation)?;
+        parse_stream_response(&body)
+    }
+
+    /// Headers for the eventual media request, including the signature when its URL is
+    /// hosted beneath /a/{token}. CDN URLs are intentionally not signed.
+    pub fn media_headers(
+        &self,
+        media_url: &str,
+        intent: AddonIntent,
+    ) -> Result<Vec<(String, String)>, AddonError> {
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
+            .as_secs()
+            .to_string();
+        signed_headers(
+            self.signing_key.as_deref(),
+            &timestamp,
+            "GET",
+            media_url,
+            intent,
+        )
+    }
+
+    fn get(
+        &self,
+        path: &str,
+        extra_headers: &[(&str, &str)],
+        generation: u64,
+    ) -> Result<Vec<u8>, AddonError> {
+        let url = format!("{}{}", self.base_url, path);
+        #[cfg(windows)]
+        {
+            winhttp::get(&url, extra_headers, generation, &self.generation)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (url, extra_headers, generation);
+            Err(AddonError::Transport(
+                "The add-on HTTP transport currently targets Windows.".into(),
+            ))
+        }
+    }
+}
+
+fn normalize_base_url(input: &str) -> Result<String, AddonError> {
+    let mut base = input.trim().trim_end_matches('/').to_owned();
+    if base.is_empty() {
+        return Err(AddonError::InvalidUrl);
+    }
+    if base.ends_with("/manifest.json") {
+        base.truncate(base.len() - "/manifest.json".len());
+    }
+    let (_, path) = split_http_url(&base)?;
+    if path.contains('?') || path.contains('#') {
+        return Err(AddonError::InvalidUrl);
+    }
+    Ok(base.trim_end_matches('/').to_owned())
+}
+
+fn percent_encode(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(byte as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(&mut out, "%{byte:02X}");
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+mod winhttp {
+    use super::{AddonError, AtomicU64, MAX_RESPONSE_BYTES, Ordering, USER_AGENT};
+    use std::{ffi::c_void, ptr, sync::atomic::AtomicU64 as AtomicGeneration};
+    use windows::{
+        Win32::Networking::WinHttp::{
+            WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPEN_REQUEST_FLAGS,
+            WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_STATUS_CODE, WinHttpCloseHandle,
+            WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryDataAvailable,
+            WinHttpQueryHeaders, WinHttpReadData, WinHttpReceiveResponse, WinHttpSendRequest,
+            WinHttpSetTimeouts,
+        },
+        core::PCWSTR,
+    };
+
+    struct Handle(*mut c_void);
+    impl Handle {
+        fn new(raw: *mut c_void, stage: &'static str) -> Result<Self, AddonError> {
+            if raw.is_null() {
+                Err(AddonError::Transport(format!(
+                    "{stage}: {}",
+                    std::io::Error::last_os_error()
+                )))
+            } else {
+                Ok(Self(raw))
+            }
+        }
+    }
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                let _ = unsafe { WinHttpCloseHandle(self.0) };
+            }
+        }
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        value.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    pub(super) fn get(
+        url: &str,
+        extra_headers: &[(&str, &str)],
+        generation: u64,
+        current_generation: &AtomicGeneration,
+    ) -> Result<Vec<u8>, AddonError> {
+        ensure_current(generation, current_generation)?;
+        let (origin, path) = super::split_http_url(url)?;
+        let (scheme, authority) = origin.split_once("://").ok_or(AddonError::InvalidUrl)?;
+        let (host, port) = match authority.rsplit_once(':') {
+            Some((host, port)) if port.parse::<u16>().is_ok() => (
+                host,
+                port.parse::<u16>().map_err(|_| AddonError::InvalidUrl)?,
+            ),
+            _ if scheme == "https" => (authority, 443),
+            _ => (authority, 80),
+        };
+        if host.is_empty() {
+            return Err(AddonError::InvalidUrl);
+        }
+        let agent = wide(USER_AGENT);
+        let host_wide = wide(host);
+        let verb = wide("GET");
+        let path_wide = wide(&path);
+        let session = Handle::new(
+            unsafe {
+                WinHttpOpen(
+                    PCWSTR(agent.as_ptr()),
+                    WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    0,
+                )
+            },
+            "open session",
+        )?;
+        unsafe { WinHttpSetTimeouts(session.0, 3_000, 5_000, 5_000, 8_000) }
+            .map_err(|e| AddonError::Transport(format!("configure timeout: {e}")))?;
+        let connection = Handle::new(
+            unsafe { WinHttpConnect(session.0, PCWSTR(host_wide.as_ptr()), port, 0) },
+            "connect",
+        )?;
+        let flags = if scheme == "https" {
+            WINHTTP_FLAG_SECURE
+        } else {
+            WINHTTP_OPEN_REQUEST_FLAGS(0)
+        };
+        let request = Handle::new(
+            unsafe {
+                WinHttpOpenRequest(
+                    connection.0,
+                    PCWSTR(verb.as_ptr()),
+                    PCWSTR(path_wide.as_ptr()),
+                    PCWSTR::null(),
+                    PCWSTR::null(),
+                    ptr::null(),
+                    flags,
+                )
+            },
+            "open request",
+        )?;
+        let mut header_text = String::from("Accept: application/json\r\n");
+        for (name, value) in extra_headers {
+            if name.contains(['\r', '\n', ':']) || value.contains(['\r', '\n']) {
+                return Err(AddonError::InvalidUrl);
+            }
+            header_text.push_str(name);
+            header_text.push_str(": ");
+            header_text.push_str(value);
+            header_text.push_str("\r\n");
+        }
+        let headers = header_text.encode_utf16().collect::<Vec<_>>();
+        ensure_current(generation, current_generation)?;
+        unsafe { WinHttpSendRequest(request.0, Some(&headers), None, 0, 0, 0) }
+            .map_err(|e| AddonError::Transport(format!("send request: {e}")))?;
+        ensure_current(generation, current_generation)?;
+        unsafe { WinHttpReceiveResponse(request.0, ptr::null_mut()) }
+            .map_err(|e| AddonError::Transport(format!("receive response: {e}")))?;
+        ensure_current(generation, current_generation)?;
+        let mut status = 0_u32;
+        let mut status_len = std::mem::size_of::<u32>() as u32;
+        unsafe {
+            WinHttpQueryHeaders(
+                request.0,
+                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                PCWSTR::null(),
+                Some((&mut status as *mut u32).cast::<c_void>()),
+                &mut status_len,
+                ptr::null_mut(),
+            )
+        }
+        .map_err(|e| AddonError::Transport(format!("read HTTP status: {e}")))?;
+        if !(200..300).contains(&status) {
+            return Err(AddonError::HttpStatus(status));
+        }
+        let mut response = Vec::new();
+        loop {
+            ensure_current(generation, current_generation)?;
+            let mut available = 0_u32;
+            unsafe { WinHttpQueryDataAvailable(request.0, &mut available) }
+                .map_err(|e| AddonError::Transport(format!("query response size: {e}")))?;
+            if available == 0 {
+                break;
+            }
+            if response.len().saturating_add(available as usize) > MAX_RESPONSE_BYTES {
+                return Err(AddonError::ResponseTooLarge);
+            }
+            let mut chunk = vec![0u8; available as usize];
+            let mut read = 0_u32;
+            unsafe {
+                WinHttpReadData(
+                    request.0,
+                    chunk.as_mut_ptr().cast::<c_void>(),
+                    available,
+                    &mut read,
+                )
+            }
+            .map_err(|e| AddonError::Transport(format!("read response: {e}")))?;
+            if read == 0 {
+                break;
+            }
+            response.extend_from_slice(&chunk[..read as usize]);
+        }
+        Ok(response)
+    }
+
+    fn ensure_current(generation: u64, current_generation: &AtomicU64) -> Result<(), AddonError> {
+        if current_generation.load(Ordering::Acquire) == generation {
+            Ok(())
+        } else {
+            Err(AddonError::Cancelled)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_manifest_url_and_encodes_query() {
+        assert_eq!(
+            normalize_base_url("https://addon.example/music/manifest.json").unwrap(),
+            "https://addon.example/music"
+        );
+        assert_eq!(percent_encode("Björk & Debut"), "Bj%C3%B6rk%20%26%20Debut");
+    }
+
+    #[test]
+    fn rejects_query_in_base_url() {
+        assert!(normalize_base_url("https://addon.example/?token=x").is_err());
+    }
+}

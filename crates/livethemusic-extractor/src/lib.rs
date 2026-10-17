@@ -1,4 +1,5 @@
 pub mod addon;
+pub mod addon_client;
 
 use serde::Serialize;
 use serde_json::Value;

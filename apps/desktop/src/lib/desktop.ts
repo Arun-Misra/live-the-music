@@ -96,6 +96,59 @@ export type YouTubeSearchResult = {
   thumbnailUrl: string | null;
 };
 
+
+export type AddonQuality =
+  | "dolby-atmos"
+  | "24-192"
+  | "24-96"
+  | "24-48"
+  | "24-44.1"
+  | "16-44.1"
+  | "mp3-320"
+  | "data-saver"
+  | "youtube-only";
+
+export type AddonManifest = {
+  id: string | null;
+  name: string | null;
+  version: string | null;
+  resources: string[] | null;
+  root: string | null;
+};
+
+export type AddonTrack = {
+  id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  duration: number | null;
+  format: string | null;
+  audioQuality: string | null;
+  atmos: boolean | null;
+  audioModes: string[] | null;
+  artworkURL: string | null;
+};
+
+export type AddonStream = {
+  url: string | null;
+  dataUrl: string | null;
+  format: string | null;
+  codec: string | null;
+  quality: string | null;
+  sampleRate: number | null;
+  bitDepth: number | null;
+  bitrate: number | null;
+  manifest: string | null;
+  manifestXml: string | null;
+  audioMode: string | null;
+  encrypted: boolean | null;
+};
+
+export type AddonResolvedStream = {
+  stream: AddonStream;
+  requestHeaders: { name: string; value: string }[];
+};
+
 export async function pickLocalFile(): Promise<string | null> {
   if (!isTauri()) throw new Error("The native file picker is available only in the desktop app.");
   return invoke<string | null>("pick_local_file");
@@ -114,6 +167,39 @@ export async function scanLocalLibrary(rootPath: string): Promise<LocalLibrarySc
 export async function searchYouTubeMusic(query: string): Promise<YouTubeSearchResult[]> {
   if (!isTauri()) throw new Error("YouTube Music search is available only in the desktop app.");
   return invoke<YouTubeSearchResult[]>("search_youtube_music", { query });
+}
+
+
+export async function checkLosslessAddon(baseUrl: string): Promise<AddonManifest> {
+  if (!isTauri()) throw new Error("The lossless add-on is available only in the desktop app.");
+  return invoke<AddonManifest>("check_lossless_addon", { baseUrl });
+}
+
+export async function searchLosslessAddon(
+  baseUrl: string,
+  query: string,
+  quality: AddonQuality = "24-192",
+  atmos = false,
+): Promise<AddonTrack[]> {
+  if (!isTauri()) throw new Error("The lossless add-on is available only in the desktop app.");
+  return invoke<AddonTrack[]>("search_lossless_addon", { baseUrl, query, quality, atmos });
+}
+
+export async function resolveLosslessAddonStream(
+  baseUrl: string,
+  signingKey: string | null,
+  trackId: string,
+  quality: AddonQuality = "24-192",
+  atmos = false,
+): Promise<AddonResolvedStream> {
+  if (!isTauri()) throw new Error("The lossless add-on is available only in the desktop app.");
+  return invoke<AddonResolvedStream>("resolve_lossless_addon_stream", {
+    baseUrl,
+    signingKey,
+    trackId,
+    quality,
+    atmos,
+  });
 }
 
 export async function cancelYouTubeSearch(): Promise<void> {

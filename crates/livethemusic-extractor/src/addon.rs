@@ -8,6 +8,9 @@ const MAX_RESULTS: usize = 100;
 pub enum AddonError {
     InvalidUrl,
     MissingSigningSecret,
+    HttpStatus(u32),
+    Transport(String),
+    Cancelled,
     InvalidResponse(&'static str),
     ResponseTooLarge,
 }
@@ -16,6 +19,9 @@ impl fmt::Display for AddonError {
         match self {
             Self::InvalidUrl => f.write_str("Invalid HTTP(S) URL."),
             Self::MissingSigningSecret => f.write_str("This add-on URL requires a signing secret."),
+            Self::HttpStatus(status) => write!(f, "The add-on returned HTTP {status}."),
+            Self::Transport(message) => write!(f, "Add-on transport failed: {message}"),
+            Self::Cancelled => f.write_str("The add-on request was cancelled."),
             Self::InvalidResponse(kind) => write!(f, "Invalid add-on {kind} response."),
             Self::ResponseTooLarge => f.write_str("Add-on response exceeded the size limit."),
         }
