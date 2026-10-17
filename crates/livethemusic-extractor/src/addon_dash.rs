@@ -1302,14 +1302,45 @@ fn decode_base64(input: &str) -> Option<String> {
 }
 
 fn decode_xml(value: &str) -> String {
-    value
-        .replace("&amp;", "&")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-}
+    // Match the legacy MediaCache decoder: decode named and decimal numeric
+    // entities in one pass. A one-pass scan matters for signed CDN query
+    // strings because "&amp;amp;" must become "&amp;", not "&".
+    let mut output = String::with_capacity(value.len());
+    let mut remaining = value;
 
+    while let Some(start) = remaining.find('&') {
+        output.push_str(&remaining[..start]);
+        let entity_start = start + 1;
+        let Some(relative_end) = remaining[entity_start..].find(';') else {
+            output.push_str(&remaining[start..]);
+            return output;
+        };
+        let end = entity_start + relative_end;
+        let entity = &remaining[entity_start..end];
+        let decoded = match entity {
+            "amp" => Some("&".to_owned()),
+            "lt" => Some("<".to_owned()),
+            "gt" => Some(">".to_owned()),
+            "quot" => Some("\"".to_owned()),
+            "apos" => Some("'".to_owned()),
+            numeric if numeric.starts_with('#') => numeric[1..]
+                .parse::<u32>()
+                .ok()
+                .and_then(char::from_u32)
+                .map(|character| character.to_string()),
+            _ => None,
+        };
+        if let Some(decoded) = decoded {
+            output.push_str(&decoded);
+        } else {
+            output.push_str(&remaining[start..=end]);
+        }
+        remaining = &remaining[end + 1..];
+    }
+
+    output.push_str(remaining);
+    output
+}
 #[cfg(test)]
 mod tests {
     use super::{ProgressiveShared, expand_number_template, parse_manifest, serve_loopback};
@@ -1467,6 +1498,18 @@ mod tests {
         shared.cancelled.store(true, Ordering::Release);
         let _ = server.join();
         let _ = fs::remove_file(partial);
+    }
+
+    #[test]
+    fn xml_decoder_matches_legacy_named_and_decimal_entities_in_one_pass() {
+        assert_eq!(
+            super::decode_xml("https://cdn.example/a?x=1&amp;y=2&amp;amp;z=3"),
+            "https://cdn.example/a?x=1&y=2&amp;z=3"
+        );
+        assert_eq!(
+            super::decode_xml("caf&#233; &#128512; &lt;audio&gt; &unknown;"),
+            "café 😀 <audio> &unknown;"
+        );
     }
 
     #[test]

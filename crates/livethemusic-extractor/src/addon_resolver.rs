@@ -36,8 +36,10 @@ pub fn resolve_candidates(
     if !unaccent_title.is_empty() && unaccent_title != clean_title.to_lowercase() {
         queries.push(unaccent_title.trim().to_owned());
     }
+    // Kotlin's legacy query ladder uses exact distinctness, not case-folded
+    // distinctness. Preserve that order so each intended spelling is attempted.
     let mut seen_queries = HashSet::new();
-    queries.retain(|q| !q.is_empty() && seen_queries.insert(q.to_lowercase()));
+    queries.retain(|q| !q.is_empty() && seen_queries.insert(q.clone()));
 
     for query in queries {
         let tracks = match client.search(&query, quality, atmos) {
@@ -77,7 +79,7 @@ pub fn resolve_candidates(
                 ))
             })
             .collect();
-        if expected_languages.is_empty() && verified_languages.len() >= 2 {
+        if scored.len() >= 2 && expected_languages.is_empty() && verified_languages.len() >= 2 {
             continue;
         }
 
@@ -154,7 +156,9 @@ fn verified_match_score(
     let artist_verified = verified_artist_match(expected_artist, track);
     let distance = levenshtein(&target_title, &candidate_title);
     let exact = target_title == candidate_title;
-    let max_fuzz = (target_title.chars().count() / 5).clamp(1, 2);
+    // Kotlin String.length counts UTF-16 code units; match that behavior for
+    // supplementary characters rather than counting Unicode scalar values.
+    let max_fuzz = (target_title.encode_utf16().count() / 5).clamp(1, 2);
     let fuzzy = artist_exact && distance <= max_fuzz;
     let descriptor = artist_exact
         && target_title.chars().count() >= 4
@@ -166,9 +170,7 @@ fn verified_match_score(
             } else {
                 target_title[candidate_title.len()..].trim()
             };
-            ["rap", "song", "theme", "track", "audio", "music"]
-                .iter()
-                .any(|word| remainder == *word || remainder.starts_with(&format!("{word} ")))
+            ["rap", "song", "theme", "track", "audio", "music"].contains(&remainder)
         };
     if !(exact || fuzzy || descriptor) || !artist_verified {
         return None;
@@ -310,11 +312,18 @@ fn clean_for_search(value: &str) -> String {
                 inner.push(next);
             }
             let label = inner.to_lowercase();
-            let is_display = display_labels.iter().any(|v| label.trim() == *v)
-                || label.trim().starts_with("prod. by ")
-                || label.trim().starts_with("from the original soundtrack")
-                || label.trim().starts_with("from the motion picture")
-                || label.trim().starts_with("from the movie");
+            let trimmed_label = label.trim();
+            let quoted_soundtrack_suffix = trimmed_label.starts_with("from ")
+                && (trimmed_label.contains('"') || trimmed_label.contains('“'))
+                && (trimmed_label.contains("soundtrack")
+                    || trimmed_label.contains("motion picture")
+                    || trimmed_label.contains("movie")
+                    || trimmed_label.contains("film")
+                    || trimmed_label.starts_with("from \"")
+                    || trimmed_label.starts_with("from “"));
+            let is_display = display_labels.iter().any(|v| trimmed_label == *v)
+                || trimmed_label.starts_with("prod")
+                || quoted_soundtrack_suffix;
             if !is_display {
                 result.push(ch);
                 result.push_str(&inner);
@@ -521,21 +530,24 @@ fn normalize_title(title: &str, artist: &str) -> String {
             value.truncate(value.len() - suffix.len());
         }
     }
+    // The legacy matcher also strips trailing display labels after normalizing
+    // punctuation (for example "Title Official Audio"), but must not truncate
+    // meaningful words occurring inside a title such as "Audio Drama".
     for suffix in [
-        "official music video",
-        "official video",
-        "official audio",
-        "music video",
-        "lyric video",
-        "visualizer",
-        "lyrics",
-        "audio",
-        "video",
+        " official music video",
+        " official video",
+        " official audio",
+        " music video",
+        " lyric video",
+        " visualizer",
+        " lyrics",
+        " audio",
+        " video",
     ] {
-        if let Some(index) = value.find(suffix) {
-            if index > 0 {
-                value.truncate(index);
-            }
+        if value.ends_with(suffix) {
+            value.truncate(value.len() - suffix.len());
+            value = value.trim_end().to_owned();
+            break;
         }
     }
     value.split_whitespace().collect::<Vec<_>>().join(" ")
@@ -751,6 +763,22 @@ mod tests {
         assert_eq!(
             normalize_title("AURORA - Cure For Me Official Audio", "AURORA"),
             "cure for me"
+        );
+    }
+
+    #[test]
+    fn preserves_meaningful_title_words_and_removes_legacy_soundtrack_suffixes() {
+        assert_eq!(
+            super::normalize_title("Audio Drama", "Artist"),
+            "audio drama"
+        );
+        assert_eq!(
+            super::normalize_title("Song (From \"Original Film\" )", "Artist"),
+            "song"
+        );
+        assert_eq!(
+            super::normalize_title("Song (prod. by Example)", "Artist"),
+            "song"
         );
     }
 
