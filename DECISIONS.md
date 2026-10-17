@@ -416,3 +416,28 @@ The user has local lossless files, including stereo 24-bit / 192 kHz FLAC, and r
 - Symphonia 0.6.1 FLAC support and native sample buffer APIs: https://docs.rs/symphonia/latest/symphonia/index.html
 - Symphonia 24-bit sample type and packed byte representation: https://docs.rs/symphonia-core/latest/symphonia_core/audio/sample/index.html
 - WASAPI 0.26.0 exclusive-format negotiation: https://docs.rs/wasapi/latest/wasapi/struct.AudioClient.html
+
+---
+
+## ADR-020 — Start the Tauri + React shell in parallel with audio hardening
+
+**Status:** Accepted
+**Date:** 2026-10-17
+
+### Context
+
+The audio POC has accumulated useful WASAPI, decoder, endpoint-notification, and lifecycle evidence, but its full acceptance gate remains open. Waiting for every audio acceptance item before beginning any visible UI would unnecessarily delay the product shell and frontend architecture.
+
+### Decision
+
+- Start the Tauri 2 + React + TypeScript shell under `apps/desktop/` while continuing audio POC hardening.
+- Keep `audio-poc/` standalone and stable. Do not launch its CLI as the product playback backend.
+- Define only a narrow truthful status command until the reusable native audio/core boundary is designed and tested.
+- Identify all demo tracks and browser-preview interactions as illustrative. Native playback availability remains false until real playback is integrated.
+- Gate real playback integration, production readiness, and release claims on the relevant audio POC acceptance evidence.
+
+### Consequences
+
+- UI layout, navigation, sample-library presentation, accessibility, and styling can progress in parallel.
+- The initial shell scaffold is not considered build-verified until the frontend and Tauri dependencies are available and offline/build checks pass.
+- Dependency installation or network access requires separate explicit authorization.

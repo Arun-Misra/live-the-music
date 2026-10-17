@@ -4,7 +4,7 @@
 **Date:** 2026-10-16  
 **Implementation status:** Standalone WASAPI signal/lifecycle tests pass; native FLAC fixture tests pass; exact-format Realtek S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, and S24/192 kHz playback commands complete, with physical audibility and digital bit-perfect verification still pending
 **Primary target:** Windows desktop first  
-**Project principle:** Prove the audio path before investing in the complete product UI.
+**Project principle:** Prove the audio path before production integration and release; start the Tauri + React shell in parallel without coupling it to unverified playback.
 
 ---
 
@@ -203,7 +203,9 @@ History-specific acceptance: preserve local pending-play-log persistence separat
 
 ### Phase 5 — Tauri shell and React UI
 
-**Goal:** Build the product UI on top of stable core contracts.
+**Goal:** Start the desktop shell and UI in parallel with audio hardening, while keeping real playback integration gated on stable core contracts.
+
+**Parallel execution rule:** The shell, navigation, visual system, sample-library presentation, and typed status contract can be built before the audio POC acceptance gate closes. Sample data must be visibly identified as illustrative; native playback controls must not report success or pretend to emit audio. Integration with the real playback coordinator, device enumeration, and playback events remains gated on tested reusable audio-core boundaries.
 
 Tasks:
 - Scaffold Tauri 2 + React + TypeScript in this directory.
@@ -267,7 +269,7 @@ Exit criteria:
 | JS runtime does not match required player-script behavior | High | Compare runtimes on actual scripts before committing; keep a narrow replaceable adapter |
 | Rust extractor scope grows too quickly | High | Deliver unauthenticated search-to-play first; gate auth, PO-token/BotGuard and browser-backed features separately |
 | FFmpeg integration complicates deployment | Medium | Decide subprocess vs library after decoder requirements and local tests |
-| UI work starts before audio architecture is stable | Medium | Gate full UI scope on audio POC exit criteria |
+| UI work starts before audio architecture is stable | Medium | Allow isolated shell work against a narrow status contract; gate real playback integration and release readiness on audio POC exit criteria |
 | Scope balloons by copying all existing features | High | Feature inventory; MVP gate; post-MVP backlog |
 | Current app accidentally changes | High | Confine all new work to this folder; inspect git diff/status before and after each phase; backups before any authorized external edit |
 | “Bit-perfect” claims are not backed by measurements | High | Publish exact signal path and test methodology; label unverified behavior honestly |

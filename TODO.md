@@ -73,7 +73,7 @@ This file is the actionable task list. Keep task states current; do not mark a t
 - [~] Run long-duration stability on built-in output: one-minute continuous S24/192 kHz Realtek soak passed; the 30-minute run remains incomplete because the command wrapper timed out.
 - [~] Run shared-mode diagnostics and ten lifecycle stress iterations on the AB13X USB DAC; shared S16/44.1 and S24/192 FLAC playback completed. Continuous long-duration USB soak and exclusive-mode capability remain unverified.
 - [ ] Document results, limitations and exact test setup.
-- [ ] Pass the audio POC exit criteria before building the full UI.
+- [ ] Pass the audio POC exit criteria before connecting real playback to the desktop shell or declaring production readiness.
 - [x] Start the native FLAC playback implementation with Symphonia as the provisional decoder candidate.
 - [x] Obtain authorization and fetch Symphonia 0.6.1 plus its transitive Cargo dependencies; Cargo.lock is updated.
 - [x] Compile native FLAC decoder and pass all 26 tests, covering 16-bit/44.1 kHz, 24-bit/44.1 kHz, 24-bit/48 kHz, 24-bit/96 kHz, 24-bit/192 kHz, short-file playback, truncated-FLAC error reporting, mono-layout rejection, decoder-worker cancellation, and aligned-buffer duration calculations.
@@ -123,15 +123,16 @@ This file is the actionable task list. Keep task states current; do not mark a t
 
 ## Milestone 6 — Tauri / React application shell
 
-- [ ] Scaffold Tauri 2 + React + TypeScript only after architecture gates pass.
-- [ ] Define a narrow typed Tauri command/event interface.
+- [~] Scaffold Tauri 2 + React + TypeScript under `apps/desktop/` in parallel with audio POC hardening; local dependencies are not installed and the shell has not yet been build-verified.
+- [x] Define the initial typed Tauri status command and frontend status contract; do not expose fake playback as native playback.
+- [ ] Expand the typed command/event interface after the reusable audio-core boundary is established.
 - [ ] Define a single authoritative playback state model.
-- [ ] Build app shell and navigation.
-- [ ] Build search results and loading/error states.
-- [ ] Build now-playing view and playback controls.
+- [x] Build the first app shell and navigation layout; native playback is intentionally not wired yet.
+- [~] Build searchable sample-track results and empty states; native loading/error states remain pending.
+- [~] Build the now-playing layout and preview-only controls; native playback remains disabled until integration.
 - [ ] Build queue and basic track metadata display.
 - [ ] Build output-device and audio-mode settings.
-- [ ] Add keyboard navigation and accessible labels.
+- [~] Add semantic navigation and accessible control labels; run keyboard/accessibility checks once the UI can be built.
 - [ ] Ensure webview reload reconnects to current state.
 - [ ] Ensure UI actions cannot create duplicate playback sessions.
 - [ ] Add themes/animations after lifecycle and state behavior are stable.

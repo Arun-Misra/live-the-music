@@ -1,6 +1,6 @@
 # LiveTheMusic — Desktop Rewrite
 
-> **Status:** Planning and architecture validation  
+> **Status:** Tauri + React shell scaffold started; native audio integration remains in progress
 > **Working directory:** `desktop-next/`  
 > **Existing application:** Parent `desktop/` project; read-only reference during this phase
 
@@ -50,7 +50,9 @@ This is a provisional architecture decision, not a claim that the stack automati
 - [x] Generate a synthetic 24-bit/192 kHz FLAC fixture with distinct left/right tones; metadata verified with ffprobe.
 - [x] Ran the synthetic stereo 24-bit/192 kHz fixture through exact-format Realtek exclusive output; full event-buffer writes and stream completion succeeded with no decoder-starvation observations. Physical audibility and digital bit-perfect verification remain pending.
 - [x] Verified short-file playback, explicit truncated-FLAC error reporting, decoder-worker exit when its consumer is dropped, and two consecutive exclusive playback starts/stops. Unsupported bit-depth/device-format behavior and the external USB DAC remain pending. A 32-bit FLAC fixture is still pending; the available FFmpeg FLAC encoder produced 24-bit FLAC even when given S32 input.
-- [ ] Complete the audio POC acceptance matrix before building the full Tauri/React UI.
+- [x] Begin the Tauri + React shell in parallel with audio hardening; the UI/native boundary is deliberately limited to a truthful status command at this stage.
+- [ ] Complete the audio POC acceptance matrix before integrating real playback into the desktop shell or declaring production readiness.
+- [ ] Install/resolve frontend and Tauri dependencies only after explicit authorization; no dependencies were fetched as part of the initial scaffold.
 
 The old WAV parser and fixture are retained as diagnostic/test artifacts, not as the intended product playback path. Native FLAC playback now completes on Realtek for exact-format stereo S16/44.1 kHz, S24/44.1 kHz, S24/48 kHz, S24/96 kHz, and S24/192 kHz fixtures. The 44.1 kHz cases required the documented WASAPI exclusive event-buffer alignment retry; all five playback commands completed with zero decoder-starvation observations. Physical audibility and digital bit-perfect verification remain unconfirmed. All new implementation work remains under `desktop-next/`; the existing application is a read-only behavioral reference.
 

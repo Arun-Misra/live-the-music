@@ -1,0 +1,161 @@
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { demoTracks, type Track } from "./lib/demo";
+import { getDesktopStatus, isDesktopRuntime, type DesktopStatus } from "./lib/desktop";
+
+type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones";
+
+function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  const paths: Record<IconName, ReactNode> = {
+    home: <><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-6h6v6"/></>,
+    search: <><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 4.5 4.5"/></>,
+    library: <><path d="M4 4v16M8 4v16M12 5l4-1 4 15-4 1z"/></>,
+    heart: <path d="M20.8 8.8c0 5.1-8.8 10.3-8.8 10.3S3.2 13.9 3.2 8.8a4.5 4.5 0 0 1 8.8-1.3 4.5 4.5 0 0 1 8.8 1.3Z"/>,
+    radio: <><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></>,
+    plus: <><path d="M12 5v14M5 12h14"/></>,
+    more: <><circle cx="5" cy="12" r="1" fill="currentColor"/><circle cx="12" cy="12" r="1" fill="currentColor"/><circle cx="19" cy="12" r="1" fill="currentColor"/></>,
+    play: <path d="m8 5 11 7-11 7z" fill="currentColor" stroke="none"/>,
+    pause: <><path d="M8 5h3v14H8z" fill="currentColor" stroke="none"/><path d="M15 5h3v14h-3z" fill="currentColor" stroke="none"/></>,
+    next: <><path d="m5 5 10 7-10 7z" fill="currentColor" stroke="none"/><path d="M19 5v14"/></>,
+    previous: <><path d="m19 5-10 7 10 7z" fill="currentColor" stroke="none"/><path d="M5 5v14"/></>,
+    shuffle: <><path d="m3 7 2 0c5 0 9 10 14 10h2"/><path d="m17 14 4 3-4 3"/><path d="M3 17h2c4 0 6-10 14-10h2"/><path d="m17 4 4 3-4 3"/></>,
+    repeat: <><path d="m17 2 4 4-4 4"/><path d="M3 11V9a3 3 0 0 1 3-3h15"/><path d="m7 22-4-4 4-4"/><path d="M21 13v2a3 3 0 0 1-3 3H3"/></>,
+    volume: <><path d="M4 10v4h4l5 4V6l-5 4z"/><path d="M17 9a5 5 0 0 1 0 6"/></>,
+    devices: <><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></>,
+    clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+    arrow: <><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></>,
+    chevron: <path d="m9 18 6-6-6-6"/>,
+    settings: <><circle cx="12" cy="12" r="3"/><path d="m19 13 2 1-2 4-2-1-2 1v2h-5v-2l-2-1-2 1-2-4 2-1v-2l-2-1 2-4 2 1 2-1V4h5v2l2 1 2-1 2 4-2 1z" transform="translate(1 0) scale(.92)"/></>,
+    spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></>,
+    headphones: <><path d="M4 13v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="12" width="4" height="7" rx="2"/><rect x="17" y="12" width="4" height="7" rx="2"/></>,
+  };
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+}
+
+function Artwork({ track }: { track: Track }) {
+  return <div className={"artwork artwork--" + track.color} aria-label={"Illustrative sample artwork for " + track.album}>
+    <span className="artwork__orb" /><span className="artwork__letter">{track.initials}</span><span className="artwork__grain" />
+  </div>;
+}
+
+export default function App() {
+  const desktop = isDesktopRuntime();
+  const [status, setStatus] = useState<DesktopStatus | null>(null);
+  const [statusError, setStatusError] = useState("");
+  const [activeNav, setActiveNav] = useState("Home");
+  const [query, setQuery] = useState("");
+  const [current, setCurrent] = useState<Track>(demoTracks[0]);
+  const [playing, setPlaying] = useState(false);
+  const [liked, setLiked] = useState<string[]>(["3"]);
+  const [progress, setProgress] = useState(29);
+  const [volume, setVolume] = useState(72);
+  const [toast, setToast] = useState("");
+
+  useEffect(() => { getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error))); }, []);
+  useEffect(() => {
+    if (!playing || desktop) return;
+    const timer = window.setInterval(() => setProgress((value) => value >= 100 ? 0 : value + 0.12), 1000);
+    return () => window.clearInterval(timer);
+  }, [playing, desktop]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(""), 2800);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  const tracks = useMemo(() => {
+    const base = activeNav === "Liked songs" ? demoTracks.filter((track) => liked.includes(track.id)) : demoTracks;
+    const term = query.trim().toLowerCase();
+    return term ? base.filter((track) => (track.title + " " + track.artist + " " + track.album).toLowerCase().includes(term)) : base;
+  }, [activeNav, liked, query]);
+
+  function chooseTrack(track: Track) {
+    setCurrent(track); setProgress(0);
+    if (desktop) { setPlaying(false); setToast("Native playback is not connected yet. These are sample library entries."); }
+    else { setPlaying(true); setToast("Preview state only — no audio is being output."); }
+  }
+  function previewControl(action: string) {
+    if (desktop) { setToast("Playback controls will connect when the standalone audio engine is integrated."); return; }
+    if (action === "toggle") setPlaying((value) => !value);
+    if (action === "next" || action === "previous") {
+      const index = demoTracks.findIndex((track) => track.id === current.id);
+      const offset = action === "next" ? 1 : -1;
+      chooseTrack(demoTracks[(index + offset + demoTracks.length) % demoTracks.length]);
+    }
+    if (action === "shuffle" || action === "repeat") setToast("This control is a UI preview only.");
+  }
+
+  const heading = activeNav === "Home" ? "Good afternoon" : activeNav;
+  const subtitle = activeNav === "Home" ? "A little space for your next favourite." : activeNav === "Liked songs" ? "The tracks you've kept close." : activeNav === "Your library" ? "Your music, all in one place." : activeNav === "Radio" ? "A thread to follow wherever it leads." : "Find something that feels like you.";
+
+  return <div className="app-shell">
+    <aside className="sidebar">
+      <div className="brand"><div className="brand-mark" aria-hidden="true"><span/><span/><span/><span/></div><span>live<span className="brand-light">the</span>music</span></div>
+      <div className="sidebar-label">YOUR SPACE</div>
+      <nav className="primary-nav" aria-label="Primary navigation">
+        {([["Home","home"],["Search","search"],["Your library","library"]] as [string,IconName][]).map(([label,icon]) =>
+          <button key={label} className={"nav-item " + (activeNav === label ? "is-active" : "")} onClick={() => {setActiveNav(label);setQuery("");}}>
+            <Icon name={icon} size={19}/><span>{label}</span>{label === "Home" && <span className="nav-active-dot"/>}
+          </button>)}
+      </nav>
+      <div className="sidebar-label sidebar-label--playlists">YOUR COLLECTION <button className="icon-button icon-button--small" aria-label="Create playlist" onClick={() => setToast("Playlist creation will arrive with library persistence.")}><Icon name="plus" size={16}/></button></div>
+      <nav className="primary-nav" aria-label="Your collection">
+        <button className={"nav-item " + (activeNav === "Liked songs" ? "is-active" : "")} onClick={() => {setActiveNav("Liked songs");setQuery("");}}><span className="liked-nav-icon"><Icon name="heart" size={17}/></span><span>Liked songs</span></button>
+        <button className={"nav-item " + (activeNav === "Radio" ? "is-active" : "")} onClick={() => setActiveNav("Radio")}><span className="radio-nav-icon"><Icon name="radio" size={17}/></span><span>Radio</span></button>
+        <button className="nav-item" onClick={() => setToast("Local library scanning is not connected yet.")}><Icon name="plus" size={18}/><span>Add music</span></button>
+      </nav>
+      <div className="sidebar-spacer"/>
+      <div className="sidebar-note"><div className="sidebar-note__icon"><Icon name="headphones" size={17}/></div><div><strong>Made for listening</strong><p>Less noise. More music.</p></div></div>
+      <button className="profile-button" onClick={() => setToast("Account and sync settings are planned for a later milestone.")}><div className="profile-avatar">L</div><div className="profile-copy"><strong>Local listener</strong><span>Personal space</span></div><Icon name="more" size={18}/></button>
+    </aside>
+
+    <main className="main-panel">
+      <header className="topbar">
+        <div className="history-buttons"><button className="round-button" aria-label="Back" onClick={() => setToast("Navigation history is not available in this preview.")}>‹</button><button className="round-button" aria-label="Forward" onClick={() => setToast("Navigation history is not available in this preview.")}>›</button></div>
+        <label className="search-box"><Icon name="search" size={18}/><input value={query} onChange={(event) => {setQuery(event.target.value);if(event.target.value)setActiveNav("Search");}} placeholder="What do you want to hear?" aria-label="Search sample tracks"/><kbd>Ctrl K</kbd></label>
+        <div className="topbar-actions"><span className={"runtime-pill " + (desktop ? "runtime-pill--desktop" : "")}><span/>{desktop ? "Desktop shell" : "UI preview"}</span><button className="icon-button settings-button" aria-label="Settings" onClick={() => setActiveNav("Settings")}><Icon name="settings" size={18}/></button></div>
+      </header>
+
+      <div className="content-scroll">
+        <section className="welcome-row"><div><div className="eyebrow"><span className="eyebrow-line"/> YOUR PERSONAL SOUNDTRACK</div><h1>{query ? "Search results" : heading}<span className="title-period">.</span></h1><p className="welcome-subtitle">{query ? "Matching “" + query + "” in sample tracks" : subtitle}</p></div><div className="welcome-date"><span className="date-dot"/> YOUR SPACE, YOUR PACE</div></section>
+
+        {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
+          <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Playback engine</strong><p>{status?.playbackAvailable ? "Connected" : "The standalone audio POC is being developed separately. Desktop playback is not connected yet."}</p></div><span className="status-tag">IN PROGRESS</span></div>
+          <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
+          {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
+        </section> : <>
+          {!query && activeNav === "Home" && <section className="hero-card">
+            <div className="hero-copy"><div className="hero-kicker"><Icon name="spark" size={14}/> THE DAILY ROTATION</div><h2>Find your<br/>own <em>frequency.</em></h2><p>A hand-picked corner of the demo library to ease you into the moment.</p><button className="primary-button" onClick={() => chooseTrack(demoTracks[0])}><Icon name="play" size={16}/> Explore the mix <Icon name="arrow" size={16}/></button><div className="hero-meta"><span className="hero-meta-dot"/> SAMPLE COLLECTION <span className="hero-meta-divider"/> 6 TRACKS</div></div>
+            <div className="hero-art" aria-hidden="true"><div className="hero-art-halo"/><div className="hero-art-ring hero-art-ring--one"/><div className="hero-art-ring hero-art-ring--two"/><div className="hero-art-core"><div className="hero-art-core-inner"><span className="hero-art-glyph">l<span>t</span>m</span><span className="hero-art-caption">INTO THE<br/>ATMOSPHERE</span></div></div><div className="hero-art-orbit hero-art-orbit--one"/><div className="hero-art-orbit hero-art-orbit--two"/><div className="hero-art-star">✳</div></div>
+            <div className="hero-index">01 <span>/</span> 04</div>
+          </section>}
+          {!query && activeNav === "Home" && <section className="quick-picks" aria-label="Quick picks">
+            <button className="quick-pick" onClick={() => setActiveNav("Liked songs")}><span className="quick-pick-art quick-pick-art--liked"><Icon name="heart" size={22}/></span><span><strong>Liked songs</strong><small>{liked.length} saved in preview</small></span><Icon name="chevron" size={16}/></button>
+            <button className="quick-pick" onClick={() => {setActiveNav("Your library");setQuery("");}}><span className="quick-pick-art quick-pick-art--library"><Icon name="library" size={22}/></span><span><strong>Your library</strong><small>Browse the collection</small></span><Icon name="chevron" size={16}/></button>
+          </section>}
+          <section className="tracks-section"><div className="section-heading"><div><span className="eyebrow">{query ? "FROM THE SAMPLE LIBRARY" : activeNav === "Liked songs" ? "YOUR FAVOURITES" : "A GOOD PLACE TO START"}</span><h2>{activeNav === "Liked songs" ? "Liked tracks" : activeNav === "Search" || query ? "Tracks for this moment" : activeNav === "Your library" ? "Your collection" : activeNav === "Radio" ? "Try a frequency" : "Made for this moment"}</h2></div><button className="text-button" onClick={() => {setActiveNav("Your library");setQuery("");}}>See collection <Icon name="arrow" size={15}/></button></div>
+            <div className="track-table"><div className="track-table-head"><span className="track-number">#</span><span>TITLE</span><span>ALBUM</span><span className="track-duration"><Icon name="clock" size={15}/></span><span/></div>
+              {tracks.map((track,index) => <div className={"track-row " + (current.id === track.id ? "track-row--current" : "")} key={track.id} onDoubleClick={() => chooseTrack(track)}>
+                <button className="track-number track-play-cell" aria-label={"Play " + track.title} onClick={() => chooseTrack(track)}>{current.id === track.id && playing && !desktop ? <span className="playing-bars"><i/><i/><i/></span> : <><span className="track-index">{String(index+1).padStart(2,"0")}</span><span className="track-play-hover"><Icon name="play" size={15}/></span></>}</button>
+                <button className="track-title-cell" onClick={() => chooseTrack(track)}><Artwork track={track}/><span className="track-title-copy"><strong>{track.title}</strong><small>{track.artist}</small></span></button>
+                <span className="track-album">{track.album}</span><span className="track-duration">{track.duration}</span>
+                <div className="track-actions"><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
+              </div>)}
+              {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name="search" size={22}/></div><strong>Nothing in this corner yet</strong><p>Try another title, artist, or album.</p><button className="text-button" onClick={() => setQuery("")}>Clear search</button></div>}
+            </div>
+            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>Sample tracks and artwork are illustrative. No audio is bundled or played.</span></div>
+          </section>
+        </>}
+        <footer className="page-footer"><span>LIVE THE MOMENT<span className="footer-dot">.</span></span><span>CRAFTED FOR THE WAY YOU LISTEN</span></footer>
+      </div>
+    </main>
+
+    <footer className="player-bar">
+      <div className="now-playing"><Artwork track={current}/><div className="now-playing-copy"><strong>{current.title}</strong><span>{current.artist}</span></div><button className={"like-button now-playing-like " + (liked.includes(current.id) ? "is-liked" : "")} aria-label="Like current track" onClick={() => setLiked((items) => items.includes(current.id) ? items.filter((id) => id !== current.id) : [...items,current.id])}><Icon name="heart" size={16}/></button></div>
+      <div className="player-center"><div className="player-controls"><button className="player-secondary" aria-label="Shuffle" onClick={() => previewControl("shuffle")}><Icon name="shuffle" size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => previewControl("previous")}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={playing ? "Pause preview" : "Play preview"} onClick={() => previewControl("toggle")} disabled={desktop}><Icon name={playing ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => previewControl("next")}><Icon name="next" size={19}/></button><button className="player-secondary" aria-label="Repeat" onClick={() => previewControl("repeat")}><Icon name="repeat" size={17}/></button></div>
+        <div className="progress-row"><span>{desktop ? "—:—" : playing ? "1:12" : "0:00"}</span><div className="progress-track" role="progressbar" aria-label="Demo track progress" aria-valuenow={desktop ? 0 : progress} aria-valuemin={0} aria-valuemax={100}><div className="progress-fill" style={{width: desktop ? "0%" : progress + "%"}}/><span className="progress-thumb" style={{left: desktop ? "0%" : progress + "%"}}/></div><span>{current.duration}</span></div>
+      </div>
+      <div className="player-right"><span className={"audio-state " + (desktop ? "audio-state--pending" : "")}><span/>{desktop ? "Engine pending" : "Preview only"}</span><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><Icon name="volume" size={17}/><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} aria-label="Preview volume control" disabled={desktop}/></div>
+    </footer>
+    {toast && <div className="toast" role="status"><span className="toast-dot"/>{toast}</div>}
+  </div>;
+}
