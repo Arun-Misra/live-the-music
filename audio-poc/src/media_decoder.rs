@@ -93,7 +93,17 @@ pub(crate) fn spawn_decoder(
     Receiver<DecodeMessage>,
     thread::JoinHandle<Result<(), String>>,
 ) {
-    let (sender, receiver) = mpsc::sync_channel(DECODE_QUEUE_CHUNKS);
+    spawn_decoder_with_capacity(path, DECODE_QUEUE_CHUNKS)
+}
+
+fn spawn_decoder_with_capacity(
+    path: PathBuf,
+    queue_capacity: usize,
+) -> (
+    Receiver<DecodeMessage>,
+    thread::JoinHandle<Result<(), String>>,
+) {
+    let (sender, receiver) = mpsc::sync_channel(queue_capacity);
     let worker = thread::spawn(move || decode_file(&path, sender));
     (receiver, worker)
 }
@@ -293,7 +303,10 @@ fn decode_file_inner(path: &Path, sender: &SyncSender<DecodeMessage>) -> Result<
 mod tests {
     use std::{path::PathBuf, time::Duration};
 
-    use super::{DecodeMessage, DecodedPcmFormat, receive_message, spawn_decoder};
+    use super::{
+        DecodeMessage, DecodedPcmFormat, receive_message, spawn_decoder,
+        spawn_decoder_with_capacity,
+    };
 
     fn collect(
         path: &str,
@@ -507,5 +520,32 @@ mod tests {
             other => panic!("expected guarded FLAC error, got {other:?}"),
         }
         assert!(worker.join().expect("worker should not panic").is_err());
+    }
+    #[test]
+    fn decoder_cancellation_unblocks_a_producer_waiting_for_buffer_capacity() {
+        let (receiver, worker) =
+            spawn_decoder_with_capacity(PathBuf::from("test-assets/stereo-aac.m4a"), 0);
+
+        let first = receive_message(&receiver, Duration::from_secs(5))
+            .expect("decoder channel should remain connected")
+            .expect("decoder should publish metadata");
+        assert!(matches!(first, DecodeMessage::Info(_)));
+
+        let pcm = receive_message(&receiver, Duration::from_secs(5))
+            .expect("decoder should stay connected while buffering")
+            .expect("decoder should produce a PCM chunk");
+        assert!(matches!(pcm, DecodeMessage::Pcm(_)));
+
+        // A zero-capacity channel is a rendezvous: after the PCM handoff, the
+        // next send cannot complete until the consumer receives again. Dropping
+        // the receiver must release that blocked producer.
+        drop(receiver);
+        let result = worker
+            .join()
+            .expect("decoder worker should not panic during stop");
+        assert!(
+            result.is_err(),
+            "decoder must exit with cancellation instead of remaining blocked"
+        );
     }
 }

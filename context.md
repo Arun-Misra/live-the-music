@@ -76,13 +76,14 @@ cargo test --locked
 - Exact FLAC output uses WASAPI exclusive event-driven mode. It refuses format substitution, resampling, downmix, remapping, or implicit bit-depth conversion.
 - WASAPI exclusive event writes submit one complete endpoint buffer per event, gathering decoded frames across chunks and zero-filling only a final partial buffer. Final queued audio is drained for its known duration.
 - Realtek can return `AUDCLNT_E_BUFFER_SIZE_NOT_ALIGNED`; code obtains the aligned frame count, releases the failed client, and retries using a fresh client and aligned duration.
-- On the tested Realtek endpoint, exclusive F32 is rejected with HRESULT `0x88890008`. AAC/Opus playback explicitly converts decoded F32 to packed S24 at the same sample rate and channel count; it does not silently resample or fall back to shared mode.
-- Structured JSON-lines diagnostics include command errors, playback completion/failure, cancellation/failure stage, cleanup failures, and known native HRESULT explanations. `0x8889000E` is classified as `exclusive_mode_unavailable` (the format candidate was not evaluated); `0x88890008` is described as unsupported format. FLAC and generic-media render loops emit explicit WASAPI event-wait and full-buffer write failure events. During active playback, the selected endpoint state is polled every five seconds; inactive endpoints and state-query failures emit structured events and return an actionable error. This is polling, not native device notifications or automatic recovery.
+- On the tested Realtek endpoint, exclusive F32 is rejected with HRESULT `0x88890008`. Generic AAC/Opus playback first attempts exclusive output; if the Windows default endpoint rejects the format or denies exclusive mode, the default-route command retries in shared mode with Windows autoconversion explicitly reported. Explicitly selected endpoints remain strict; `media-shared` and `flac-shared` are explicit shared-mode choices, and shared conversion is not bit-perfect.
+- Structured JSON-lines diagnostics include command errors, playback completion/failure, cancellation/failure stage, cleanup failures, known native HRESULT explanations, and starvation metrics. `0x8889000E` is classified as `exclusive_mode_unavailable` (the format candidate was not evaluated); `0x88890008` is described as unsupported format. FLAC and generic-media render loops emit explicit WASAPI event-wait and full-buffer write failure events. A dedicated monitor uses the pinned `wasapi 0.26.0` `DeviceEnumerator::register_notification_callback` API (Windows IMMNotificationClient) to report endpoint add/remove/state changes and default-device changes. Callback work is limited to updating endpoint state and queueing an event; structured logging runs on a worker thread. Selected endpoints remain pinned: no automatic device switch/rebind occurs. An unavailable endpoint notification causes the active loop's endpoint check to return explicit stop/restart guidance; the existing five-second endpoint-state polling remains as a fallback. Recovery candidate scans still run on endpoint invalidation errors.
 - Windows Ctrl+C/Ctrl+Break is intercepted into a cancellation flag. Both FLAC and generic media metadata waits and prebuffer/decoder-chunk waits poll cancellation at intervals of at most 25 ms, while preserving the original overall timeout. Render loops also check cancellation after event waits. The user explicitly said not to spend time on manual Ctrl+C playback validation; prioritize the connected USB DAC and remaining POC acceptance work.
 
 ### Useful source files
 
-- `audio-poc/src/main.rs`: CLI, endpoint selection, commands, Ctrl+C handler.
+- `audio-poc/src/main.rs`: CLI, endpoint selection, commands, Ctrl+C handler, notification monitor startup and selected-endpoint recovery checks.
+- `audio-poc/src/device_notifications.rs`: native WASAPI endpoint notification registration, JSON-line event reporting, and a thread-safe latest-state tracker.
 - `audio-poc/src/flac.rs`: bounded FLAC decoder worker, PCM packing, MD5 verification.
 - `audio-poc/src/flac_playback.rs`: exact-format FLAC output, explicit shared-mode float32 fallback, event-buffer handling, aligned-buffer retry, lifecycle tests.
 - `audio-poc/src/codec_registry.rs`: Symphonia registry and Opus adapter.
@@ -95,24 +96,19 @@ cargo test --locked
 
 ## 4. Current Git and verification state
 
-Latest known Git status before the current shared-mode fallback implementation commit: changes in `audio-poc/src/flac_playback.rs`, `audio-poc/src/main.rs`, and this context file. They belong in one implementation commit.
+Recent implementation commits preceding the current change, newest first:
+- `0b967a2 Report output buffer starvation details`
+- `25a20ab Make default output playback resilient`
+- `b4b5551 Make WASAPI channel layouts explicit`
+- `7c971c6 Report active endpoints after device loss`
+- `cc4c913 Classify WASAPI endpoint loss and recovery`
+- `d0c413a Add explicit shared media playback`
+- `c77012b Add lifecycle stress and harden stream cleanup`
+- `a2fd500 Add endpoint format inspection and output reports`
 
-Recent commits, newest first:
-- `efa8ee7 Improve endpoint failure diagnostics`
-- `9239797 Add continuous FLAC output soak`
-- `08c789c Make media startup cancellation responsive`
-- `632ceeb Make FLAC startup cancellation responsive`
-- `8ee7f58 Add bounded FLAC session soak`
-- `7725fb5 Report playback failures and cleanup errors`
-- `8423806 Stop playback cleanly on Ctrl+C`
-- `bc846b1 Include native HRESULT in failure events`
-- `8f8bcdf Clean up decoder workers on metadata failure`
-- `212bd13 Add structured media playback events`
-- `019e4d1 Add structured audio diagnostics`
-- `c7ec3cd Add repeated FLAC lifecycle stress test`
-- `3316840 Add exact exclusive PCM format probe`
+Current implementation changes include native WASAPI endpoint notifications, explicit no-silent-rebind behavior, and deterministic decoder producer-cancellation coverage. They must be committed together with this context update; do not create a separate context-only commit.
 
-Latest validation after the explicit shared-mode FLAC fallback: `cargo fmt -- --check`, `cargo check --locked`, `cargo test --locked` (50 passed, 0 failed), and `git diff --check` passed. On AB13X USB Audio, the shared-mode signal diagnostic, shared-mode lifecycle test, and `flac-shared` S24/192 kHz fixture playback all completed. The fallback reported 384,000 source frames, passed STREAMINFO MD5, and observed zero decoder starvation. A one-minute continuous FLAC soak on Realtek passed at S24/192 kHz with zero starvation. A 30-minute soak attempt did not complete because the tool execution wrapper timed out; the still-running process was stopped to avoid leaving audio running unattended, so the 30-minute test is incomplete. The only compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
+Latest validation for this implementation: `cargo fmt -- --check`, `cargo check --offline`, and `cargo test --offline` pass (57 passed, 0 failed); `git diff --check` passed. A real `list` invocation successfully registered and cleanly unregistered the native WASAPI notification callback. A shared AAC lifecycle run on the current default SteelSeries Sonar endpoint completed with 46,080 decoded frames queued, pause/resume passed, and zero decoder-starvation observations. The previously tested AB13X USB endpoint is not currently present in the active render-endpoint list, so no new USB test was possible in this run. Earlier evidence remains: Realtek exact-format S16/S24 FLAC playback and the one-minute continuous S24/192 kHz soak passed. The 30-minute soak remains incomplete and is intentionally deferred until the user asks. The only compiler warning remains the pre-existing unused `WavFile::source_sample_rate` method.
 
 ### Hardware evidence
 
@@ -142,12 +138,11 @@ Latest validation after the explicit shared-mode FLAC fallback: `cargo fmt -- --
 
 ## 6. Next work, in priority order
 
-1. Extend the explicit shared-mode fallback to generic AAC/Opus playback so endpoints that disallow exclusive mode remain usable without silent fallback; keep the output-mode choice explicit.
-2. Repeat `flac-shared` with a real local track on AB13X when the path can be passed unambiguously, and confirm audible left/right routing on the physical DAC.
-3. Improve endpoint monitoring beyond the current five-second active-state polling if the installed `wasapi 0.26.0` APIs expose reliable device notifications. No new dependency or custom native layer without evidence.
-4. Run a supervised 30-minute continuous soak on Realtek. The one-minute run passed; the attempted 30-minute run was interrupted by the command wrapper and is not a result.
-5. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, device-failure handling, long-duration stability, and limitations. Manual Ctrl+C playback validation is not a priority per the user.
-6. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
+1. Expand cancellation/lifecycle race coverage around pause/resume/stop/reset and output-client cleanup; the deterministic decoder-buffering cancellation test now passes, but broader playback races remain open.
+2. Re-run shared-mode playback on the AB13X USB DAC when it is present again; it was not in the active render-endpoint list during the latest check.
+3. Exercise native device removal/state/default-change handling under a controlled hardware scenario. The callback registration and reporting work, but physical hot-unplug/default-switch behavior has not yet been deliberately tested.
+4. Close the audio POC acceptance gate with evidence: accurate initialized format/buffer reporting, routing, device-failure handling, stability, and limitations. Do not run the deferred 30-minute soak or other extended long-term validation until the user asks. Manual Ctrl+C playback validation is not a priority per the user.
+5. Only after the POC gate passes, continue playback position/buffering/seek-staleness work, then native Rust extraction, then the Tauri/React shell.
 
 Keep 32-bit FLAC deferred as requested. Do not begin the full UI yet.
 

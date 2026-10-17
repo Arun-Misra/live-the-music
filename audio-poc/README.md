@@ -19,7 +19,7 @@ cargo test --locked
 cargo fmt -- --check
 ```
 
-- `list` enumerates active render endpoints, their friendly names/IDs/states, and the current default endpoint.
+- `list` enumerates active render endpoints, their friendly names/IDs/states, and the current default endpoint. Every command that initializes WASAPI also registers WASAPI endpoint notifications for add/remove/state/default changes and emits JSON-line events. Active sessions stay pinned to the chosen endpoint; an unavailable endpoint produces explicit stop/restart guidance rather than silently switching output.
 - `play` opens the shared-mode, event-driven 48 kHz stereo float32 diagnostic stream. The mix format is reported separately and is not presented as a verified hardware/DAC format.
 - Passing a device-name substring or exact endpoint ID selects that endpoint. If it does not match, the program fails instead of silently switching to the default.
 - The 10-second `play` diagnostic consists of 2-second sections: left-only 440 Hz, right-only 880 Hz, both, silence, and a low-level impulse.
@@ -42,7 +42,7 @@ The old WAV parser and fixture remain only as diagnostic/test artifacts; there i
 
 ## Pending verification
 
-- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. `cargo check --locked` passes and `cargo test --locked` passes 26 tests.
+- Symphonia 0.6.1 and its transitive Cargo dependencies are fetched and recorded in Cargo.lock. Latest offline validation: `cargo fmt -- --check`, `cargo check --offline`, and `cargo test --offline` pass; 57 tests passed, 0 failed. The only warning is the pre-existing unused `WavFile::source_sample_rate` method. The notification registration was exercised on the current Windows host, and shared AAC lifecycle playback completed on the current default endpoint.
 
 - Generated fixture `test-assets/stereo-192k-s24.flac` contains two seconds of synthetic stereo tones (440 Hz left, 880 Hz right), with 192000 Hz and 24-bit raw samples verified by ffprobe. SHA-256: `964aca184fa1f5eec1db9faf99ef38ccd62e996ce2dbbb2560ab8e33fc8280d2`. Rust decoded all 384000 frames, preserved distinct channels, packed 6-byte stereo S24 frames, and passed STREAMINFO MD5 verification.
 - `test-assets/stereo-44k-s16.flac` is a 0.1-second 44.1 kHz stereo S16 fixture (4410 frames), SHA-256 `40b9f3e961b6274503715f0958672bd0d2e3660bf553d1a893bc801ee89f717e`.

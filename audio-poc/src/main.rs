@@ -8,6 +8,7 @@ use std::{
 mod codec_registry;
 mod decoder_check;
 mod device_inspection;
+mod device_notifications;
 mod diagnostics;
 mod flac;
 mod flac_playback;
@@ -267,6 +268,18 @@ fn run() -> Result<(), Box<dyn Error>> {
         .ok()
         .map_err(|e| io::Error::other(format!("COM MTA initialization failed: {e:?}")))?;
 
+    let _device_notification_monitor =
+        match device_notifications::DeviceNotificationMonitor::start() {
+            Ok(monitor) => Some(monitor),
+            Err(error) => {
+                diagnostics::emit_event(
+                    "audio_device_notifications_unavailable",
+                    &[("reason", error.to_string())],
+                );
+                eprintln!("WARNING: native audio device notifications are unavailable: {error}");
+                None
+            }
+        };
     let enumerator = DeviceEnumerator::new()?;
 
     match command {
@@ -774,6 +787,26 @@ fn check_selected_endpoint_active(device: &Device, pipeline: &str) -> Result<(),
     let id = device
         .get_id()
         .unwrap_or_else(|_| "<unavailable>".to_string());
+    if let Some(state) = device_notifications::unavailable_state(&id) {
+        diagnostics::emit_event(
+            "render_endpoint_unavailable_notification",
+            &[
+                ("pipeline", pipeline.to_string()),
+                ("endpoint_name", name.clone()),
+                ("endpoint_id", id.clone()),
+                ("state", state.clone()),
+                (
+                    "recovery_action",
+                    "stop the invalid session and explicitly restart on an active endpoint"
+                        .to_string(),
+                ),
+                ("automatic_rebind", "false".to_string()),
+            ],
+        );
+        return Err(io::Error::other(format!(
+            "selected render endpoint '{name}' ({id}) was reported unavailable by a native WASAPI device notification (state {state}); select an active endpoint and restart playback"
+        )).into());
+    }
     match device.get_state() {
         Ok(state) if format!("{state:?}") == "Active" => Ok(()),
         Ok(state) => {
