@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
-import { checkLosslessAddon, playLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchLosslessAddon, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
+import { checkLosslessAddon, playLosslessAddon, getAudioEngineStatus, getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, playLocalFile, probeLocalFile, pickLocalFile, scanLocalLibrary, searchYouTubeMusic, searchLosslessAddon, cancelYouTubeSearch, pausePlayback, resumePlayback, seekPlayback, setPlaybackVolume, stopPlayback, playYouTubeMusic, type AddonQuality, type AddonTrack, type AudioEngineStatus, type DesktopStatus, type LocalLibraryScan, type PlaybackSnapshot, type YouTubeSearchResult } from "./lib/desktop";
 
 type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "stop" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "volumeMute" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
@@ -71,7 +71,6 @@ export default function App() {
   });
   const [addonQuality, setAddonQuality] = useState<AddonQuality>("24-192");
   const [addonAtmos, setAddonAtmos] = useState(false);
-  const [addonSigningKey, setAddonSigningKey] = useState("");
   const [addonResults, setAddonResults] = useState<AddonTrack[]>([]);
   const [addonSearchBusy, setAddonSearchBusy] = useState(false);
   const [addonSearchError, setAddonSearchError] = useState("");
@@ -190,7 +189,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       setAddonSearchBusy(true);
       setAddonSearchError("");
-      searchLosslessAddon(addonBaseUrl.trim(), addonSigningKey.trim() || null, term, addonQuality, addonAtmos || addonQuality === "dolby-atmos")
+      searchLosslessAddon(addonBaseUrl.trim(), null, term, addonQuality, addonAtmos || addonQuality === "dolby-atmos")
         .then((results) => { if (!stale) setAddonResults(results); })
         .catch((error: unknown) => { if (!stale) { setAddonResults([]); setAddonSearchError(String(error)); } })
         .finally(() => { if (!stale) setAddonSearchBusy(false); });
@@ -199,7 +198,7 @@ export default function App() {
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [activeNav, addonAtmos, addonBaseUrl, addonQuality, addonSigningKey, desktop, query]);
+  }, [activeNav, addonAtmos, addonBaseUrl, addonQuality, desktop, query]);
 
   const libraryTracks = useMemo<Track[]>(() => (localLibraryScan?.tracks ?? []).map((track, index) => ({
     id: track.path,
@@ -344,9 +343,10 @@ export default function App() {
       setNativeActionBusy(true);
       setToast(`Preparing “${addonTrack.title}” from the lossless add-on…`);
       try {
+        await waitForPreviousSessionToStop();
         const snapshot = await playLosslessAddon({
           baseUrl: addonBaseUrl.trim(),
-          signingKey: addonSigningKey.trim() || null,
+          signingKey: null,
           trackId: addonTrack.id,
           title: addonTrack.title,
           artist: addonTrack.artist || "Unknown artist",
@@ -362,7 +362,57 @@ export default function App() {
         scrubPositionRef.current = null;
         setToast(`Playing “${addonTrack.title}” from the lossless add-on.`);
       } catch (error) {
-        setToast(`Add-on playback failed: ${String(error)}`);
+        const normalizeMatch = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+        const titleKey = normalizeMatch(addonTrack.title);
+        const artistKey = normalizeMatch(addonTrack.artist || "");
+        let youtubeFallback = youtubeResults.find((item) =>
+          normalizeMatch(item.title) === titleKey &&
+          (artistKey.length > 0 && (
+            normalizeMatch(item.artist) === artistKey ||
+            normalizeMatch(item.artist).includes(artistKey) ||
+            artistKey.includes(normalizeMatch(item.artist))
+          ))
+        );
+        // The current search results may not contain a close YouTube identity for an
+        // add-on result. Retry a targeted native search before declaring fallback failed.
+        if (desktop && !youtubeFallback) {
+          try {
+            const freshResults = await searchYouTubeMusic(
+              `${addonTrack.title} ${addonTrack.artist || ""}`.trim()
+            );
+            youtubeFallback = freshResults.find((item) =>
+              normalizeMatch(item.title) === titleKey &&
+              (artistKey.length > 0 && (
+                normalizeMatch(item.artist) === artistKey ||
+                normalizeMatch(item.artist).includes(artistKey) ||
+                artistKey.includes(normalizeMatch(item.artist))
+              ))
+            );
+          } catch {
+            // Preserve the original add-on error if YouTube search itself is unavailable.
+          }
+        }
+        if (desktop && youtubeFallback) {
+          try {
+            const snapshot = await playYouTubeMusic({
+              videoId: youtubeFallback.videoId,
+              title: youtubeFallback.title,
+              artist: youtubeFallback.artist || "Unknown artist",
+              album: youtubeFallback.album,
+              durationMs: youtubeFallback.durationMs,
+            });
+            setPlayerSnapshot(snapshot);
+            setCurrent(track);
+            setProgress(0);
+            setScrubPositionMs(null);
+            scrubPositionRef.current = null;
+            setToast(`Add-on unavailable; playing “${youtubeFallback.title}” from YouTube.`);
+          } catch (youtubeError) {
+            setToast(`Add-on failed: ${String(error)}. YouTube fallback failed: ${String(youtubeError)}`);
+          }
+        } else {
+          setToast(`Add-on playback failed: ${String(error)}`);
+        }
       } finally {
         setNativeActionBusy(false);
       }
@@ -370,7 +420,62 @@ export default function App() {
     }
     const youtubeTrack = youtubeResults.find((item) => `youtube:${item.videoId}` === track.id);
     if (youtubeTrack) {
-      setToast("YouTube result selected. Native YouTube stream resolution is the next playback provider to integrate.");
+      if (!desktop) {
+        setToast("Open the desktop app to resolve and play YouTube audio.");
+        return;
+      }
+      setNativeActionBusy(true);
+      setToast(`Resolving “${youtubeTrack.title}”…`);
+      try {
+        await waitForPreviousSessionToStop();
+        let addonError: unknown = null;
+        if (addonBaseUrl.trim()) {
+          try {
+            const snapshot = await playLosslessAddon({
+              baseUrl: addonBaseUrl.trim(),
+              signingKey: null,
+              trackId: "",
+              title: youtubeTrack.title,
+              artist: youtubeTrack.artist || "Unknown artist",
+              album: youtubeTrack.album,
+              durationMs: youtubeTrack.durationMs,
+              quality: addonQuality,
+              atmos: addonAtmos || addonQuality === "dolby-atmos",
+            });
+            setPlayerSnapshot(snapshot);
+            setCurrent(track);
+            setProgress(0);
+            setScrubPositionMs(null);
+            scrubPositionRef.current = null;
+            setToast(`Playing “${youtubeTrack.title}” from the lossless add-on.`);
+            return;
+          } catch (error) {
+            addonError = error;
+          }
+        }
+        try {
+          const snapshot = await playYouTubeMusic({
+            videoId: youtubeTrack.videoId,
+            title: youtubeTrack.title,
+            artist: youtubeTrack.artist || "Unknown artist",
+            album: youtubeTrack.album,
+            durationMs: youtubeTrack.durationMs,
+          });
+          setPlayerSnapshot(snapshot);
+          setCurrent(track);
+          setProgress(0);
+          setScrubPositionMs(null);
+          scrubPositionRef.current = null;
+          setToast(`Playing “${youtubeTrack.title}” from YouTube.`);
+        } catch (youtubeError) {
+          const prefix = addonError ? `Add-on fallback: ${String(addonError)}. ` : "";
+          throw new Error(prefix + String(youtubeError));
+        }
+      } catch (error) {
+        setToast(`Playback failed: ${String(error)}`);
+      } finally {
+        setNativeActionBusy(false);
+      }
       return;
     }
     const localTrack = localLibraryScan?.tracks.find((item) => item.path === track.id);
@@ -642,7 +747,7 @@ export default function App() {
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Native playback engine</strong><p>{status?.playbackAvailable ? "WASAPI + Symphonia backend connected. State: " + (playerSnapshot?.state ?? "loading") + "." : "Native playback is available only in the desktop runtime."}</p><p>{engineStatus?.pauseResumeAvailable ? "Pause and resume available." : "Pause/resume integration is still in progress."} {engineStatus?.positionReportingAvailable ? "Position reporting available." : "Position reporting is not connected yet."}</p></div><span className={"status-tag " + (status?.playbackAvailable ? "status-tag--ready" : "")}>{status?.playbackAvailable ? "CONNECTED" : "PREVIEW"}</span></div>
           <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="text-button" onClick={browseLocalFile} disabled={!desktop || nativeActionBusy}>Browse…</button><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
-          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Optional lossless add-on</strong><p>Configure a compatible add-on endpoint. Its search results merge into Search; stream resolution is available, while network playback is still being integrated. The signing key below stays in memory only and is never saved to browser storage.</p><input className="native-path-input" value={addonBaseUrl} onChange={(event) => setAddonBaseUrl(event.target.value)} placeholder="https://your-addon.example" aria-label="Lossless add-on base URL" disabled={!desktop || addonHealthBusy}/><div className="native-playback-actions"><button className="primary-button" onClick={async () => { setAddonHealthBusy(true); setAddonHealth(""); try { const health = await checkLosslessAddon(addonBaseUrl.trim(), addonSigningKey.trim() || null); setAddonHealth(`${health.connected ? "Connected" : "Connection failed"}: ${health.message}`); } catch (error) { setAddonHealth(`Connection failed: ${String(error)}`); } finally { setAddonHealthBusy(false); } }} disabled={!desktop || addonHealthBusy || !addonBaseUrl.trim()}>{addonHealthBusy ? " Checking…" : " Check connection"}</button><select className="native-path-input" value={addonQuality} onChange={(event) => setAddonQuality(event.target.value as AddonQuality)} aria-label="Add-on quality preference" disabled={!desktop}><option value="dolby-atmos">Dolby Atmos</option><option value="24-192">24-bit / 192 kHz</option><option value="24-96">24-bit / 96 kHz</option><option value="24-48">24-bit / 48 kHz</option><option value="24-44.1">24-bit / 44.1 kHz</option><option value="16-44.1">16-bit / 44.1 kHz</option><option value="mp3-320">MP3 320 kbps</option><option value="data-saver">Data saver</option><option value="youtube-only">YouTube only</option></select><label className="inline-addon-toggle"><input type="checkbox" checked={addonAtmos} onChange={(event) => setAddonAtmos(event.target.checked)} disabled={!desktop}/> Prefer Atmos when available</label></div><input className="native-path-input" type="password" value={addonSigningKey} onChange={(event) => setAddonSigningKey(event.target.value)} placeholder="Optional signing key (memory only)" aria-label="Optional lossless add-on signing key" autoComplete="off" disabled={!desktop}/>{addonHealth && <p className={addonHealth.startsWith("Connection failed:") ? "inline-error" : "sample-disclaimer"} role="status">{addonHealth}</p>}{addonSearchError && <p className="inline-error" role="status">{addonSearchError}</p>}</div></div>
+          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Optional lossless add-on</strong><p>Configure a compatible add-on endpoint. Its search results merge into Search and matched tracks can be played through the native audio engine. Requests work without a signing secret; DASH manifests are materialized to disk before playback.</p><input className="native-path-input" value={addonBaseUrl} onChange={(event) => setAddonBaseUrl(event.target.value)} placeholder="https://your-addon.example" aria-label="Lossless add-on base URL" disabled={!desktop || addonHealthBusy}/><div className="native-playback-actions"><button className="primary-button" onClick={async () => { setAddonHealthBusy(true); setAddonHealth(""); try { const health = await checkLosslessAddon(addonBaseUrl.trim(), null); setAddonHealth(`${health.connected ? "Connected" : "Connection failed"}: ${health.message}`); } catch (error) { setAddonHealth(`Connection failed: ${String(error)}`); } finally { setAddonHealthBusy(false); } }} disabled={!desktop || addonHealthBusy || !addonBaseUrl.trim()}>{addonHealthBusy ? " Checking…" : " Check connection"}</button><select className="native-path-input" value={addonQuality} onChange={(event) => setAddonQuality(event.target.value as AddonQuality)} aria-label="Add-on quality preference" disabled={!desktop}><option value="dolby-atmos">Dolby Atmos</option><option value="24-192">24-bit / 192 kHz</option><option value="24-96">24-bit / 96 kHz</option><option value="24-48">24-bit / 48 kHz</option><option value="24-44.1">24-bit / 44.1 kHz</option><option value="16-44.1">16-bit / 44.1 kHz</option><option value="mp3-320">MP3 320 kbps</option><option value="data-saver">Data saver</option><option value="youtube-only">YouTube only</option></select><label className="inline-addon-toggle"><input type="checkbox" checked={addonAtmos} onChange={(event) => setAddonAtmos(event.target.checked)} disabled={!desktop}/> Prefer Atmos when available</label></div>{addonHealth && <p className={addonHealth.startsWith("Connection failed:") ? "inline-error" : "sample-disclaimer"} role="status">{addonHealth}</p>}{addonSearchError && <p className="inline-error" role="status">{addonSearchError}</p>}</div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
           {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
         </section> : <>
@@ -677,7 +782,7 @@ export default function App() {
               </div>)}
               {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name={activeNav === "Your library" ? "library" : "search"} size={22}/></div><strong>{activeNav === "Your library" ? (localLibraryScan ? "No playable files found" : "Your library is waiting") : activeNav === "Search" && desktop && (youtubeSearchBusy || addonSearchBusy) ? "Searching music providers…" : activeNav === "Search" && desktop && (youtubeSearchError || addonSearchError) ? "Music search failed" : activeNav === "Search" && desktop && query.trim().length >= 2 ? "No music provider matches" : "Nothing in this corner yet"}</strong><p>{activeNav === "Your library" ? (localLibraryScan ? "Try scanning a different folder or check the supported file types." : "Enter a music folder above and scan it to find real local tracks.") : activeNav === "Search" && desktop && (youtubeSearchError || addonSearchError) ? (youtubeSearchError || addonSearchError) : "Try another title, artist, or album."}</p>{activeNav !== "Your library" && <button className="text-button" onClick={() => setQuery("")}>Clear search</button>}{activeNav === "Your library" && !localLibraryScan && <button className="text-button" onClick={() => void scanLibrary()}>Scan folder</button>}</div>}
             </div>
-            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>{activeNav === "Your library" ? "Local file metadata is read from the selected folder. Track titles currently use filenames; embedded tag reading is not implemented yet." : activeNav === "Search" && desktop && query.trim().length >= 2 ? "YouTube and add-on results are real metadata. Add-on streams can be resolved, but native network playback is not connected yet." : localLibraryScan && (activeNav === "Search" || activeNav === "Liked songs") ? "This list may include scanned local files and illustrative demo entries; only scanned local files can play." : "Sample tracks and artwork are illustrative. They are not bundled audio and cannot be played."}</span></div>
+            <div className="sample-disclaimer"><Icon name="spark" size={14}/><span>{activeNav === "Your library" ? "Local file metadata is read from the selected folder. Track titles currently use filenames; embedded tag reading is not implemented yet." : activeNav === "Search" && desktop && query.trim().length >= 2 ? "YouTube and add-on results are real metadata. Add-on media is materialized and verified before native playback; live end-to-end add-on audio is not yet verified." : localLibraryScan && (activeNav === "Search" || activeNav === "Liked songs") ? "This list may include scanned local files and illustrative demo entries; only scanned local files can play." : "Sample tracks and artwork are illustrative. They are not bundled audio and cannot be played."}</span></div>
           </section>
         </>}
         <footer className="page-footer"><span>LIVE THE MOMENT<span className="footer-dot">.</span></span><span>CRAFTED FOR THE WAY YOU LISTEN</span></footer>

@@ -1,6 +1,9 @@
 pub mod addon;
+pub mod addon_cache;
 pub mod addon_client;
+pub mod addon_dash;
 pub mod addon_download;
+pub mod addon_resolver;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -15,6 +18,7 @@ const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RESULTS: usize = 50;
 const SONGS_FILTER: &str = "EgWKAQIIAWoKEAkQBRAKEAMQBA==";
 static SEARCH_GENERATION: AtomicU64 = AtomicU64::new(0);
+static PLAYER_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -25,6 +29,15 @@ pub struct YouTubeSearchResult {
     pub album: Option<String>,
     pub duration_ms: Option<u64>,
     pub thumbnail_url: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YouTubeAudioStream {
+    pub url: String,
+    pub mime_type: String,
+    pub bitrate_kbps: u32,
+    pub sample_rate_hz: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +99,37 @@ pub fn search_youtube_music(query: &str) -> Result<Vec<YouTubeSearchResult>, Sea
             "platform_unsupported",
             "http_request",
             "YouTube Music search is currently implemented for Windows only.",
+        ))
+    }
+}
+
+/// Resolve a directly-addressable YouTube audio format using native InnerTube clients.
+/// Cipher-only formats are deliberately not guessed or treated as direct media URLs.
+pub fn resolve_youtube_audio_stream(video_id: &str) -> Result<YouTubeAudioStream, SearchError> {
+    let video_id = video_id.trim();
+    if video_id.len() != 11
+        || !video_id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    {
+        return Err(SearchError::new(
+            "invalid_video_id",
+            "validate_video_id",
+            "YouTube video ID is invalid.",
+        ));
+    }
+    let generation = PLAYER_GENERATION.fetch_add(1, Ordering::AcqRel) + 1;
+    #[cfg(windows)]
+    {
+        windows_http::resolve_audio_stream(video_id, generation)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (video_id, generation);
+        Err(SearchError::new(
+            "platform_unsupported",
+            "resolve_audio",
+            "YouTube audio resolution is currently implemented for Windows only.",
         ))
     }
 }
@@ -401,6 +445,117 @@ mod windows_http {
         }
         serde_json::from_slice(&response.1)
             .map_err(|e| SearchError::new("invalid_json", "parse_response", e.to_string()))
+    }
+
+    pub(super) fn resolve_audio_stream(
+        video_id: &str,
+        generation: u64,
+    ) -> Result<super::YouTubeAudioStream, SearchError> {
+        use serde_json::json;
+        let config = web_config(generation)?;
+        let clients = [
+            ("ANDROID_VR", "1.60.20"),
+            ("TVHTML5_SIMPLY_EMBEDDED_PLAYER", "2.0"),
+            ("WEB_REMIX", config.client_version.as_str()),
+        ];
+        for (client_name, client_version) in clients {
+            ensure_current(generation)?;
+            let mut client = json!({
+                "clientName": client_name,
+                "clientVersion": client_version,
+                "hl": "en",
+                "gl": "US",
+                "userAgent": WEB_USER_AGENT
+            });
+            if let Some(visitor_data) = config.visitor_data.as_deref() {
+                client["visitorData"] = json!(visitor_data);
+            }
+            if client_name == "ANDROID_VR" {
+                client["androidSdkVersion"] = json!(30);
+                client["osName"] = json!("Android");
+                client["osVersion"] = json!("11");
+            }
+            let payload = json!({
+                "videoId": video_id,
+                "context": { "client": client },
+                "contentCheckOk": true,
+                "racyCheckOk": true
+            });
+            let body = serde_json::to_vec(&payload).map_err(|error| {
+                SearchError::new(
+                    "request_encode_failed",
+                    "encode_player_request",
+                    error.to_string(),
+                )
+            })?;
+            let path = format!(
+                "/youtubei/v1/player?key={}&prettyPrint=false",
+                config.api_key
+            );
+            let response = match http_request("POST", &path, Some(&body), generation) {
+                Ok(response) if response.0 == 200 => response,
+                _ => continue,
+            };
+            let root: Value = match serde_json::from_slice(&response.1) {
+                Ok(value) => value,
+                Err(_) => continue,
+            };
+            let status = root
+                .pointer("/playabilityStatus/status")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if status != "OK" {
+                continue;
+            }
+            let Some(formats) = root
+                .pointer("/streamingData/adaptiveFormats")
+                .and_then(Value::as_array)
+            else {
+                continue;
+            };
+            let mut choices = formats
+                .iter()
+                .filter_map(|format| {
+                    let mime = format.get("mimeType")?.as_str()?;
+                    if !mime.starts_with("audio/") {
+                        return None;
+                    }
+                    let url = format.get("url")?.as_str()?.trim();
+                    if !(url.starts_with("https://") || url.starts_with("http://")) {
+                        return None;
+                    }
+                    let bitrate = format.get("bitrate").and_then(Value::as_u64).unwrap_or(0);
+                    let sample_rate = format
+                        .get("audioSampleRate")
+                        .and_then(Value::as_str)
+                        .and_then(|v| v.parse::<u32>().ok());
+                    let opus = mime.to_ascii_lowercase().contains("opus");
+                    Some((
+                        opus,
+                        bitrate,
+                        super::YouTubeAudioStream {
+                            url: url.to_owned(),
+                            mime_type: mime.to_owned(),
+                            bitrate_kbps: (bitrate / 1000).min(u32::MAX as u64) as u32,
+                            sample_rate_hz: sample_rate,
+                        },
+                    ))
+                })
+                .collect::<Vec<_>>();
+            // The legacy player prefers Opus, then the highest-bitrate direct audio
+            // representation. Do not select video-containing muxed formats.
+            choices.sort_by_key(|(opus, bitrate, _)| {
+                (std::cmp::Reverse(*opus), std::cmp::Reverse(*bitrate))
+            });
+            if let Some((_, _, stream)) = choices.into_iter().next() {
+                return Ok(stream);
+            }
+        }
+        Err(SearchError::new(
+            "no_direct_audio_format",
+            "resolve_audio",
+            "YouTube did not expose a directly playable audio URL. Ciphered formats require the legacy signature decipher path, which is not ported yet.",
+        ))
     }
 
     fn http_request(

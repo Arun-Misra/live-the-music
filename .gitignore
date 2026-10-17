@@ -5,3 +5,4 @@ apps/desktop/src-tauri/gen/
 crates/player-core/Cargo.lock
 **/*.tsbuildinfo
 *.flac
+.backups

@@ -226,6 +226,19 @@ export async function playLosslessAddon(request: PlayLosslessAddonRequest): Prom
   return invoke<PlaybackSnapshot>("play_lossless_addon", request);
 }
 
+export type PlayYouTubeMusicRequest = {
+  videoId: string;
+  title: string;
+  artist: string;
+  album?: string | null;
+  durationMs?: number | null;
+};
+
+export async function playYouTubeMusic(request: PlayYouTubeMusicRequest): Promise<PlaybackSnapshot> {
+  if (!isTauri()) throw new Error("Native YouTube playback is available only in the desktop app.");
+  return invoke<PlaybackSnapshot>("play_youtube_music", request);
+}
+
 export async function cancelYouTubeSearch(): Promise<void> {
   if (!isTauri()) return;
   await invoke<void>("cancel_youtube_search");

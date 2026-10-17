@@ -1,6 +1,7 @@
 use crate::addon::{
     AddonError, AddonIntent, AddonManifest, AddonQuality, AddonStream, AddonTrack, parse_manifest,
     parse_search_response, parse_stream_response, signed_headers, split_http_url,
+    token_from_addon_url,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -131,13 +132,27 @@ impl AddonClient {
             .map_err(|_| AddonError::Transport("System clock is before UNIX epoch.".into()))?
             .as_secs()
             .to_string();
-        signed_headers(
+        let mut headers = signed_headers(
             self.signing_key.as_deref(),
             &timestamp,
             "GET",
             media_url,
             intent,
-        )
+        )?;
+        // The legacy client only sends intent/signature headers to the add-on's
+        // scoped /a/{token} media route. CDN media gets a User-Agent only.
+        if token_from_addon_url(media_url)?.is_none() {
+            headers.clear();
+        }
+        headers.push((
+            "User-Agent".into(),
+            match intent {
+                AddonIntent::Stream => "LastWave-Player/1.0",
+                AddonIntent::Download => "LastWave-Downloader/1.0",
+            }
+            .into(),
+        ));
+        Ok(headers)
     }
 
     /// Downloads a progressive media URL to the app's temporary cache while streaming
@@ -250,7 +265,7 @@ fn media_extension(format: Option<&str>, url: &str) -> &'static str {
     }
 }
 
-fn normalize_base_url(input: &str) -> Result<String, AddonError> {
+pub fn normalize_base_url(input: &str) -> Result<String, AddonError> {
     let mut base = input.trim().trim_end_matches('/').to_owned();
     if base.is_empty() {
         return Err(AddonError::InvalidUrl);
@@ -501,6 +516,37 @@ mod tests {
                 .api_signature_headers("https://addon.example/a/account-token/manifest.json")
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn media_headers_match_legacy_host_rules_without_a_secret() {
+        let client = AddonClient::new("https://addon.example/a/token", None).unwrap();
+        let scoped = client
+            .media_headers("https://addon.example/a/token/media", AddonIntent::Stream)
+            .unwrap();
+        assert!(
+            scoped
+                .iter()
+                .any(|(name, value)| name == "X-LW-Intent" && value == "stream")
+        );
+        assert!(
+            scoped
+                .iter()
+                .any(|(name, value)| name == "User-Agent" && value == "LastWave-Player/1.0")
+        );
+        assert!(!scoped.iter().any(|(name, _)| name == "X-LW-Sign"));
+
+        let cdn = client
+            .media_headers("https://cdn.example/audio.mp3", AddonIntent::Stream)
+            .unwrap();
+        assert!(
+            cdn.iter()
+                .any(|(name, value)| name == "User-Agent" && value == "LastWave-Player/1.0")
+        );
+        assert!(
+            cdn.iter()
+                .all(|(name, _)| name != "X-LW-Intent" && name != "X-LW-Sign")
         );
     }
 
