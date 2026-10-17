@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { demoTracks, type Track } from "./lib/demo";
 import { getDesktopStatus, getPlayerSnapshot, isDesktopRuntime, type DesktopStatus, type PlaybackSnapshot } from "./lib/desktop";
 
-type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones";
+type IconName = "home" | "search" | "library" | "heart" | "radio" | "plus" | "more" | "play" | "pause" | "next" | "previous" | "shuffle" | "repeat" | "volume" | "devices" | "clock" | "arrow" | "chevron" | "settings" | "spark" | "headphones" | "queue";
 
 function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -27,6 +27,7 @@ function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
     settings: <><circle cx="12" cy="12" r="3"/><path d="m19 13 2 1-2 4-2-1-2 1v2h-5v-2l-2-1-2 1-2-4 2-1v-2l-2-1 2-4 2 1 2-1V4h5v2l2 1 2-1 2 4-2 1z" transform="translate(1 0) scale(.92)"/></>,
     spark: <><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9z"/></>,
     headphones: <><path d="M4 13v-2a8 8 0 0 1 16 0v2"/><rect x="3" y="12" width="4" height="7" rx="2"/><rect x="17" y="12" width="4" height="7" rx="2"/></>,
+    queue: <><path d="M4 6h16M4 12h16M4 18h10"/><path d="m17 16 3 2-3 2"/></>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
@@ -50,6 +51,8 @@ export default function App() {
   const [progress, setProgress] = useState(29);
   const [volume, setVolume] = useState(72);
   const [toast, setToast] = useState("");
+  const [queue, setQueue] = useState<Track[]>([]);
+  const [queueOpen, setQueueOpen] = useState(false);
 
   useEffect(() => {
     getDesktopStatus().then(setStatus).catch((error: unknown) => setStatusError(String(error)));
@@ -71,6 +74,11 @@ export default function App() {
     const term = query.trim().toLowerCase();
     return term ? base.filter((track) => (track.title + " " + track.artist + " " + track.album).toLowerCase().includes(term)) : base;
   }, [activeNav, liked, query]);
+
+  function addToQueue(track: Track) {
+    setQueue((items) => [...items, track]);
+    setToast("Added to the sample queue. Queue persistence and native playback are not connected.");
+  }
 
   function chooseTrack(track: Track) {
     setCurrent(track); setProgress(0);
@@ -142,7 +150,7 @@ export default function App() {
                 <button className="track-number track-play-cell" aria-label={"Play " + track.title} onClick={() => chooseTrack(track)}>{current.id === track.id && playing && !desktop ? <span className="playing-bars"><i/><i/><i/></span> : <><span className="track-index">{String(index+1).padStart(2,"0")}</span><span className="track-play-hover"><Icon name="play" size={15}/></span></>}</button>
                 <button className="track-title-cell" onClick={() => chooseTrack(track)}><Artwork track={track}/><span className="track-title-copy"><strong>{track.title}</strong><small>{track.artist}</small></span></button>
                 <span className="track-album">{track.album}</span><span className="track-duration">{track.duration}</span>
-                <div className="track-actions"><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
+                <div className="track-actions"><button className="queue-add-button" aria-label={"Add " + track.title + " to sample queue"} title="Add to sample queue" onClick={() => addToQueue(track)}><Icon name="plus" size={15}/></button><button className={"like-button " + (liked.includes(track.id) ? "is-liked" : "")} aria-label={liked.includes(track.id) ? "Unlike track" : "Like track"} onClick={() => setLiked((items) => items.includes(track.id) ? items.filter((id) => id !== track.id) : [...items,track.id])}><Icon name="heart" size={16}/></button><button className="icon-button icon-button--small" aria-label={"More options for " + track.title} onClick={() => setToast("Track actions will be connected with the real library.")}><Icon name="more" size={17}/></button></div>
               </div>)}
               {tracks.length === 0 && <div className="empty-state"><div className="empty-state-icon"><Icon name="search" size={22}/></div><strong>Nothing in this corner yet</strong><p>Try another title, artist, or album.</p><button className="text-button" onClick={() => setQuery("")}>Clear search</button></div>}
             </div>
@@ -158,8 +166,9 @@ export default function App() {
       <div className="player-center"><div className="player-controls"><button className="player-secondary" aria-label="Shuffle" onClick={() => previewControl("shuffle")}><Icon name="shuffle" size={17}/></button><button className="player-skip" aria-label="Previous track" onClick={() => previewControl("previous")}><Icon name="previous" size={19}/></button><button className="player-main-button" aria-label={playing ? "Pause preview" : "Play preview"} onClick={() => previewControl("toggle")} disabled={desktop}><Icon name={playing ? "pause" : "play"} size={19}/></button><button className="player-skip" aria-label="Next track" onClick={() => previewControl("next")}><Icon name="next" size={19}/></button><button className="player-secondary" aria-label="Repeat" onClick={() => previewControl("repeat")}><Icon name="repeat" size={17}/></button></div>
         <div className="progress-row"><span>{desktop ? "—:—" : playing ? "1:12" : "0:00"}</span><div className="progress-track" role="progressbar" aria-label="Demo track progress" aria-valuenow={desktop ? 0 : progress} aria-valuemin={0} aria-valuemax={100}><div className="progress-fill" style={{width: desktop ? "0%" : progress + "%"}}/><span className="progress-thumb" style={{left: desktop ? "0%" : progress + "%"}}/></div><span>{current.duration}</span></div>
       </div>
-      <div className="player-right"><span className={"audio-state " + (desktop ? "audio-state--pending" : "")}><span/>{desktop ? "Engine pending" : "Preview only"}</span><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><Icon name="volume" size={17}/><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} aria-label="Preview volume control" disabled={desktop}/></div>
+      <div className="player-right"><span className={"audio-state " + (desktop ? "audio-state--pending" : "")}><span/>{desktop ? "Engine pending" : "Preview only"}</span><button className={"player-secondary queue-toggle " + (queueOpen ? "is-active" : "")} aria-label={"Open sample queue, " + queue.length + " tracks"} aria-expanded={queueOpen} onClick={() => setQueueOpen((open) => !open)}><Icon name="queue" size={17}/>{queue.length > 0 && <span className="queue-count">{queue.length}</span>}</button><button className="player-secondary device-button" aria-label="Output devices" onClick={() => setToast("Device selection will use the native audio endpoint API.")}><Icon name="devices" size={17}/></button><Icon name="volume" size={17}/><input className="volume-slider" type="range" min="0" max="100" value={volume} onChange={(event) => setVolume(Number(event.target.value))} aria-label="Preview volume control" disabled={desktop}/></div>
     </footer>
+    {queueOpen && <aside className="queue-panel" aria-label="Sample playback queue"><div className="queue-panel-header"><div><span className="eyebrow">PREVIEW ONLY</span><h2>Up next <span>{queue.length}</span></h2></div><button className="icon-button icon-button--small" aria-label="Close queue" onClick={() => setQueueOpen(false)}>×</button></div><p className="queue-panel-note">Illustrative queue · not connected to native playback</p>{queue.length === 0 ? <div className="queue-empty"><Icon name="queue" size={22}/><strong>Your queue is clear</strong><span>Add tracks with the + button in the collection.</span></div> : <div className="queue-list">{queue.map((track, index) => <div className="queue-row" key={track.id + "-" + index}><Artwork track={track}/><div className="queue-row-copy"><strong>{track.title}</strong><span>{track.artist}</span></div><button className="queue-remove-button" aria-label={"Remove " + track.title + " from sample queue"} onClick={() => setQueue((items) => items.filter((_, itemIndex) => itemIndex !== index))}>×</button></div>)}</div>}<div className="queue-panel-footer"><button className="text-button" onClick={() => setQueue([])} disabled={queue.length === 0}>Clear queue</button><span>Sample data only</span></div></aside>}
     {toast && <div className="toast" role="status"><span className="toast-dot"/>{toast}</div>}
   </div>;
 }
