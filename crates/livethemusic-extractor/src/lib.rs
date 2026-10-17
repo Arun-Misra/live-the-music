@@ -1,3 +1,5 @@
+pub mod addon;
+
 use serde::Serialize;
 use serde_json::Value;
 use std::{
