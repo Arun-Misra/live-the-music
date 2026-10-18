@@ -1077,15 +1077,22 @@ async fn play_lossless_addon(
                 .manifest
                 .as_deref()
                 .is_some_and(|value| value.starts_with("data:application/dash+xml"));
-        let has_manifest_url = stream
-            .manifest
+        // Kotlin's locator precedence uses dataUrl before stream.url. A
+        // separate manifest URL must not override a direct media dataUrl.
+        let has_direct_data_url = stream
+            .data_url
             .as_deref()
-            .is_some_and(|value| is_http(value))
-            || stream
-                .data_url
+            .is_some_and(|value| is_http(value) && !is_mpd_url(value));
+        let has_manifest_url = !has_direct_data_url
+            && (stream
+                .manifest
                 .as_deref()
-                .is_some_and(|value| is_mpd_url(value))
-            || stream.url.as_deref().is_some_and(|value| is_mpd_url(value));
+                .is_some_and(|value| is_http(value))
+                || stream
+                    .data_url
+                    .as_deref()
+                    .is_some_and(|value| is_mpd_url(value))
+                || stream.url.as_deref().is_some_and(|value| is_mpd_url(value)));
         let has_dash_manifest = is_inline_mpd || has_manifest_url;
         let declared_dash = stream
             .format
