@@ -273,10 +273,37 @@ fn clean_for_search(value: &str) -> String {
         cleaned.truncate(index);
     }
     let lower = cleaned.to_lowercase();
-    for marker in [" feat. ", " feat ", " ft. ", " ft ", " featuring "] {
-        if let Some(index) = lower.find(marker) {
-            cleaned.truncate(index);
-            break;
+    'feature_clause: for marker in ["featuring", "feat", "ft"] {
+        let mut search_from = 0usize;
+        while let Some(relative) = lower[search_from..].find(marker) {
+            let index = search_from + relative;
+            let after_marker = index + marker.len();
+            let after_dot = if lower[after_marker..].starts_with('.') {
+                after_marker + 1
+            } else {
+                after_marker
+            };
+            let has_separator = lower[after_dot..]
+                .chars()
+                .next()
+                .is_some_and(char::is_whitespace);
+            let before = &lower[..index];
+            let prefix = before.trim_end();
+            let cut = if has_separator && (prefix.ends_with('(') || prefix.ends_with('[')) {
+                prefix.len() - 1
+            } else {
+                index
+            };
+            let has_prefix_boundary = index == 0
+                || lower[..index]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_whitespace() || ch == '(' || ch == '[');
+            if has_separator && has_prefix_boundary {
+                cleaned.truncate(cut);
+                break 'feature_clause;
+            }
+            search_from = after_marker;
         }
     }
     let trimmed_len = cleaned.trim_end().len();
@@ -881,6 +908,17 @@ mod tests {
         assert_eq!(normalize_title("Song — Artist", "Artist"), "song");
         assert_eq!(normalize_title("Artist: Song", "Artist"), "song");
         assert_eq!(normalize_title("Artist Song", "Artist"), "artist song");
+    }
+
+    #[test]
+    fn strips_feature_clauses_with_or_without_brackets_and_spaces() {
+        assert_eq!(normalize_title("Song(feat. Guest)", "Artist"), "song");
+        assert_eq!(normalize_title("Song [ft Guest]", "Artist"), "song");
+        assert_eq!(normalize_title("Song featuring Guest", "Artist"), "song");
+        assert_eq!(
+            normalize_title("Song Featuring", "Artist"),
+            "song featuring"
+        );
     }
 
     #[test]
