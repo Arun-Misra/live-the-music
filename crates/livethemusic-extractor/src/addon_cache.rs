@@ -17,12 +17,15 @@ fn cache_dir() -> PathBuf {
 
 /// Stable key independent of Rust's randomized HashMap hasher.
 fn key_name(key: &str) -> String {
-    let mut hash = 0xcbf29ce484222325_u64;
-    for byte in key.as_bytes() {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    format!("addon-{hash:016x}")
+    // Kotlin MediaCache.digest uses SHA-256 and keeps the first 40 hex chars.
+    // Keep the same deterministic key derivation across both implementations.
+    let digest = crate::addon::sha256(key.as_bytes());
+    let hex = digest
+        .iter()
+        .take(20)
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    hex
 }
 
 pub fn lookup(key: &str) -> Option<PathBuf> {
@@ -202,10 +205,18 @@ mod tests {
     use super::{key_name, sanitize_extension};
 
     #[test]
-    fn cache_key_is_stable_and_not_path_sensitive() {
-        assert_eq!(key_name("addon|123|hi_res"), key_name("addon|123|hi_res"));
-        assert_ne!(key_name("addon|123|hi_res"), key_name("addon|123|lossless"));
-        assert!(key_name("addon|123|hi_res").starts_with("addon-"));
+    fn cache_key_matches_legacy_sha256_digest() {
+        let input = "addon|123|hi_res";
+        let digest = crate::addon::sha256(input.as_bytes());
+        let expected = digest
+            .iter()
+            .take(20)
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(key_name(input), expected);
+        assert_eq!(key_name(input).len(), 40);
+        assert_eq!(key_name(input), key_name(input));
+        assert_ne!(key_name(input), key_name("addon|123|lossless"));
     }
 
     #[test]
