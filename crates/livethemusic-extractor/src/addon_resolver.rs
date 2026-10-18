@@ -327,7 +327,26 @@ fn clean_for_search(value: &str) -> String {
                     || trimmed_label.contains("film")
                     || trimmed_label.starts_with("from \"")
                     || trimmed_label.starts_with("from “"));
+            let display_prefixes = ["", "official ", "music ", "official music "];
+            let display_suffixes = [
+                "audio",
+                "video",
+                "lyrics",
+                "lyric",
+                "lyric video",
+                "visualizer",
+                "hd",
+                "4k",
+                "mv",
+                "full song",
+                "full audio",
+            ];
             let is_display = display_labels.iter().any(|v| trimmed_label == *v)
+                || display_prefixes.iter().any(|prefix| {
+                    display_suffixes
+                        .iter()
+                        .any(|suffix| trimmed_label == format!("{prefix}{suffix}"))
+                })
                 || trimmed_label.starts_with("prod")
                 || quoted_soundtrack_suffix;
             if !is_display {
@@ -841,6 +860,17 @@ mod tests {
         assert_eq!(normalize_title("Song — Artist", "Artist"), "song");
         assert_eq!(normalize_title("Artist: Song", "Artist"), "song");
         assert_eq!(normalize_title("Artist Song", "Artist"), "artist song");
+    }
+
+    #[test]
+    fn strips_kotlin_bracketed_display_noise_combinations() {
+        assert_eq!(
+            normalize_title("Song (Official Music Video)", "Artist"),
+            "song"
+        );
+        assert_eq!(normalize_title("Song [Lyric]", "Artist"), "song");
+        assert_eq!(normalize_title("Song (HD)", "Artist"), "song");
+        assert_eq!(normalize_title("Song (Live)", "Artist"), "song live");
     }
 
     #[test]
