@@ -1197,39 +1197,29 @@ async fn play_lossless_addon(
             return Err("Progressive add-on session was not registered.".to_owned());
         };
         let partial_path = completion.partial_path();
-        let mut available = completion.available_bytes();
-        let mut probed = None;
-        let mut last_probe_error = "the initial media bytes were not probeable".to_owned();
-        // Probe the first real media bytes before playback so dishonest codec/quality
-        // metadata cannot silently turn a lossless selection into the wrong format.
-        for _ in 0..10 {
+        // Kotlin starts playback from the growing stream without waiting for a
+        // complete probe. Probe opportunistically, but defer validation to the
+        // completion monitor if the first media bytes are not yet self-describing.
+        let (mut probed, mut last_probe_error) =
             match livethemusic_audio_engine::probe_local_file(&partial_path) {
-                Ok(metadata) => {
-                    probed = Some(metadata);
-                    break;
-                }
-                Err(error) => {
-                    last_probe_error = error;
-                    if completion.is_finished() {
-                        break;
-                    }
-                    available =
-                        completion.wait_for_progress(available, std::time::Duration::from_secs(2));
+                Ok(metadata) => (Some(metadata), String::new()),
+                Err(error) => (None, error),
+            };
+        if probed.is_none() && completion.is_finished() {
+            if let Ok(path) = completion.wait() {
+                match livethemusic_audio_engine::probe_local_file(&path) {
+                    Ok(metadata) => probed = Some(metadata),
+                    Err(error) => last_probe_error = error,
                 }
             }
         }
         if probed.is_none() && completion.is_finished() {
-            if let Ok(path) = completion.wait() {
-                probed = livethemusic_audio_engine::probe_local_file(&path).ok();
-            }
-        }
-        let Some(probed) = probed else {
             completion.mark_verification_done();
             livethemusic_extractor::addon_dash::stop_progressive_dash();
             return Err(format!(
-                "The add-on stream could not be verified before playback: {last_probe_error}"
+                "The completed add-on stream could not be verified: {last_probe_error}"
             ));
-        };
+        }
 
         let requested_quality = match parse_addon_quality(requested_quality.clone()) {
             Ok(quality) => quality,
@@ -1239,33 +1229,35 @@ async fn play_lossless_addon(
                 return Err(error);
             }
         };
-        if let Some(reason) = addon_quality_violation(
-            requested_quality,
-            &probed.codec,
-            probed.sample_rate_hz,
-            probed.bits_per_sample,
-        ) {
-            completion.mark_verification_done();
-            livethemusic_extractor::addon_dash::stop_progressive_dash();
-            return Err(format!(
-                "The progressive add-on media does not meet the selected quality: {reason}"
-            ));
-        }
-
         let declared_codec = declared_stream
             .as_ref()
             .and_then(addon_declared_codec)
             .unwrap_or("unknown codec");
-        if let (Some(declared), Some(actual)) = (
-            addon_codec_family(declared_codec),
-            addon_codec_family(&probed.codec),
-        ) {
-            if declared != actual {
+        if let Some(probed) = probed.as_ref() {
+            if let Some(reason) = addon_quality_violation(
+                requested_quality,
+                &probed.codec,
+                probed.sample_rate_hz,
+                probed.bits_per_sample,
+            ) {
                 completion.mark_verification_done();
                 livethemusic_extractor::addon_dash::stop_progressive_dash();
                 return Err(format!(
-                    "Add-on media mismatch: the server declared {declared}, but the first downloaded media bytes are {actual}. Refusing to play the wrong format as the selected quality."
+                    "The progressive add-on media does not meet the selected quality: {reason}"
                 ));
+            }
+
+            if let (Some(declared), Some(actual)) = (
+                addon_codec_family(declared_codec),
+                addon_codec_family(&probed.codec),
+            ) {
+                if declared != actual {
+                    completion.mark_verification_done();
+                    livethemusic_extractor::addon_dash::stop_progressive_dash();
+                    return Err(format!(
+                        "Add-on media mismatch: the server declared {declared}, but the first downloaded media bytes are {actual}. Refusing to play the wrong format as the selected quality."
+                    ));
+                }
             }
         }
 
@@ -1320,7 +1312,10 @@ async fn play_lossless_addon(
             title,
             artist,
             album,
-            duration_ms: probed.duration_ms.or(duration_ms),
+            duration_ms: probed
+                .as_ref()
+                .and_then(|metadata| metadata.duration_ms)
+                .or(duration_ms),
         });
         let request = LocalTrackRequest {
             session_id,
