@@ -614,33 +614,31 @@ fn split_artists(value: &str) -> Vec<String> {
 fn language_tokens(value: &str) -> HashSet<String> {
     const LANGUAGES: &[&str] = &[
         "telugu",
-        "hindi",
         "tamil",
-        "odia",
-        "oriya",
+        "hindi",
         "kannada",
         "malayalam",
+        "punjabi",
         "marathi",
         "gujarati",
+        "bengali",
+        "bhojpuri",
+        "odia",
+        "oriya",
+        "assamese",
         "urdu",
+        "sanskrit",
         "english",
-        "japanese",
-        "korean",
         "spanish",
         "french",
-        "arabic",
-        "punjabi",
-        "bengali",
-        "assamese",
-        "sanskrit",
-        "thai",
-        "vietnamese",
-        "portuguese",
         "german",
         "italian",
-        "russian",
-        "mandarin",
-        "cantonese",
+        "portuguese",
+        "japanese",
+        "korean",
+        "chinese",
+        "arabic",
+        "turkish",
     ];
     normalize_text(value)
         .split_whitespace()
@@ -829,6 +827,15 @@ mod tests {
     fn exact_title_without_exact_primary_artist_uses_eight_second_duration_tolerance() {
         let item = track("Song", "Artist", Some(212.0), None);
         assert!(verified_match_score(&item, "Song", "The Artist", Some(202), None).is_none());
+    }
+
+    #[test]
+    fn language_tokens_match_kotlin_supported_language_list() {
+        assert!(super::language_tokens("Song Bhojpuri").contains("bhojpuri"));
+        assert!(super::language_tokens("Song Turkish").contains("turkish"));
+        assert!(super::language_tokens("Song Chinese").contains("chinese"));
+        assert!(!super::language_tokens("Song Mandarin").contains("mandarin"));
+        assert!(!super::language_tokens("Song Vietnamese").contains("vietnamese"));
     }
 
     #[test]
