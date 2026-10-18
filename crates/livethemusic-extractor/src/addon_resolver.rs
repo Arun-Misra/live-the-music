@@ -162,6 +162,7 @@ fn verified_match_score(
     let fuzzy = artist_exact && distance <= max_fuzz;
     let descriptor = artist_exact
         && target_title.encode_utf16().count() >= 4
+        && candidate_title.encode_utf16().count() >= 4
         && (candidate_title.starts_with(&target_title)
             || target_title.starts_with(&candidate_title))
         && {
@@ -278,10 +279,17 @@ fn clean_for_search(value: &str) -> String {
             break;
         }
     }
-    let lower = cleaned.to_lowercase();
-    if lower.trim_end().ends_with(" topic") {
-        if let Some(index) = lower.rfind(" topic") {
-            cleaned.truncate(index);
+    let trimmed_len = cleaned.trim_end().len();
+    let lower = cleaned[..trimmed_len].to_lowercase();
+    if lower.ends_with(" topic") {
+        cleaned.truncate(trimmed_len - " topic".len());
+    } else {
+        for dash in ["-", "–", "—"] {
+            let suffix = format!("{dash}topic");
+            if lower.ends_with(&suffix) {
+                cleaned.truncate(trimmed_len - suffix.len());
+                break;
+            }
         }
     }
 
@@ -801,6 +809,12 @@ mod tests {
     }
 
     #[test]
+    fn descriptor_match_requires_both_titles_to_be_at_least_four_utf16_units() {
+        let item = track("abc", "Artist", None, None);
+        assert!(verified_match_score(&item, "abc song", "Artist", None, None).is_none());
+    }
+
+    #[test]
     fn rejects_wrong_artist_even_when_title_matches() {
         let item = track("Cure For Me", "Another Artist", Some(202.0), None);
         assert!(verified_match_score(&item, "Cure For Me", "AURORA", Some(202), None).is_none());
@@ -894,6 +908,13 @@ mod tests {
             super::normalize_title("Song (prod. by Example)", "Artist"),
             "song"
         );
+    }
+
+    #[test]
+    fn strips_topic_suffixes_with_all_kotlin_dash_forms() {
+        assert_eq!(normalize_title("Song-Topic", "Artist"), "song");
+        assert_eq!(normalize_title("Song–Topic", "Artist"), "song");
+        assert_eq!(normalize_title("Song—Topic", "Artist"), "song");
     }
 
     #[test]
