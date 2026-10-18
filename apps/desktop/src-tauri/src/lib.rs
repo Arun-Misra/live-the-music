@@ -758,15 +758,24 @@ fn select_addon_candidate_for_tier<'a>(
 }
 
 fn addon_stream_has_locator(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
+    let has_manifest_locator = stream.manifest.as_deref().is_some_and(|value| {
+        let value = value.trim();
+        value.starts_with("http://")
+            || value.starts_with("https://")
+            || value.starts_with("<MPD")
+            || value
+                .to_ascii_lowercase()
+                .starts_with("data:application/dash+xml")
+    });
     [
         stream.data_url.as_deref(),
         stream.manifest_xml.as_deref(),
         stream.url.as_deref(),
-        stream.manifest.as_deref(),
     ]
     .into_iter()
     .flatten()
     .any(|value| !value.trim().is_empty())
+        || has_manifest_locator
 }
 
 fn addon_stream_is_atmos(stream: &livethemusic_extractor::addon::AddonStream) -> bool {
@@ -1699,7 +1708,25 @@ mod tests {
         addon_stream_is_decoy, addon_stream_matches_tier, addon_stream_tier_ladder,
         is_supported_audio_file, select_addon_candidate_for_tier,
     };
+    use livethemusic_extractor::addon::AddonStream;
     use std::path::Path;
+
+    fn empty_addon_stream() -> AddonStream {
+        AddonStream {
+            url: None,
+            data_url: None,
+            format: None,
+            codec: None,
+            quality: None,
+            sample_rate: None,
+            bit_depth: None,
+            bitrate: None,
+            manifest: None,
+            manifest_xml: None,
+            audio_mode: None,
+            encrypted: None,
+        }
+    }
 
     #[test]
     fn decoy_stream_detection_checks_the_selected_url_and_stream_url() {
@@ -1776,6 +1803,21 @@ mod tests {
         };
         assert!(!addon_stream_is_atmos(&spatial));
         assert!(addon_stream_matches_tier(&spatial, false));
+    }
+
+    #[test]
+    fn default_manifest_kind_is_not_mistaken_for_a_playable_locator() {
+        let manifest_kind_only = AddonStream {
+            manifest: Some("dash".into()),
+            ..empty_addon_stream()
+        };
+        assert!(!addon_stream_has_locator(&manifest_kind_only));
+
+        let remote_manifest = AddonStream {
+            manifest: Some("https://cdn.example/audio.mpd".into()),
+            ..empty_addon_stream()
+        };
+        assert!(addon_stream_has_locator(&remote_manifest));
     }
 
     #[test]
