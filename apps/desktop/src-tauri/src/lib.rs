@@ -793,22 +793,18 @@ fn addon_stream_is_atmos(stream: &livethemusic_extractor::addon::AddonStream) ->
         .iter()
         .any(|marker| value.contains(marker))
     });
+    // Kotlin only inspects manifest contents when the value is inline XML or a
+    // DASH data URL. Searching arbitrary remote URLs for "joc"/"atmos" creates
+    // false positives when a CDN path or query happens to contain those words.
     metadata_marks_atmos
         || [
             stream.data_url.as_deref(),
             stream.manifest.as_deref(),
             stream.manifest_xml.as_deref(),
-            stream.url.as_deref(),
         ]
         .into_iter()
         .flatten()
-        .any(|value| {
-            let lowered = value.to_ascii_lowercase();
-            lowered.contains("dolby-atmos")
-                || lowered.contains("dolby_atmos")
-                || lowered.contains("joc")
-                || livethemusic_extractor::addon_dash::manifest_is_atmos_stream(value)
-        })
+        .any(livethemusic_extractor::addon_dash::manifest_is_atmos_stream)
 }
 
 fn addon_stream_matches_tier(
@@ -1751,6 +1747,14 @@ mod tests {
             encrypted: None,
         };
         assert!(!addon_stream_is_atmos(&stereo));
+
+        // Remote URLs are not manifest contents: Kotlin does not infer Atmos
+        // from an arbitrary CDN path/query containing these marker strings.
+        let marker_in_cdn_url = AddonStream {
+            url: Some("https://cdn.example/audio-joc-atmos.flac?source=spatial".into()),
+            ..stereo.clone()
+        };
+        assert!(!addon_stream_is_atmos(&marker_in_cdn_url));
 
         let ac3 = AddonStream {
             codec: Some("ac-3".into()),
