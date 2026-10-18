@@ -849,10 +849,7 @@ fn addon_stream_is_decoy(stream: &livethemusic_extractor::addon::AddonStream) ->
                 .as_deref()
                 .filter(|value| !value.trim().is_empty())
         });
-    is_decoy(raw_url)
-        || is_decoy(stream.url.as_deref())
-        || is_decoy(stream.manifest.as_deref())
-        || is_decoy(stream.manifest_xml.as_deref())
+    is_decoy(raw_url) || is_decoy(stream.url.as_deref())
 }
 
 fn addon_initial_stream_tier(
