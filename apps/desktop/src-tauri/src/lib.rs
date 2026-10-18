@@ -1750,6 +1750,13 @@ mod tests {
             ..decoy
         };
         assert!(!addon_stream_is_decoy(&real));
+
+        let ignored_manifest_decoy = AddonStream {
+            data_url: Some("https://cdn.example/song.flac".into()),
+            manifest: Some("https://pranks-cdn.example/unused.mpd".into()),
+            ..empty_addon_stream()
+        };
+        assert!(!addon_stream_is_decoy(&ignored_manifest_decoy));
     }
 
     #[test]
