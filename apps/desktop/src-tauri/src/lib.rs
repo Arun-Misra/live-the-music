@@ -406,6 +406,14 @@ async fn play_youtube_music(
         album,
         duration_ms: probed.duration_ms.or(duration_ms),
     });
+    append_playback_diagnostic(
+        "addon-audio",
+        &format!(
+            "queueing session={} path={} output_mode=PreferExclusive",
+            session_id,
+            downloaded_path.display()
+        ),
+    );
     let request = LocalTrackRequest {
         session_id,
         path: downloaded_path,
@@ -429,13 +437,17 @@ async fn play_youtube_music(
 }
 
 #[tauri::command]
-fn check_lossless_addon(
+async fn check_lossless_addon(
     base_url: String,
     signing_key: Option<String>,
 ) -> Result<livethemusic_extractor::addon::AddonHealth, String> {
-    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
-        .map_err(|error| error.to_string())?;
-    Ok(client.health())
+    tauri::async_runtime::spawn_blocking(move || {
+        let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+            .map_err(|error| error.to_string())?;
+        Ok(client.health())
+    })
+    .await
+    .map_err(|error| format!("Add-on health-check worker failed: {error}"))?
 }
 
 fn parse_addon_quality(
@@ -457,19 +469,23 @@ fn parse_addon_quality(
 }
 
 #[tauri::command]
-fn search_lossless_addon(
+async fn search_lossless_addon(
     base_url: String,
     signing_key: Option<String>,
     query: String,
     quality: Option<String>,
     atmos: Option<bool>,
 ) -> Result<Vec<livethemusic_extractor::addon::AddonTrack>, String> {
-    let quality = parse_addon_quality(quality)?;
-    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
-        .map_err(|error| error.to_string())?;
-    client
-        .search(&query, quality, atmos.unwrap_or(false))
-        .map_err(|error| error.to_string())
+    tauri::async_runtime::spawn_blocking(move || {
+        let quality = parse_addon_quality(quality)?;
+        let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+            .map_err(|error| error.to_string())?;
+        client
+            .search(&query, quality, atmos.unwrap_or(false))
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| format!("Add-on search worker failed: {error}"))?
 }
 
 #[derive(Debug, Serialize)]
@@ -487,69 +503,70 @@ struct AddonResolvedStream {
 }
 
 #[tauri::command]
-fn resolve_lossless_addon_stream(
+async fn resolve_lossless_addon_stream(
     base_url: String,
     signing_key: Option<String>,
     track_id: String,
     quality: Option<String>,
     atmos: Option<bool>,
 ) -> Result<AddonResolvedStream, String> {
-    use livethemusic_extractor::addon::AddonQuality;
+    tauri::async_runtime::spawn_blocking(move || {
+        use livethemusic_extractor::addon::AddonQuality;
 
-    let quality = parse_addon_quality(quality)?;
-    if quality == AddonQuality::YoutubeOnly {
-        return Err("YouTube-only quality skips the lossless add-on.".to_owned());
-    }
-    let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
-        .map_err(|error| error.to_string())?;
-    let prefer_atmos = atmos.unwrap_or(false) || quality == AddonQuality::DolbyAtmos;
-    let initial_tier = addon_initial_stream_tier(quality);
-    let mut last_unusable = None;
+        let quality = parse_addon_quality(quality)?;
+        if quality == AddonQuality::YoutubeOnly {
+            return Err("YouTube-only quality skips the lossless add-on.".to_owned());
+        }
+        let client = livethemusic_extractor::addon_client::AddonClient::new(&base_url, signing_key)
+            .map_err(|error| error.to_string())?;
+        let prefer_atmos = atmos.unwrap_or(false) || quality == AddonQuality::DolbyAtmos;
+        let initial_tier = addon_initial_stream_tier(quality);
+        let mut last_unusable = None;
 
-    // Match LosslessResolver.resolveFromAddon: keep asking the quality ladder only
-    // when a response is unusable. A valid downgraded stream is accepted immediately.
-    for tier in addon_stream_tier_ladder(initial_tier, prefer_atmos) {
-        let tier_atmos = tier == AddonQuality::DolbyAtmos;
-        let stream = match client.stream(&track_id, tier, tier_atmos) {
-            Ok(stream) => stream,
-            Err(error) => {
+        // Match LosslessResolver.resolveFromAddon: keep asking the quality ladder only
+        // when a response is unusable. A valid downgraded stream is accepted immediately.
+        for tier in addon_stream_tier_ladder(initial_tier, prefer_atmos) {
+            let tier_atmos = tier == AddonQuality::DolbyAtmos;
+            let stream = match client.stream(&track_id, tier, tier_atmos) {
+                Ok(stream) => stream,
+                Err(error) => {
+                    last_unusable = Some(format!(
+                        "{} tier failed: {error}",
+                        tier.as_stream_query_value()
+                    ));
+                    continue;
+                }
+            };
+
+            if stream.encrypted.unwrap_or(false) {
+                last_unusable = Some(
+                    "The add-on returned an encrypted stream; native playback cannot decode it."
+                        .to_owned(),
+                );
+                continue;
+            }
+            if addon_stream_is_decoy(&stream) {
+                last_unusable = Some(
+                    "The add-on returned a known decoy media URL; refusing to use it.".to_owned(),
+                );
+                continue;
+            }
+            if !addon_stream_matches_tier(&stream, tier_atmos) {
                 last_unusable = Some(format!(
-                    "{} tier failed: {error}",
+                    "The add-on returned Atmos audio for the stereo {} tier.",
                     tier.as_stream_query_value()
                 ));
                 continue;
             }
-        };
+            if !addon_stream_has_locator(&stream) {
+                last_unusable = Some(format!(
+                    "The add-on returned no playable URL or DASH manifest at the {} tier.",
+                    tier.as_stream_query_value()
+                ));
+                continue;
+            }
 
-        if stream.encrypted.unwrap_or(false) {
-            last_unusable = Some(
-                "The add-on returned an encrypted stream; native playback cannot decode it."
-                    .to_owned(),
-            );
-            continue;
-        }
-        if addon_stream_is_decoy(&stream) {
-            last_unusable =
-                Some("The add-on returned a known decoy media URL; refusing to use it.".to_owned());
-            continue;
-        }
-        if !addon_stream_matches_tier(&stream, tier_atmos) {
-            last_unusable = Some(format!(
-                "The add-on returned Atmos audio for the stereo {} tier.",
-                tier.as_stream_query_value()
-            ));
-            continue;
-        }
-        if !addon_stream_has_locator(&stream) {
-            last_unusable = Some(format!(
-                "The add-on returned no playable URL or DASH manifest at the {} tier.",
-                tier.as_stream_query_value()
-            ));
-            continue;
-        }
-
-        let media_url =
-            stream
+            let media_url = stream
                 .data_url
                 .as_deref()
                 .filter(|value| value.starts_with("http://") || value.starts_with("https://"))
@@ -563,24 +580,27 @@ fn resolve_lossless_addon_stream(
                         value.starts_with("http://") || value.starts_with("https://")
                     })
                 });
-        let request_headers = match media_url {
-            Some(url) => client
-                .media_headers(url, livethemusic_extractor::addon::AddonIntent::Stream)
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(|(name, value)| AddonRequestHeader { name, value })
-                .collect(),
-            None => Vec::new(),
-        };
-        return Ok(AddonResolvedStream {
-            stream,
-            request_headers,
-        });
-    }
+            let request_headers = match media_url {
+                Some(url) => client
+                    .media_headers(url, livethemusic_extractor::addon::AddonIntent::Stream)
+                    .map_err(|error| error.to_string())?
+                    .into_iter()
+                    .map(|(name, value)| AddonRequestHeader { name, value })
+                    .collect(),
+                None => Vec::new(),
+            };
+            return Ok(AddonResolvedStream {
+                stream,
+                request_headers,
+            });
+        }
 
-    Err(last_unusable.unwrap_or_else(|| {
-        "The add-on did not return a usable stream at any supported quality tier.".to_owned()
-    }))
+        Err(last_unusable.unwrap_or_else(|| {
+            "The add-on did not return a usable stream at any supported quality tier.".to_owned()
+        }))
+    })
+    .await
+    .map_err(|error| format!("Add-on stream-resolution worker failed: {error}"))?
 }
 
 fn addon_codec_family(codec: &str) -> Option<&'static str> {
@@ -885,6 +905,30 @@ fn legacy_addon_cache_id(id: &str) -> String {
 /// Resolves one add-on track, downloads a progressive stream to a bounded temporary cache,
 /// then starts the existing native WASAPI/Symphonia engine. The blocking network work runs
 /// on Tauri's blocking pool, never on the audio render thread.
+
+/// Writes redacted native playback diagnostics for troubleshooting user-reported failures.
+fn append_playback_diagnostic(stage: &str, detail: &str) {
+    let directory = std::env::temp_dir()
+        .join("LiveTheMusic")
+        .join("diagnostics");
+    if fs::create_dir_all(&directory).is_err() {
+        return;
+    }
+    let path = directory.join("playback.log");
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+    {
+        use std::io::Write as _;
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or_default();
+        let _ = writeln!(file, "{timestamp} [{stage}] {detail}");
+    }
+}
+
 #[tauri::command]
 async fn play_lossless_addon(
     base_url: String,
@@ -899,11 +943,13 @@ async fn play_lossless_addon(
     coordinator: State<'_, Arc<Mutex<PlaybackCoordinator>>>,
     backend: State<'_, Mutex<NativeAudioBackend>>,
 ) -> Result<PlaybackSnapshot, String> {
+    append_playback_diagnostic("addon-play", "requested");
     {
         let backend = backend
             .lock()
             .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
         if backend.is_busy() {
+            append_playback_diagnostic("addon-play", "rejected: backend already busy");
             return Err("Stop the current track before starting a new one.".to_owned());
         }
     }
@@ -936,6 +982,7 @@ async fn play_lossless_addon(
                 .map_err(|error| error.to_string())?,
         );
         let request_atmos = atmos.unwrap_or(false) || quality == AddonQuality::DolbyAtmos;
+        append_playback_diagnostic("addon-resolve", "starting catalogue candidate resolution");
         let candidates = livethemusic_extractor::addon_resolver::resolve_candidates(
             &client,
             &resolver_title,
@@ -945,7 +992,11 @@ async fn play_lossless_addon(
             quality,
             request_atmos,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| {
+            append_playback_diagnostic("addon-resolve", &format!("candidate resolution failed: {error}"));
+            error.to_string()
+        })?;
+        append_playback_diagnostic("addon-resolve", &format!("candidate count={}", candidates.len()));
         if candidates.is_empty() && track_id.trim().is_empty() {
             return Err("No matching add-on master was found for this track.".to_owned());
         }
@@ -995,9 +1046,14 @@ async fn play_lossless_addon(
                 return Ok((cached, None, cache_key, true, resolved_id.clone(), false));
             }
 
+            append_playback_diagnostic("addon-stream", &format!("requesting tier={} atmos={tier_atmos}", tier.as_stream_query_value()));
             let stream = match client.stream(resolved_id, *tier, tier_atmos) {
-                Ok(stream) => stream,
+                Ok(stream) => {
+                    append_playback_diagnostic("addon-stream", "stream metadata received");
+                    stream
+                },
                 Err(error) => {
+                    append_playback_diagnostic("addon-stream", &format!("stream request failed: {error}"));
                     last_unusable = Some(format!(
                         "{} tier failed for candidate {}: {error}",
                         tier.as_stream_query_value(),
@@ -1043,7 +1099,7 @@ async fn play_lossless_addon(
             break 'quality;
         }
         let (_tier, cache_key, stream, resolved_id) = selected.ok_or_else(|| {
-            if saw_decoy {
+            let reason = if saw_decoy {
                 "All verified add-on candidates returned known decoy media URLs; refusing to play decoy audio."
                     .to_owned()
             } else {
@@ -1051,8 +1107,11 @@ async fn play_lossless_addon(
                     "The add-on did not return a usable stream for any verified candidate."
                         .to_owned()
                 })
-            }
+            };
+            append_playback_diagnostic("addon-stream", &format!("no usable stream selected: {reason}"));
+            reason
         })?;
+        append_playback_diagnostic("addon-stream", "usable stream selected; preparing media");
 
         let is_http = |value: &str| value.starts_with("https://") || value.starts_with("http://");
         let is_mpd_url = |value: &str| {
@@ -1107,46 +1166,20 @@ async fn play_lossless_addon(
                 && stream.data_url.is_none()
                 && stream.url.as_deref().is_some_and(|value| is_http(value)))
         {
-            match livethemusic_extractor::addon_dash::start_progressive_dash(
-                Arc::clone(&client),
+            let path = livethemusic_extractor::addon_dash::materialize_dash(
+                &client,
                 &stream,
                 AddonIntent::Stream,
-                &cache_key,
-            ) {
-                Ok(url) => {
-                    return Ok((
-                        PathBuf::from(url),
-                        Some(stream),
-                        cache_key,
-                        false,
-                        resolved_id,
-                        true,
-                    ));
-                }
-                Err(progressive_error) => {
-                    // Kotlin falls back to a complete materialization if its
-                    // progressive loopback cannot be started. Keep the same
-                    // fallback instead of failing a stream that can still be fetched.
-                    let path = livethemusic_extractor::addon_dash::materialize_dash(
-                        &client,
-                        &stream,
-                        AddonIntent::Stream,
-                    )
-                    .map_err(|fallback_error| {
-                        format!(
-                            "Progressive DASH setup failed ({progressive_error}); complete download fallback failed ({fallback_error})."
-                        )
-                    })?;
-                    return Ok((
-                        path,
-                        Some(stream),
-                        cache_key,
-                        false,
-                        resolved_id,
-                        false,
-                    ));
-                }
-            }
+            )
+            .map_err(|error| format!("Could not materialize the add-on DASH stream: {error}"))?;
+            return Ok((
+                path,
+                Some(stream),
+                cache_key,
+                false,
+                resolved_id,
+                false,
+            ));
         }
 
         let media_url = stream
@@ -1159,46 +1192,45 @@ async fn play_lossless_addon(
                     .to_owned()
             })?;
         let format = stream.format.as_deref().or(stream.codec.as_deref());
-        let extension = addon_stream_container_extension(format, media_url);
-        match livethemusic_extractor::addon_dash::start_progressive_media(
-            Arc::clone(&client),
-            media_url,
-            AddonIntent::Stream,
-            &cache_key,
-            extension,
-        ) {
-            Ok(url) => Ok((
-                PathBuf::from(url),
-                Some(stream),
-                cache_key,
-                false,
-                resolved_id,
-                true,
-            )),
-            Err(progressive_error) => {
-                // The legacy player could hand a direct media URL to its decoder.
-                // Our native path downloads it fully if the loopback streamer fails.
-                let path = client
-                    .download_media(media_url, format, AddonIntent::Stream)
-                    .map_err(|fallback_error| {
-                        format!(
-                            "Progressive media setup failed ({progressive_error}); complete download fallback failed ({fallback_error})."
-                        )
-                    })?;
-                Ok((
-                    path,
-                    Some(stream),
-                    cache_key,
-                    false,
-                    resolved_id,
-                    false,
-                ))
-            }
-        }
+        // The legacy desktop hands this HTTP URL to FFmpeg, which can decode a
+        // growing loopback HTTP response. The native Symphonia backend currently
+        // accepts filesystem paths only; passing the loopback URL as PathBuf (the
+        // previous port) made it try to open "http:\\..." as a Windows filename.
+        // Materialize the signed media request first, then hand the verified file
+        // to the native decoder. This preserves the endpoint/quality/auth flow
+        // while using the input contract the native backend actually supports.
+        append_playback_diagnostic("addon-download", "downloading media for native file decoder");
+        let path = client
+            .download_media(media_url, format, AddonIntent::Stream)
+            .map_err(|error| format!("Could not download add-on media: {error}"))?;
+        Ok((
+            path,
+            Some(stream),
+            cache_key,
+            false,
+            resolved_id,
+            false,
+        ))
     })
     .await
-    .map_err(|error| format!("Add-on download worker failed: {error}"))??;
+    .map_err(|error| format!("Add-on download worker failed: {error}"))
+    .and_then(|result| result)
+    .map_err(|error| {
+        append_playback_diagnostic("addon-worker", &format!("worker failed: {error}"));
+        error
+    })?;
 
+    if progressive {
+        append_playback_diagnostic("addon-download", "progressive media source ready");
+    } else {
+        let bytes = fs::metadata(&downloaded_path)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        append_playback_diagnostic(
+            "addon-download",
+            &format!("completed media download ready; bytes={bytes}"),
+        );
+    }
     if progressive {
         let Some(completion) = livethemusic_extractor::addon_dash::active_progressive_completion()
         else {
@@ -1355,6 +1387,7 @@ async fn play_lossless_addon(
     let probed = match livethemusic_audio_engine::probe_local_file(&downloaded_path) {
         Ok(metadata) => metadata,
         Err(error) => {
+            append_playback_diagnostic("addon-probe", &format!("media probe failed: {error}"));
             let _ = fs::remove_file(&downloaded_path);
             return Err(format!(
                 "The add-on declared {declared_codec}, but its downloaded media could not be decoded: {error}"
@@ -1418,10 +1451,18 @@ async fn play_lossless_addon(
         .map_err(|error| format!("Verified media could not be cached: {error}"))?;
     }
 
+    append_playback_diagnostic(
+        "addon-probe",
+        &format!(
+            "verified codec={} rate={:?} channels={:?} bits={:?}",
+            probed.codec, probed.sample_rate_hz, probed.channels, probed.bits_per_sample
+        ),
+    );
     let mut backend = backend
         .lock()
         .map_err(|_| "Native audio backend is unavailable.".to_owned())?;
     if backend.is_busy() {
+        append_playback_diagnostic("addon-audio", "backend became busy before play request");
         return Err(
             "Another playback session started while the add-on stream was downloading. Try again."
                 .to_owned(),
@@ -1445,6 +1486,10 @@ async fn play_lossless_addon(
         start_position_ms: 0,
     };
     if let Err(error) = backend.play(request) {
+        append_playback_diagnostic(
+            "addon-audio",
+            &format!("backend rejected play request: {error}"),
+        );
         let _ = coordinator.fail(
             session_id,
             PlaybackError {
@@ -1455,6 +1500,7 @@ async fn play_lossless_addon(
         );
         return Err(error.to_string());
     }
+    append_playback_diagnostic("addon-audio", "native backend accepted play request");
     Ok(coordinator.snapshot())
 }
 
@@ -1661,8 +1707,21 @@ pub fn run() {
                 .name("playback-state-events".into())
                 .spawn(move || {
                     while let Ok(event) = events.recv() {
+                        // Record the real worker lifecycle, not merely the successful queueing
+                        // of a play request. This distinguishes decoder/WASAPI failures from UI state.
+                        append_playback_diagnostic("engine-event", &format!("{event:?}"));
                         if let Ok(mut coordinator) = event_coordinator.lock() {
-                            let _ = coordinator.apply_engine_event(event);
+                            if let Err(error) = coordinator.apply_engine_event(event) {
+                                append_playback_diagnostic(
+                                    "engine-state",
+                                    &format!("event application failed: {error:?}"),
+                                );
+                            }
+                        } else {
+                            append_playback_diagnostic(
+                                "engine-state",
+                                "could not lock playback coordinator",
+                            );
                         }
                     }
                 })?;

@@ -69,8 +69,19 @@ export default function App() {
   const [addonBaseUrl, setAddonBaseUrl] = useState(() => {
     try { return window.localStorage.getItem("livethemusic.addonBaseUrl") ?? ""; } catch { return ""; }
   });
-  const [addonQuality, setAddonQuality] = useState<AddonQuality>("24-192");
-  const [addonAtmos, setAddonAtmos] = useState(false);
+  const [addonSigningKey, setAddonSigningKey] = useState(() => {
+    try { return window.localStorage.getItem("livethemusic.addonSigningKey") ?? ""; } catch { return ""; }
+  });
+  const [addonQuality, setAddonQuality] = useState<AddonQuality>(() => {
+    try {
+      const saved = window.localStorage.getItem("livethemusic.addonQuality");
+      const supported: AddonQuality[] = ["dolby-atmos", "24-192", "24-96", "24-48", "24-44.1", "16-44.1", "mp3-320", "data-saver", "youtube-only"];
+      return supported.includes(saved as AddonQuality) ? saved as AddonQuality : "24-192";
+    } catch { return "24-192"; }
+  });
+  const [addonAtmos, setAddonAtmos] = useState(() => {
+    try { return window.localStorage.getItem("livethemusic.addonAtmos") === "true"; } catch { return false; }
+  });
   const [addonResults, setAddonResults] = useState<AddonTrack[]>([]);
   const [addonSearchBusy, setAddonSearchBusy] = useState(false);
   const [addonSearchError, setAddonSearchError] = useState("");
@@ -172,10 +183,13 @@ export default function App() {
   useEffect(() => {
     try {
       window.localStorage.setItem("livethemusic.addonBaseUrl", addonBaseUrl.trim());
+      window.localStorage.setItem("livethemusic.addonSigningKey", addonSigningKey.trim());
+      window.localStorage.setItem("livethemusic.addonQuality", addonQuality);
+      window.localStorage.setItem("livethemusic.addonAtmos", String(addonAtmos));
     } catch {
-      // Endpoint persistence is optional; signing credentials are never persisted here.
+      // Match the legacy desktop settings store: persist the endpoint and optional signing key locally.
     }
-  }, [addonBaseUrl]);
+  }, [addonBaseUrl, addonSigningKey, addonQuality, addonAtmos]);
 
   useEffect(() => {
     const term = query.trim();
@@ -189,7 +203,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       setAddonSearchBusy(true);
       setAddonSearchError("");
-      searchLosslessAddon(addonBaseUrl.trim(), null, term, addonQuality, addonAtmos || addonQuality === "dolby-atmos")
+      searchLosslessAddon(addonBaseUrl.trim(), addonSigningKey.trim() || null, term, addonQuality, addonAtmos || addonQuality === "dolby-atmos")
         .then((results) => { if (!stale) setAddonResults(results); })
         .catch((error: unknown) => { if (!stale) { setAddonResults([]); setAddonSearchError(String(error)); } })
         .finally(() => { if (!stale) setAddonSearchBusy(false); });
@@ -198,7 +212,7 @@ export default function App() {
       stale = true;
       window.clearTimeout(timer);
     };
-  }, [activeNav, addonAtmos, addonBaseUrl, addonQuality, desktop, query]);
+  }, [activeNav, addonAtmos, addonBaseUrl, addonQuality, addonSigningKey, desktop, query]);
 
   const libraryTracks = useMemo<Track[]>(() => (localLibraryScan?.tracks ?? []).map((track, index) => ({
     id: track.path,
@@ -346,7 +360,7 @@ export default function App() {
         await waitForPreviousSessionToStop();
         const snapshot = await playLosslessAddon({
           baseUrl: addonBaseUrl.trim(),
-          signingKey: null,
+          signingKey: addonSigningKey.trim() || null,
           trackId: addonTrack.id,
           title: addonTrack.title,
           artist: addonTrack.artist || "Unknown artist",
@@ -433,7 +447,7 @@ export default function App() {
           try {
             const snapshot = await playLosslessAddon({
               baseUrl: addonBaseUrl.trim(),
-              signingKey: null,
+              signingKey: addonSigningKey.trim() || null,
               trackId: "",
               title: youtubeTrack.title,
               artist: youtubeTrack.artist || "Unknown artist",
@@ -747,7 +761,7 @@ export default function App() {
         {activeNav === "Settings" ? <section className="settings-panel"><div className="section-heading"><div><span className="eyebrow">PREFERENCES</span><h2>Settings</h2></div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="devices" size={20}/></div><div className="settings-copy"><strong>Native playback engine</strong><p>{status?.playbackAvailable ? "WASAPI + Symphonia backend connected. State: " + (playerSnapshot?.state ?? "loading") + "." : "Native playback is available only in the desktop runtime."}</p><p>{engineStatus?.pauseResumeAvailable ? "Pause and resume available." : "Pause/resume integration is still in progress."} {engineStatus?.positionReportingAvailable ? "Position reporting available." : "Position reporting is not connected yet."}</p></div><span className={"status-tag " + (status?.playbackAvailable ? "status-tag--ready" : "")}>{status?.playbackAvailable ? "CONNECTED" : "PREVIEW"}</span></div>
           <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Play a local audio file</strong><p>Temporary integration control while the library scanner and native file picker are being built. Enter a full Windows path to a supported local file.</p><input className="native-path-input" value={localFilePath} onChange={(event) => setLocalFilePath(event.target.value)} placeholder="C:\\Music\\track.flac" aria-label="Full path to local audio file" disabled={!desktop || nativeActionBusy}/><div className="native-playback-actions"><button className="text-button" onClick={browseLocalFile} disabled={!desktop || nativeActionBusy}>Browse…</button><button className="primary-button" onClick={startLocalPlayback} disabled={!desktop || nativeActionBusy || !localFilePath.trim() || Boolean(playerSnapshot && ["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state))}><Icon name="play" size={15}/> Play local file</button><button className="text-button" onClick={toggleNativePauseResume} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["playing","paused"].includes(playerSnapshot.state)}><Icon name={playerSnapshot?.state === "paused" ? "play" : "pause"} size={14}/>{playerSnapshot?.state === "paused" ? " Resume" : " Pause"}</button><button className="text-button" onClick={stopNativePlayback} disabled={!desktop || nativeActionBusy || !playerSnapshot || !["buffering","playing","paused","seeking","stopping","recovering_device"].includes(playerSnapshot.state)}>Stop playback</button></div>{playerSnapshot && playerSnapshot.sessionId !== 0 && <p className="native-playback-position">Native audio clock: {formatPlaybackTime(playerSnapshot.positionMs)}{playerSnapshot.durationMs != null ? ` / ${formatPlaybackTime(playerSnapshot.durationMs)}` : ""}</p>}{playerSnapshot?.error && <p className="inline-error" role="alert">Playback failed ({playerSnapshot.error.stage} · {playerSnapshot.error.code}): {playerSnapshot.error.message}</p>}</div></div>
-          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Optional lossless add-on</strong><p>Configure a compatible add-on endpoint. Its search results merge into Search and matched tracks can be played through the native audio engine. Requests work without a signing secret; DASH manifests are materialized to disk before playback.</p><input className="native-path-input" value={addonBaseUrl} onChange={(event) => setAddonBaseUrl(event.target.value)} placeholder="https://your-addon.example" aria-label="Lossless add-on base URL" disabled={!desktop || addonHealthBusy}/><div className="native-playback-actions"><button className="primary-button" onClick={async () => { setAddonHealthBusy(true); setAddonHealth(""); try { const health = await checkLosslessAddon(addonBaseUrl.trim(), null); setAddonHealth(`${health.connected ? "Connected" : "Connection failed"}: ${health.message}`); } catch (error) { setAddonHealth(`Connection failed: ${String(error)}`); } finally { setAddonHealthBusy(false); } }} disabled={!desktop || addonHealthBusy || !addonBaseUrl.trim()}>{addonHealthBusy ? " Checking…" : " Check connection"}</button><select className="native-path-input" value={addonQuality} onChange={(event) => setAddonQuality(event.target.value as AddonQuality)} aria-label="Add-on quality preference" disabled={!desktop}><option value="dolby-atmos">Dolby Atmos</option><option value="24-192">24-bit / 192 kHz</option><option value="24-96">24-bit / 96 kHz</option><option value="24-48">24-bit / 48 kHz</option><option value="24-44.1">24-bit / 44.1 kHz</option><option value="16-44.1">16-bit / 44.1 kHz</option><option value="mp3-320">MP3 320 kbps</option><option value="data-saver">Data saver</option><option value="youtube-only">YouTube only</option></select><label className="inline-addon-toggle"><input type="checkbox" checked={addonAtmos} onChange={(event) => setAddonAtmos(event.target.checked)} disabled={!desktop}/> Prefer Atmos when available</label></div>{addonHealth && <p className={addonHealth.startsWith("Connection failed:") ? "inline-error" : "sample-disclaimer"} role="status">{addonHealth}</p>}{addonSearchError && <p className="inline-error" role="status">{addonSearchError}</p>}</div></div>
+          <div className="settings-card settings-card--local-playback"><div className="settings-icon"><Icon name="headphones" size={20}/></div><div className="settings-copy"><strong>Optional lossless add-on</strong><p>Connect the same manifest, search and stream endpoints used by the legacy desktop. Search results merge into Search and resolved media is fetched/materialized before native playback. Uses the legacy default signature or an optional private add-on signing secret.</p><input className="native-path-input" value={addonBaseUrl} onChange={(event) => setAddonBaseUrl(event.target.value)} placeholder="https://your-addon.example" aria-label="Lossless add-on base URL" disabled={!desktop || addonHealthBusy}/><input className="native-path-input" type="password" autoComplete="off" spellCheck={false} value={addonSigningKey} onChange={(event) => setAddonSigningKey(event.target.value)} placeholder="Optional add-on signing secret" aria-label="Optional add-on signing secret" disabled={!desktop || addonHealthBusy}/><div className="native-playback-actions"><button className="primary-button" onClick={async () => { setAddonHealthBusy(true); setAddonHealth(""); try { const health = await checkLosslessAddon(addonBaseUrl.trim(), addonSigningKey.trim() || null); setAddonHealth(`${health.connected ? "Connected" : "Connection failed"}: ${health.message}`); } catch (error) { setAddonHealth(`Connection failed: ${String(error)}`); } finally { setAddonHealthBusy(false); } }} disabled={!desktop || addonHealthBusy || !addonBaseUrl.trim()}>{addonHealthBusy ? " Checking…" : " Check connection"}</button><select className="native-path-input" value={addonQuality} onChange={(event) => setAddonQuality(event.target.value as AddonQuality)} aria-label="Add-on quality preference" disabled={!desktop}><option value="dolby-atmos">Dolby Atmos</option><option value="24-192">24-bit / 192 kHz</option><option value="24-96">24-bit / 96 kHz</option><option value="24-48">24-bit / 48 kHz</option><option value="24-44.1">24-bit / 44.1 kHz</option><option value="16-44.1">16-bit / 44.1 kHz</option><option value="mp3-320">MP3 320 kbps</option><option value="data-saver">Data saver</option><option value="youtube-only">YouTube only</option></select><label className="inline-addon-toggle"><input type="checkbox" checked={addonAtmos} onChange={(event) => setAddonAtmos(event.target.checked)} disabled={!desktop}/> Prefer Atmos when available</label></div>{addonHealth && <p className={addonHealth.startsWith("Connection failed:") ? "inline-error" : "sample-disclaimer"} role="status">{addonHealth}</p>}{addonSearchError && <p className="inline-error" role="status">{addonSearchError}</p>}</div></div>
           <div className="settings-card"><div className="settings-icon"><Icon name="spark" size={20}/></div><div className="settings-copy"><strong>Interface</strong><p>Dark appearance · Compact library · Keyboard-friendly controls</p></div><span className="status-tag status-tag--ready">ACTIVE</span></div>
           {statusError && <p className="inline-error">Couldn't read desktop status: {statusError}</p>}
         </section> : <>
