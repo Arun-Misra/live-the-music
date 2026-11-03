@@ -624,26 +624,74 @@ fn strip_artist_delimiters(title: &str, artist: &str) -> String {
 }
 
 fn split_artists(value: &str) -> Vec<String> {
-    let mut normalized = value.to_lowercase();
-    for marker in [
-        " featuring ",
-        " feat. ",
-        " feat ",
-        " ft. ",
-        " ft ",
-        " with ",
-        " x ",
-    ] {
-        normalized = normalized.replace(marker, "|");
+    let normalized = value.to_lowercase();
+    let mut parts = Vec::new();
+    let mut segment_start = 0usize;
+    let mut cursor = 0usize;
+
+    while cursor < normalized.len() {
+        let ch = normalized[cursor..]
+            .chars()
+            .next()
+            .expect("cursor is within a valid UTF-8 string");
+        if matches!(ch, '&' | ',' | '+') {
+            let part = normalized[segment_start..cursor].trim();
+            if !part.is_empty() {
+                parts.push(part.to_owned());
+            }
+            cursor += ch.len_utf8();
+            segment_start = cursor;
+            continue;
+        }
+
+        let previous_is_word = normalized[..cursor]
+            .chars()
+            .next_back()
+            .is_some_and(is_artist_word_char);
+        if !previous_is_word {
+            let mut matched_end = None;
+            for marker in ["featuring", "feat", "ft", "with", "x"] {
+                if !normalized[cursor..].starts_with(marker) {
+                    continue;
+                }
+                let mut end = cursor + marker.len();
+                if matches!(marker, "feat" | "ft") && normalized[end..].starts_with('.') {
+                    end += 1;
+                }
+                let next_is_word = normalized[end..]
+                    .chars()
+                    .next()
+                    .is_some_and(is_artist_word_char);
+                if (marker == "feat" || marker == "ft")
+                    && normalized[cursor..].starts_with(&format!("{marker}."))
+                    || !next_is_word
+                {
+                    matched_end = Some(end);
+                    break;
+                }
+            }
+            if let Some(end) = matched_end {
+                let part = normalized[segment_start..cursor].trim();
+                if !part.is_empty() {
+                    parts.push(part.to_owned());
+                }
+                cursor = end;
+                segment_start = end;
+                continue;
+            }
+        }
+        cursor += ch.len_utf8();
     }
-    normalized
-        .split(|ch: char| {
-            ch == ',' || ch == '&' || ch == '/' || ch == ';' || ch == '+' || ch == '|' || ch == '、'
-        })
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .collect()
+
+    let part = normalized[segment_start..].trim();
+    if !part.is_empty() {
+        parts.push(part.to_owned());
+    }
+    parts
+}
+
+fn is_artist_word_char(ch: char) -> bool {
+    ch.is_alphanumeric() || ch == '_'
 }
 
 fn language_tokens(value: &str) -> HashSet<String> {
@@ -971,6 +1019,22 @@ mod tests {
     fn levenshtein_matches_kotlin_utf16_code_unit_counting() {
         assert_eq!(super::levenshtein("😀", ""), 2);
         assert_eq!(super::levenshtein("a😀", "a"), 2);
+    }
+
+    #[test]
+    fn splits_artist_credits_like_kotlin_delimiters() {
+        assert_eq!(
+            super::split_artists("AURORA feat.Pomme"),
+            vec!["aurora", "pomme"]
+        );
+        assert_eq!(
+            super::split_artists("Artist x Another, Guest & Band"),
+            vec!["artist", "another", "guest", "band"]
+        );
+        assert_eq!(
+            super::split_artists("Artist / Another"),
+            vec!["artist / another"]
+        );
     }
 
     #[test]

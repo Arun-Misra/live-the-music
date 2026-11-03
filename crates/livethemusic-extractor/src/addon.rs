@@ -139,7 +139,8 @@ impl AddonQuality {
     /// Search endpoint quality vocabulary used by the existing add-on backend.
     pub fn as_query_value(self) -> &'static str {
         match self {
-            Self::DolbyAtmos | Self::Pcm16_44_1 | Self::Pcm24_48 | Self::Pcm24_44_1 => "lossless",
+            Self::DolbyAtmos | Self::Pcm16_44_1 => "lossless",
+            Self::Pcm24_48 | Self::Pcm24_44_1 => "max",
             Self::Pcm24_192 | Self::Pcm24_96 => "hi_res",
             Self::Mp3_320 => "high",
             Self::DataSaver | Self::YoutubeOnly => "low",
@@ -422,7 +423,8 @@ mod tests {
     #[test]
     fn quality_names_match_legacy_addon_tiers() {
         assert_eq!(AddonQuality::Pcm24_192.as_query_value(), "hi_res");
-        assert_eq!(AddonQuality::Pcm24_48.as_query_value(), "lossless");
+        assert_eq!(AddonQuality::Pcm24_48.as_query_value(), "max");
+        assert_eq!(AddonQuality::Pcm24_44_1.as_query_value(), "max");
         assert_eq!(AddonQuality::Pcm24_48.as_stream_query_value(), "max");
         assert_eq!(AddonQuality::Pcm16_44_1.as_stream_query_value(), "lossless");
         assert_eq!(AddonQuality::DolbyAtmos.as_stream_query_value(), "atmos");

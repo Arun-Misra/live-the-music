@@ -6,6 +6,9 @@ use crate::addon::{
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const USER_AGENT: &str = "LiveTheMusic-Desktop/0.1";
+// Compatibility fallback from the reference desktop client; public legacy default, not a private user credential.
+const DEFAULT_ADDON_SECRET: &str =
+    "36d96a751b12ee481c281a8a8e64c482d0c1634a22061ab72f40175017818b85";
 const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
 pub struct AddonClient {
@@ -19,7 +22,9 @@ impl AddonClient {
         let base_url = normalize_base_url(base_url)?;
         Ok(Self {
             base_url,
-            signing_key: signing_key.filter(|value| !value.trim().is_empty()),
+            signing_key: signing_key
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| Some(DEFAULT_ADDON_SECRET.to_owned())),
             generation: AtomicU64::new(0),
         })
     }
@@ -567,12 +572,20 @@ mod tests {
         );
 
         let missing_key = AddonClient::new("https://addon.example/a/account-token", None).unwrap();
-        assert!(
-            missing_key
-                .api_signature_headers("https://addon.example/a/account-token/manifest.json")
-                .unwrap()
-                .is_empty()
-        );
+        let headers = missing_key
+            .api_signature_headers("https://addon.example/a/account-token/manifest.json")
+            .unwrap();
+        assert!(headers.iter().any(|(name, _)| name == "X-LW-Sign"));
+    }
+
+    #[test]
+    fn uses_legacy_default_secret_when_no_override_is_configured() {
+        let client = AddonClient::new("https://addon.example/a/account-token", None).unwrap();
+        let headers = client
+            .api_signature_headers("https://addon.example/a/account-token/search?q=test")
+            .unwrap();
+        assert!(headers.iter().any(|(name, _)| name == "X-LW-TS"));
+        assert!(headers.iter().any(|(name, _)| name == "X-LW-Sign"));
     }
 
     #[test]
@@ -591,7 +604,7 @@ mod tests {
                 .iter()
                 .any(|(name, value)| name == "User-Agent" && value == "LastWave-Player/1.0")
         );
-        assert!(!scoped.iter().any(|(name, _)| name == "X-LW-Sign"));
+        assert!(scoped.iter().any(|(name, _)| name == "X-LW-Sign"));
 
         let cdn = client
             .media_headers("https://cdn.example/audio.mp3", AddonIntent::Stream)
