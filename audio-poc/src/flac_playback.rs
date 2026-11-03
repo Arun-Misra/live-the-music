@@ -1194,6 +1194,7 @@ pub(crate) fn open_exclusive_media_stream(
     device: &Device,
     sample_rate: u32,
     channels: usize,
+    force_s24_integer_output: bool,
 ) -> Result<
     (
         AudioClient,
@@ -1208,6 +1209,10 @@ pub(crate) fn open_exclusive_media_stream(
         return Err(
             io::Error::other("decoded PCM has an invalid sample rate or channel count").into(),
         );
+    }
+
+    if force_s24_integer_output {
+        return open_exclusive_s24_media_stream(device, sample_rate, channels);
     }
 
     let float_format = WaveFormat::new(

@@ -20,9 +20,9 @@ use crate::{
 const INITIAL_PREBUFFER_CHUNKS: usize = 3;
 const DECODE_WAIT: Duration = Duration::from_millis(25);
 
-/// Explicit shared-mode playback for decoded AAC/Opus and other supported media.
-/// The decoder emits float32 PCM; Windows shared-mode conversion is enabled by
-/// this separate command and is never selected automatically after exclusive failure.
+/// Shared-mode playback for decoded AAC/Opus and other supported media.
+/// F32 remains float PCM; S32 remains signed integer PCM. Windows performs any
+/// endpoint mix-format conversion, without forcing decoded integer PCM through float.
 pub(crate) fn play_shared(
     path: &Path,
     device: Device,
@@ -86,6 +86,7 @@ pub(crate) fn play_shared_from(
                 &mut ended,
                 &mut reported_end,
                 &mut pcm_spec,
+                true,
                 Duration::from_secs(10),
             )? {
                 return Err(
@@ -120,6 +121,10 @@ pub(crate) fn play_shared_from(
         .into());
     }
 
+    let decoded_format = queue
+        .front()
+        .map(|chunk| chunk.format)
+        .ok_or_else(|| io::Error::other("prebuffer did not contain a decoded PCM chunk"))?;
     let endpoint_name = device.get_friendlyname()?;
     let endpoint_id = device.get_id()?;
     let mix_format = {
@@ -136,10 +141,19 @@ pub(crate) fn play_shared_from(
         Box<dyn Error>,
     > = (|| {
         let mut audio_client: AudioClient = device.get_iaudioclient()?;
+        let sample_type = match decoded_format {
+            DecodedPcmFormat::F32 => SampleType::Float,
+            DecodedPcmFormat::S32 => SampleType::Int,
+            other => {
+                return Err(
+                    io::Error::other(format!("unsupported shared PCM format: {other:?}")).into(),
+                );
+            }
+        };
         let desired_format = WaveFormat::new(
             32,
             32,
-            &SampleType::Float,
+            &sample_type,
             sample_rate as usize,
             channels,
             crate::channel_mask_for_channels(channels),
@@ -177,11 +191,11 @@ pub(crate) fn play_shared_from(
         info.source_sample_rate, info.source_bits_per_sample, info.source_channels
     );
     println!(
-        "Decoded PCM: {sample_rate} Hz, {channels} channels, float32; shared-mode Windows conversion enabled."
+        "Decoded PCM: {sample_rate} Hz, {channels} channels, {decoded_format:?}; shared-mode Windows conversion enabled."
     );
     println!("Endpoint shared-mode mix format: {mix_format:?}");
     println!(
-        "Explicit output mode: shared, event-driven, float32; no automatic fallback is performed."
+        "Explicit output mode: shared, event-driven, {decoded_format:?}; Windows shared mixer conversion enabled."
     );
     crate::diagnostics::emit_track_output_report(&[
         ("pipeline", info.codec.clone()),
@@ -208,20 +222,22 @@ pub(crate) fn play_shared_from(
         ),
         ("decoded_sample_rate_hz", sample_rate.to_string()),
         ("decoded_channels", channels.to_string()),
-        ("decoded_sample_format", "float32".to_string()),
+        ("decoded_sample_format", format!("{decoded_format:?}")),
         ("shared_mix_format", format!("{mix_format:?}")),
         ("shared_device_format_property", shared_device_format),
         (
             "output_format_initialized",
-            format!("float32 {sample_rate} Hz stereo; shared-mode autoconvert enabled"),
+            format!("{decoded_format:?} {sample_rate} Hz stereo; shared-mode autoconvert enabled"),
         ),
-        ("output_sample_format", "float32".to_string()),
+        ("output_sample_format", format!("{decoded_format:?}")),
         ("share_mode", "shared".to_string()),
         ("timing_mode", "event_driven".to_string()),
         ("buffer_frames", buffer_frames.to_string()),
         (
             "conversion_path",
-            "decoded float32 submitted to Windows shared mixer; autoconversion enabled".to_string(),
+            format!(
+                "decoded {decoded_format:?} submitted to Windows shared mixer; autoconversion enabled"
+            ),
         ),
         (
             "bit_perfect_status",
@@ -258,6 +274,7 @@ pub(crate) fn play_shared_from(
             &mut ended,
             &mut reported_end,
             &mut pcm_spec,
+            decoded_format,
             initial_space,
             Duration::from_secs(2),
         )?;
@@ -340,6 +357,7 @@ pub(crate) fn play_shared_from(
                 &mut ended,
                 &mut reported_end,
                 &mut pcm_spec,
+                decoded_format,
                 available,
                 DECODE_WAIT,
             )?;
@@ -446,11 +464,11 @@ pub(crate) fn play_shared_from(
             ("timing_mode", "event_driven".to_string()),
             (
                 "format_status",
-                "shared_float32_with_autoconversion".to_string(),
+                "shared_pcm_with_autoconversion".to_string(),
             ),
             ("sample_rate_hz", sample_rate.to_string()),
             ("channels", channels.to_string()),
-            ("output_format", "float32".to_string()),
+            ("output_format", format!("{decoded_format:?}")),
             ("buffer_frames", buffer_frames.to_string()),
             ("decoded_frames_queued", written_frames.to_string()),
             ("elapsed_seconds", format!("{elapsed_seconds:.3}")),
@@ -477,6 +495,7 @@ fn write_shared_available(
     ended: &mut bool,
     reported_end: &mut Option<(u64, u64)>,
     pcm_spec: &mut Option<(u32, usize)>,
+    source_format: DecodedPcmFormat,
     requested_frames: usize,
     receive_timeout: Duration,
 ) -> Result<(usize, bool, bool), Box<dyn Error>> {
@@ -501,6 +520,7 @@ fn write_shared_available(
                 ended,
                 reported_end,
                 pcm_spec,
+                true,
                 receive_timeout,
             )? {
                 starved = true;
@@ -513,7 +533,7 @@ fn write_shared_available(
         let chunk = current
             .as_ref()
             .ok_or_else(|| io::Error::other("missing current decoded PCM chunk"))?;
-        if chunk.format != DecodedPcmFormat::F32
+        if chunk.format != source_format
             || chunk.channels != channels
             || Some((chunk.sample_rate, chunk.channels)) != *pcm_spec
         {
@@ -558,10 +578,16 @@ fn write_shared_available(
         return Ok((0, false, starved));
     }
     let write_bytes = write_frames * bytes_per_frame;
-    crate::volume::apply_playback_volume(
-        &mut bytes[..write_bytes],
-        crate::volume::OutputPcmFormat::Float32,
-    );
+    let volume_format = match source_format {
+        DecodedPcmFormat::F32 => crate::volume::OutputPcmFormat::Float32,
+        DecodedPcmFormat::S32 => crate::volume::OutputPcmFormat::SignedInteger(32),
+        other => {
+            return Err(
+                io::Error::other(format!("unsupported shared PCM format: {other:?}")).into(),
+            );
+        }
+    };
+    crate::volume::apply_playback_volume(&mut bytes[..write_bytes], volume_format);
     render_client
         .write_to_device(write_frames, &bytes[..write_bytes], None)
         .map_err(|error| {
@@ -650,6 +676,7 @@ pub(crate) fn play_from(
                 &mut ended,
                 &mut reported_end,
                 &mut pcm_spec,
+                true,
                 Duration::from_secs(10),
             )? {
                 return Err(
@@ -675,21 +702,30 @@ pub(crate) fn play_from(
 
     let (sample_rate, channels) =
         pcm_spec.ok_or_else(|| io::Error::other("decoder did not provide a PCM format"))?;
+    let decoded_format = queue
+        .front()
+        .map(|chunk| chunk.format)
+        .ok_or_else(|| io::Error::other("decoded media prebuffer is empty"))?;
     println!(
         "Decoded PCM: {} Hz, {} channels, {}",
         sample_rate,
         channels,
-        DecodedPcmFormat::F32.label()
+        decoded_format.label()
     );
     println!(
-        "Output policy: prefer exact decoded float32 PCM; if the endpoint rejects it, explicitly convert to packed signed 24-bit PCM at the same sample rate and channel count."
+        "Output policy: preserve decoded sample rate/channels; S32 decoder output is narrowed directly to packed signed 24-bit integer PCM, while F32 follows the existing exact-format policy."
     );
     println!(
         "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. This exclusive path does not resample or remap channels; only the default-output dispatcher may retry shared mode after an exclusive format rejection."
     );
 
     let (audio_client, render_client, event, negotiated_format, output_format) =
-        match open_exclusive_media_stream(&device, sample_rate, channels) {
+        match open_exclusive_media_stream(
+            &device,
+            sample_rate,
+            channels,
+            decoded_format == DecodedPcmFormat::S32,
+        ) {
             Ok(stream) => stream,
             Err(error) => {
                 drop(receiver);
@@ -713,7 +749,8 @@ pub(crate) fn play_from(
             println!("Output conversion: none; decoded F32 PCM is submitted unchanged.")
         }
         MediaPcmOutputFormat::S24 => println!(
-            "Output conversion: F32 to packed S24 using finite-value sanitization, clamping, and round-to-nearest; no dither is applied."
+            "Output conversion: {} to packed S24 using integer-domain narrowing or finite-value sanitization, clamping, and round-to-nearest; no dither is applied.",
+            decoded_format.label()
         ),
     }
 
@@ -805,6 +842,7 @@ pub(crate) fn play_from(
             &mut ended,
             &mut reported_end,
             &mut pcm_spec,
+            decoded_format,
             output_format,
             buffer_frames,
             Duration::from_secs(2),
@@ -867,6 +905,7 @@ pub(crate) fn play_from(
                 &mut ended,
                 &mut reported_end,
                 &mut pcm_spec,
+                decoded_format,
                 output_format,
                 buffer_frames,
                 DECODE_WAIT,
@@ -1025,6 +1064,7 @@ fn receive_chunk(
     ended: &mut bool,
     reported_end: &mut Option<(u64, u64)>,
     pcm_spec: &mut Option<(u32, usize)>,
+    allow_s32: bool,
     timeout: Duration,
 ) -> Result<bool, Box<dyn Error>> {
     let Some(message) = receive_message_cancellable(receiver, timeout)? else {
@@ -1035,11 +1075,14 @@ fn receive_chunk(
             Err(io::Error::other("media decoder sent metadata more than once").into())
         }
         DecodeMessage::Pcm(chunk) => {
-            if chunk.format != DecodedPcmFormat::F32 {
+            if chunk.format != DecodedPcmFormat::F32
+                && !(allow_s32 && chunk.format == DecodedPcmFormat::S32)
+            {
                 return Err(io::Error::other(format!(
-                    "decoded media format {:?} is not supported by the float PCM output path; refusing implicit conversion",
+                    "decoded media format {:?} is not supported by this playback output path",
                     chunk.format
-                )).into());
+                ))
+                .into());
             }
             if chunk.channels != 2 {
                 return Err(io::Error::other(format!(
@@ -1098,6 +1141,7 @@ fn write_event_buffer(
     ended: &mut bool,
     reported_end: &mut Option<(u64, u64)>,
     pcm_spec: &mut Option<(u32, usize)>,
+    source_format: DecodedPcmFormat,
     output_format: MediaPcmOutputFormat,
     buffer_frames: usize,
     receive_timeout: Duration,
@@ -1129,6 +1173,7 @@ fn write_event_buffer(
                 ended,
                 reported_end,
                 pcm_spec,
+                true,
                 receive_timeout,
             )? {
                 starved = true;
@@ -1141,7 +1186,7 @@ fn write_event_buffer(
         let chunk = current
             .as_ref()
             .ok_or_else(|| io::Error::other("missing current decoded PCM chunk"))?;
-        if chunk.format != DecodedPcmFormat::F32
+        if chunk.format != source_format
             || chunk.channels != channels
             || Some((chunk.sample_rate, chunk.channels)) != *pcm_spec
         {
@@ -1167,10 +1212,27 @@ fn write_event_buffer(
         let destination_end = destination_start + frames_to_copy * output_bytes_per_frame;
         let source_slice = &chunk.bytes[source_start..source_end];
         let destination_slice = &mut bytes[destination_start..destination_end];
-        match output_format {
-            MediaPcmOutputFormat::F32 => destination_slice.copy_from_slice(source_slice),
-            MediaPcmOutputFormat::S24 => {
+        match (source_format, output_format) {
+            (DecodedPcmFormat::F32, MediaPcmOutputFormat::F32) => {
+                destination_slice.copy_from_slice(source_slice)
+            }
+            (DecodedPcmFormat::F32, MediaPcmOutputFormat::S24) => {
                 copy_float_samples_to_s24(source_slice, destination_slice)?
+            }
+            (DecodedPcmFormat::S32, MediaPcmOutputFormat::S24) => {
+                copy_s32_samples_to_s24(source_slice, destination_slice)?
+            }
+            (DecodedPcmFormat::S32, MediaPcmOutputFormat::F32) => {
+                return Err(io::Error::other(
+                    "S32 decoded PCM must not be routed through a float32 output stream",
+                )
+                .into());
+            }
+            (format, output) => {
+                return Err(io::Error::other(format!(
+                    "unsupported decoded/output PCM combination: {format:?} -> {output:?}"
+                ))
+                .into());
             }
         }
 
@@ -1219,6 +1281,34 @@ fn drain_final_event_buffer(buffer_frames: usize, sample_rate: u32) {
     thread::sleep(duration + Duration::from_millis(2));
 }
 
+fn copy_s32_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), Box<dyn Error>> {
+    if source.len() % 4 != 0 || destination.len() != (source.len() / 4) * 3 {
+        return Err(
+            io::Error::other("S32 to S24 conversion received a misaligned sample buffer").into(),
+        );
+    }
+
+    for (source_sample, destination_sample) in
+        source.chunks_exact(4).zip(destination.chunks_exact_mut(3))
+    {
+        let sample = i32::from_le_bytes(source_sample.try_into()?);
+        // Keep conversion in the integer domain: round to nearest (ties
+        // away from zero), saturate to signed 24-bit, then pack little-endian.
+        let wide = i64::from(sample);
+        let magnitude = wide.unsigned_abs();
+        let rounded_magnitude = (magnitude + 128) >> 8;
+        let rounded = if wide < 0 {
+            -(rounded_magnitude as i64)
+        } else {
+            rounded_magnitude as i64
+        };
+        let narrowed = rounded.clamp(-8_388_608, 8_388_607) as i32;
+        let bytes = narrowed.to_le_bytes();
+        destination_sample.copy_from_slice(&bytes[..3]);
+    }
+    Ok(())
+}
+
 fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), Box<dyn Error>> {
     if source.len() % 4 != 0 || destination.len() != (source.len() / 4) * 3 {
         return Err(
@@ -1246,7 +1336,7 @@ fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<()
 
 #[cfg(test)]
 mod tests {
-    use super::copy_float_samples_to_s24;
+    use super::{copy_float_samples_to_s24, copy_s32_samples_to_s24};
 
     #[test]
     fn float_to_s24_conversion_clamps_and_rounds_signed_samples() {
@@ -1267,6 +1357,36 @@ mod tests {
                 0x00, 0x00, 0x00, // non-finite values become silence
             ]
         );
+    }
+
+    #[test]
+    fn s32_to_s24_conversion_preserves_sign_and_rounds_in_integer_domain() {
+        let source: Vec<u8> = [
+            0_i32,
+            256,
+            -256,
+            0x4000_0000,
+            -0x4000_0000,
+            i32::MAX,
+            i32::MIN,
+        ]
+        .into_iter()
+        .flat_map(i32::to_le_bytes)
+        .collect();
+        let mut destination = vec![0_u8; 21];
+        copy_s32_samples_to_s24(&source, &mut destination).unwrap();
+        assert_eq!(
+            destination,
+            [
+                0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xff, 0xff, 0xff, 0x00, 0x00, 0x40, 0x00, 0x00,
+                0xc0, 0xff, 0xff, 0x7f, 0x00, 0x00, 0x80,
+            ]
+        );
+    }
+
+    #[test]
+    fn s32_to_s24_conversion_rejects_misaligned_buffers() {
+        assert!(copy_s32_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0]).is_err());
     }
 
     #[test]
