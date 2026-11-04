@@ -9,10 +9,18 @@ use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, OnceLock},
     thread,
 };
 use tauri::{Manager, State};
+
+static ACTIVE_MEDIA_PATH: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
+
+fn remember_active_media_path(path: PathBuf) {
+    if let Ok(mut active) = ACTIVE_MEDIA_PATH.get_or_init(|| Mutex::new(None)).lock() {
+        *active = Some(path);
+    }
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -82,6 +90,61 @@ struct LocalFileMetadata {
     duration_ms: Option<u64>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AudioDetails {
+    codec: String,
+    bitrate_kbps: Option<u64>,
+    sample_rate_hz: Option<u32>,
+    bit_depth: Option<u32>,
+    channels: Option<u16>,
+    duration_ms: Option<u64>,
+    file_size_bytes: u64,
+    output_device_name: String,
+    output_device_id: String,
+    output_device_format: String,
+    shared_mix_format: String,
+    max_exclusive_sample_rate_hz: Option<u32>,
+    max_exclusive_bit_depth: Option<u16>,
+    supported_exclusive_rates: Vec<u32>,
+}
+
+#[tauri::command]
+async fn get_audio_details() -> Result<AudioDetails, String> {
+    let path = ACTIVE_MEDIA_PATH
+        .get()
+        .and_then(|slot| slot.lock().ok().and_then(|path| path.clone()))
+        .ok_or_else(|| "No native audio track is currently selected.".to_owned())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let metadata = livethemusic_audio_engine::probe_local_file(&path)?;
+        let file_size_bytes = fs::metadata(&path)
+            .map_err(|error| format!("Could not read audio file size: {error}"))?
+            .len();
+        let bitrate_kbps = metadata
+            .duration_ms
+            .filter(|duration| *duration > 0)
+            .map(|duration| file_size_bytes.saturating_mul(8) / duration);
+        let output = livethemusic_audio_engine::probe_default_output_capabilities()?;
+        Ok(AudioDetails {
+            codec: metadata.codec,
+            bitrate_kbps,
+            sample_rate_hz: metadata.sample_rate_hz,
+            bit_depth: metadata.bits_per_sample,
+            channels: metadata.channels,
+            duration_ms: metadata.duration_ms,
+            file_size_bytes,
+            output_device_name: output.device_name,
+            output_device_id: output.device_id,
+            output_device_format: output.device_format,
+            shared_mix_format: output.shared_mix_format,
+            max_exclusive_sample_rate_hz: output.max_exclusive_sample_rate_hz,
+            max_exclusive_bit_depth: output.max_exclusive_bit_depth,
+            supported_exclusive_rates: output.supported_exclusive_rates,
+        })
+    })
+    .await
+    .map_err(|error| format!("Audio details worker failed: {error}"))?
+}
 #[tauri::command]
 fn probe_local_file(path: String) -> Result<LocalFileMetadata, String> {
     let metadata = livethemusic_audio_engine::probe_local_file(Path::new(&path))?;
@@ -414,6 +477,7 @@ async fn play_youtube_music(
             downloaded_path.display()
         ),
     );
+    remember_active_media_path(downloaded_path.clone());
     let request = LocalTrackRequest {
         session_id,
         path: downloaded_path,
@@ -1166,19 +1230,21 @@ async fn play_lossless_addon(
                 && stream.data_url.is_none()
                 && stream.url.as_deref().is_some_and(|value| is_http(value)))
         {
-            let path = livethemusic_extractor::addon_dash::materialize_dash(
-                &client,
+            append_playback_diagnostic("addon-download", "starting ordered progressive DASH segment download");
+            let url = livethemusic_extractor::addon_dash::start_progressive_dash(
+                Arc::clone(&client),
                 &stream,
                 AddonIntent::Stream,
+                &cache_key,
             )
-            .map_err(|error| format!("Could not materialize the add-on DASH stream: {error}"))?;
+            .map_err(|error| format!("Could not start progressive add-on DASH stream: {error}"))?;
             return Ok((
-                path,
+                PathBuf::from(url),
                 Some(stream),
                 cache_key,
                 false,
                 resolved_id,
-                false,
+                true,
             ));
         }
 
@@ -1192,24 +1258,26 @@ async fn play_lossless_addon(
                     .to_owned()
             })?;
         let format = stream.format.as_deref().or(stream.codec.as_deref());
-        // The legacy desktop hands this HTTP URL to FFmpeg, which can decode a
-        // growing loopback HTTP response. The native Symphonia backend currently
-        // accepts filesystem paths only; passing the loopback URL as PathBuf (the
-        // previous port) made it try to open "http:\\..." as a Windows filename.
-        // Materialize the signed media request first, then hand the verified file
-        // to the native decoder. This preserves the endpoint/quality/auth flow
-        // while using the input contract the native backend actually supports.
-        append_playback_diagnostic("addon-download", "downloading media for native file decoder");
-        let path = client
-            .download_media(media_url, format, AddonIntent::Stream)
-            .map_err(|error| format!("Could not download add-on media: {error}"))?;
+        // Stream the signed response into a growing file and expose only its
+        // contiguous byte prefix over loopback HTTP. Symphonia consumes that live
+        // response while WinHTTP downloads the remaining bytes in the background.
+        append_playback_diagnostic("addon-download", "starting progressive direct-media download");
+        let url = livethemusic_extractor::addon_dash::start_progressive_media(
+            Arc::clone(&client),
+            media_url,
+            AddonIntent::Stream,
+            &cache_key,
+            addon_stream_container_extension(format, media_url),
+        )
+        .map_err(|error| format!("Could not start progressive add-on media: {error}"))?;
+        let path = PathBuf::from(url);
         Ok((
             path,
             Some(stream),
             cache_key,
             false,
             resolved_id,
-            false,
+            true,
         ))
     })
     .await
@@ -1307,30 +1375,40 @@ async fn play_lossless_addon(
         let monitor_declared_codec = declared_codec.to_owned();
         let monitor_quality = requested_quality.clone();
         thread::spawn(move || {
-            if let Ok(path) = monitor_completion.wait() {
-                if let Ok(probed) = livethemusic_audio_engine::probe_local_file(&path) {
-                    let quality_ok = addon_quality_violation(
-                        monitor_quality,
-                        &probed.codec,
-                        probed.sample_rate_hz,
-                        probed.bits_per_sample,
-                    )
-                    .is_none();
-                    let codec_ok = match (
-                        addon_codec_family(&monitor_declared_codec),
-                        addon_codec_family(&probed.codec),
-                    ) {
-                        (Some(declared), Some(actual)) => declared == actual,
-                        _ => false,
-                    };
-                    if quality_ok && codec_ok {
-                        let _ = livethemusic_extractor::addon_cache::store_verified_copy(
-                            &monitor_cache_key,
-                            &path,
-                            detected_media_container_extension(&path, &probed.codec),
-                        );
+            match monitor_completion.wait() {
+                Ok(path) => {
+                    append_playback_diagnostic(
+                        "addon-download",
+                        &format!("progressive download completed: {}", path.display()),
+                    );
+                    if let Ok(probed) = livethemusic_audio_engine::probe_local_file(&path) {
+                        let quality_ok = addon_quality_violation(
+                            monitor_quality,
+                            &probed.codec,
+                            probed.sample_rate_hz,
+                            probed.bits_per_sample,
+                        )
+                        .is_none();
+                        let codec_ok = match (
+                            addon_codec_family(&monitor_declared_codec),
+                            addon_codec_family(&probed.codec),
+                        ) {
+                            (Some(declared), Some(actual)) => declared == actual,
+                            _ => false,
+                        };
+                        if quality_ok && codec_ok {
+                            let _ = livethemusic_extractor::addon_cache::store_verified_copy(
+                                &monitor_cache_key,
+                                &path,
+                                detected_media_container_extension(&path, &probed.codec),
+                            );
+                        }
                     }
                 }
+                Err(error) => append_playback_diagnostic(
+                    "addon-download",
+                    &format!("progressive download FAILED: {error}"),
+                ),
             }
             monitor_completion.mark_verification_done();
         });
@@ -1358,11 +1436,15 @@ async fn play_lossless_addon(
                 .and_then(|metadata| metadata.duration_ms)
                 .or(duration_ms),
         });
+        remember_active_media_path(partial_path.clone());
         let request = LocalTrackRequest {
             session_id,
             path: downloaded_path,
             endpoint_id: None,
-            output_mode: OutputMode::PreferExclusive,
+            // A progressive loopback URL is a forward-only producer. Do not
+            // let the backend try exclusive playback and consume it before
+            // retrying in shared mode; match the legacy streaming path.
+            output_mode: OutputMode::ExplicitShared,
             start_position_ms: 0,
         };
         if let Err(error) = backend.play(request) {
@@ -1478,6 +1560,7 @@ async fn play_lossless_addon(
         album,
         duration_ms: probed.duration_ms.or(duration_ms),
     });
+    remember_active_media_path(downloaded_path.clone());
     let request = LocalTrackRequest {
         session_id,
         path: downloaded_path,
@@ -1559,6 +1642,7 @@ fn play_local_file(
         album,
         duration_ms,
     });
+    remember_active_media_path(PathBuf::from(&path));
     let request = LocalTrackRequest {
         session_id,
         path: path.into(),
@@ -1744,6 +1828,7 @@ pub fn run() {
             resolve_lossless_addon_stream,
             play_lossless_addon,
             probe_local_file,
+            get_audio_details,
             pick_local_file,
             scan_local_library,
             play_local_file,
