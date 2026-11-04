@@ -17,7 +17,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use wasapi::{AudioClient, Device, DeviceEnumerator, Direction, initialize_mta};
+use wasapi::{AudioClient, CapabilityProbe, Device, DeviceEnumerator, Direction, initialize_mta};
 
 mod codec_registry;
 mod device_notifications;
@@ -85,6 +85,19 @@ static PLAYBACK_OBSERVER: OnceLock<Mutex<Option<PlaybackObserver>>> = OnceLock::
 
 fn observer_slot() -> &'static Mutex<Option<PlaybackObserver>> {
     PLAYBACK_OBSERVER.get_or_init(|| Mutex::new(None))
+}
+
+fn is_loopback_media_url(input: &str) -> bool {
+    ["http://127.0.0.1:", "http://localhost:"]
+        .iter()
+        .any(|prefix| {
+            input
+                .strip_prefix(prefix)
+                .and_then(|authority| authority.split('/').next())
+                .is_some_and(|port| {
+                    !port.is_empty() && port.bytes().all(|byte| byte.is_ascii_digit())
+                })
+        })
 }
 
 pub(crate) fn notify_playback_started(sample_rate_hz: u32, channels: usize) {
@@ -170,6 +183,75 @@ pub use media_decoder::LocalMediaMetadata;
 /// Inspect supported media metadata without opening an output device or decoding the full file.
 pub fn probe_local_file(path: &Path) -> Result<LocalMediaMetadata, String> {
     media_decoder::probe_local_file(path)
+}
+
+#[derive(Debug, Clone)]
+pub struct OutputCapabilities {
+    pub device_name: String,
+    pub device_id: String,
+    pub device_format: String,
+    pub shared_mix_format: String,
+    pub max_exclusive_sample_rate_hz: Option<u32>,
+    pub max_exclusive_bit_depth: Option<u16>,
+    pub supported_exclusive_rates: Vec<u32>,
+}
+
+/// Query the default render endpoint's Windows formats and exclusive formats accepted by its driver.
+pub fn probe_default_output_capabilities() -> Result<OutputCapabilities, String> {
+    initialize_mta()
+        .ok()
+        .map_err(|error| format!("COM initialization failed: {error:?}"))?;
+    let enumerator =
+        DeviceEnumerator::new().map_err(|error| format!("WASAPI enumeration failed: {error:?}"))?;
+    let device = enumerator
+        .get_default_device(&Direction::Render)
+        .map_err(|error| format!("default output device unavailable: {error:?}"))?;
+    let client = device
+        .get_iaudioclient()
+        .map_err(|error| format!("WASAPI client unavailable: {error:?}"))?;
+    let describe = |format: &wasapi::WaveFormat| {
+        format!(
+            "{} Hz Â· {}-bit container / {}-bit valid Â· {} channels Â· {:?}",
+            format.get_samplespersec(),
+            format.get_bitspersample(),
+            format.get_validbitspersample(),
+            format.get_nchannels(),
+            format.get_subformat()
+        )
+    };
+    let device_format = device
+        .get_device_format()
+        .map(|format| describe(&format))
+        .unwrap_or_else(|error| format!("Unavailable: {error:?}"));
+    let shared_mix_format = client
+        .get_mixformat()
+        .map(|format| describe(&format))
+        .unwrap_or_else(|error| format!("Unavailable: {error:?}"));
+    let mut probe = CapabilityProbe::new(&device)
+        .map_err(|error| format!("exclusive capability probe unavailable: {error:?}"))?;
+    let supported = probe.supported_formats_all_rates();
+    let mut rates: Vec<u32> = supported
+        .iter()
+        .map(|format| format.get_samplespersec())
+        .collect();
+    rates.sort_unstable();
+    rates.dedup();
+    let max_exclusive_sample_rate_hz = rates.iter().copied().max();
+    let max_exclusive_bit_depth = supported
+        .iter()
+        .map(|format| format.get_validbitspersample())
+        .max();
+    Ok(OutputCapabilities {
+        device_name: device
+            .get_friendlyname()
+            .unwrap_or_else(|_| "Default audio output".to_owned()),
+        device_id: device.get_id().unwrap_or_default(),
+        device_format,
+        shared_mix_format,
+        max_exclusive_sample_rate_hz,
+        max_exclusive_bit_depth,
+        supported_exclusive_rates: rates,
+    })
 }
 
 /// Play one local media file using the existing POC decoder and WASAPI render loops.
@@ -264,7 +346,21 @@ fn play_local_file_inner(
     }
     let _observer_guard = ObserverGuard;
 
-    if !path.is_file() {
+    // Add-on progressive playback deliberately passes a loopback HTTP URL to
+    // Symphonia's LoopbackHttpSource. It is not a filesystem path; only enforce
+    // the regular-file guard for ordinary local media inputs.
+    let input = path.to_string_lossy();
+    let is_loopback_stream = is_loopback_media_url(&input);
+    // Progressive loopback inputs are forward-only HTTP streams. The exclusive
+    // path may consume decoder input before WASAPI rejects the exact format;
+    // retrying that same URL in shared mode then starts against a partially
+    // consumed producer. Route these streams directly through the shared path.
+    let output_mode = if is_loopback_stream {
+        PlaybackOutputMode::ExplicitShared
+    } else {
+        output_mode
+    };
+    if !is_loopback_stream && !path.is_file() {
         return Err(format!(
             "input path is not a readable regular file: {}",
             path.display()
@@ -466,8 +562,18 @@ fn should_fallback_to_shared(error_message: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlaybackOutputMode, should_fallback_to_shared};
+    use super::{PlaybackOutputMode, is_loopback_media_url, should_fallback_to_shared};
 
+    #[test]
+    fn progressive_stream_urls_are_not_treated_as_filesystem_paths() {
+        assert!(is_loopback_media_url("http://127.0.0.1:58525/track.m4a"));
+        assert!(is_loopback_media_url("http://localhost:58525/track.m4a"));
+        assert!(!is_loopback_media_url(
+            "http://127.0.0.1.evil:58525/track.m4a"
+        ));
+        assert!(!is_loopback_media_url("https://example.com/track.m4a"));
+        assert!(!is_loopback_media_url("C:\\Music\\track.m4a"));
+    }
     #[test]
     fn shared_fallback_is_restricted_to_expected_wasapi_errors() {
         assert!(should_fallback_to_shared("WASAPI HRESULT 0x88890008"));

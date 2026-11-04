@@ -125,6 +125,11 @@ pub fn set_playback_volume_percent(percent: u8) {
 }
 
 /// Probe local media metadata through the same decoder library used by the native backend.
+pub fn probe_default_output_capabilities()
+-> Result<livethemusic_audio_poc::OutputCapabilities, String> {
+    livethemusic_audio_poc::probe_default_output_capabilities()
+}
+
 pub fn probe_local_file(path: &Path) -> Result<livethemusic_audio_poc::LocalMediaMetadata, String> {
     livethemusic_audio_poc::probe_local_file(path)
 }
