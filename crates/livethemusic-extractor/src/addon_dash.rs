@@ -7,8 +7,8 @@ use std::{
     net::{TcpListener, TcpStream},
     path::PathBuf,
     sync::{
-        Arc, Condvar, Mutex, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Condvar, Mutex, OnceLock,
     },
     thread::{self, JoinHandle},
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -586,6 +586,9 @@ pub fn start_progressive_media(
             let result = worker_client
                 .download_media_progressive(&worker_url, &worker_partial, intent, |bytes| {
                     worker_shared.available.store(bytes, Ordering::Release);
+                    if bytes > 0 {
+                        worker_shared.ready.store(true, Ordering::Release);
+                    }
                     worker_shared.completion_changed.notify_all();
                 })
                 .map(|_| ());
@@ -730,18 +733,16 @@ fn download_progressive_dash(
             let queue = Arc::clone(&queue);
             let sender = sender.clone();
             let client = client;
-            scope.spawn(move || {
-                loop {
-                    if shared.cancelled.load(Ordering::Acquire) {
-                        break;
-                    }
-                    let task = queue.lock().ok().and_then(|mut queue| queue.pop_front());
-                    let Some((index, url)) = task else { break };
-                    let result = download_segment_with_retry(client, &url, intent, shared)
-                        .map_err(|error| error.to_string());
-                    if sender.send((index, result)).is_err() {
-                        break;
-                    }
+            scope.spawn(move || loop {
+                if shared.cancelled.load(Ordering::Acquire) {
+                    break;
+                }
+                let task = queue.lock().ok().and_then(|mut queue| queue.pop_front());
+                let Some((index, url)) = task else { break };
+                let result = download_segment_with_retry(client, &url, intent, shared)
+                    .map_err(|error| error.to_string());
+                if sender.send((index, result)).is_err() {
+                    break;
                 }
             });
         }
@@ -876,11 +877,33 @@ fn safe_loopback_extension(value: &str) -> &'static str {
     }
 }
 
+fn loopback_diagnostic(message: &str) {
+    let path = std::env::temp_dir()
+        .join("LiveTheMusic")
+        .join("diagnostics")
+        .join("loopback.log");
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{:?} {message}", SystemTime::now());
+    }
+}
 fn serve_loopback(listener: TcpListener, shared: Arc<ProgressiveShared>) {
     let mut handlers = Vec::new();
     while !shared.cancelled.load(Ordering::Acquire) {
         match listener.accept() {
-            Ok((stream, _)) => {
+            Ok((stream, peer)) => {
+                // The listener is nonblocking for responsive shutdown. Accepted
+                // sockets must be blocking because the stream writer does not
+                // implement retry handling for WSAEWOULDBLOCK.
+                if let Err(error) = stream.set_nonblocking(false) {
+                    loopback_diagnostic(&format!(
+                        "failed to switch accepted socket to blocking mode: {error}"
+                    ));
+                    continue;
+                }
+                loopback_diagnostic(&format!("accepted peer={peer} blocking=true"));
                 let shared = Arc::clone(&shared);
                 handlers.push(thread::spawn(move || {
                     serve_loopback_connection(stream, &shared)
@@ -898,7 +921,7 @@ fn serve_loopback(listener: TcpListener, shared: Arc<ProgressiveShared>) {
 }
 
 fn serve_loopback_connection(mut stream: TcpStream, shared: &ProgressiveShared) {
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    // Progressive consumers can pause briefly while the decoder probes or the output\n    // device is being initialized. A short socket timeout silently tears down the\n    // HTTP chunked response, which Symphonia correctly reports as a truncated stream.\n    // Keep a bounded timeout for shutdown safety, but tolerate normal decoder stalls.\n    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
     let cloned = match stream.try_clone() {
         Ok(cloned) => cloned,
         Err(_) => return,
@@ -932,6 +955,10 @@ fn serve_loopback_connection(mut stream: TcpStream, shared: &ProgressiveShared) 
             }
         }
     }
+    loopback_diagnostic(&format!(
+        "request={} range={range_start:?}",
+        request_line.trim()
+    ));
     let mut parts = request_line.split_whitespace();
     let method = parts.next().unwrap_or("");
     let path = parts.next().unwrap_or("");
@@ -1042,8 +1069,14 @@ fn serve_loopback_connection(mut stream: TcpStream, shared: &ProgressiveShared) 
     let mut sent = 0u64;
     let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        if shared.cancelled.load(Ordering::Acquire) {
-            return;
+        if shared.cancelled.load(Ordering::Acquire) && !shared.finished.load(Ordering::Acquire) {
+            // Cancellation is terminal for the producer, but an already-open
+            // chunked response must still be closed with its HTTP zero chunk.
+            // The legacy HttpServer closes response bodies normally on both
+            // download failure and explicit session teardown. Returning here
+            // would make Symphonia report a truncated progressive HTTP stream.
+            thread::sleep(PROGRESS_POLL);
+            continue;
         }
         let available = shared.available.load(Ordering::Acquire);
         if sent < available {
@@ -1057,24 +1090,26 @@ fn serve_loopback_connection(mut stream: TcpStream, shared: &ProgressiveShared) 
                 Err(_) => return,
             };
             let header = format!("{read:X}\r\n");
-            if stream.write_all(header.as_bytes()).is_err()
-                || stream.write_all(&buffer[..read]).is_err()
-                || stream.write_all(b"\r\n").is_err()
+            if let Err(error) = stream
+                .write_all(header.as_bytes())
+                .and_then(|_| stream.write_all(&buffer[..read]))
+                .and_then(|_| stream.write_all(b"\r\n"))
             {
+                loopback_diagnostic(&format!("chunk write failed sent={sent} available={available} finished={} cancelled={} error={error}", shared.finished.load(Ordering::Acquire), shared.cancelled.load(Ordering::Acquire)));
                 return;
             }
             sent += read as u64;
             continue;
         }
         if shared.finished.load(Ordering::Acquire) {
-            if shared
-                .failure
-                .lock()
-                .ok()
-                .is_some_and(|failure| failure.is_none())
-            {
-                let _ = stream.write_all(b"0\r\n\r\n");
-            }
+            // Java HttpServer in the reference desktop closes the response body
+            // on both success and download failure. Preserve the actual transfer
+            // error separately in ProgressiveCompletion and /status; do not turn
+            // a downloader error into a misleading malformed-HTTP-stream error.
+            let final_result = stream.write_all(b"0\r\n\r\n");
+            loopback_diagnostic(&format!(
+                "final chunk sent={sent} available={available} result={final_result:?}"
+            ));
             return;
         }
         thread::sleep(PROGRESS_POLL);
@@ -1410,14 +1445,14 @@ fn decode_xml(value: &str) -> String {
 }
 #[cfg(test)]
 mod tests {
-    use super::{ProgressiveShared, expand_number_template, parse_manifest, serve_loopback};
+    use super::{expand_number_template, parse_manifest, serve_loopback, ProgressiveShared};
     use std::{
         fs::{self, File, OpenOptions},
         io::{BufRead, BufReader, Read, Write},
         net::{TcpListener, TcpStream},
         sync::{
-            Arc, Condvar, Mutex,
             atomic::{AtomicBool, AtomicU64, Ordering},
+            Arc, Condvar, Mutex,
         },
         thread,
         time::{SystemTime, UNIX_EPOCH},
@@ -1448,14 +1483,12 @@ mod tests {
                 .unwrap(),
             "https://cdn.example/audio/chunk.m4s"
         );
-        assert!(
-            super::resolve_segment_url(
-                None,
-                Some("https://definatelynagato.example/audio/"),
-                "chunk.m4s"
-            )
-            .is_err()
-        );
+        assert!(super::resolve_segment_url(
+            None,
+            Some("https://definatelynagato.example/audio/"),
+            "chunk.m4s"
+        )
+        .is_err());
     }
 
     #[test]
@@ -1565,6 +1598,151 @@ mod tests {
         shared.cancelled.store(true, Ordering::Release);
         let _ = server.join();
         let _ = fs::remove_file(partial);
+    }
+
+    #[test]
+    fn progressive_server_terminates_chunked_response_after_clean_cancellation() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let partial =
+            std::env::temp_dir().join(format!("livethemusic-progressive-cancel-{nonce}.m4a"));
+        let mut initial = File::create(&partial).unwrap();
+        initial.write_all(b"x").unwrap();
+        initial.flush().unwrap();
+        let shared = Arc::new(ProgressiveShared {
+            partial: partial.clone(),
+            available: AtomicU64::new(1),
+            ready: AtomicBool::new(true),
+            finished: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            completion: Mutex::new(None),
+            completion_changed: Condvar::new(),
+            verification_done: AtomicBool::new(false),
+            server_stopped: AtomicBool::new(false),
+        });
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server_shared = Arc::clone(&shared);
+        let server = thread::spawn(move || serve_loopback(listener, server_shared));
+
+        let mut reader = BufReader::new(TcpStream::connect(("127.0.0.1", port)).unwrap());
+        write!(
+            reader.get_mut(),
+            "GET /track.m4a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        reader.get_mut().flush().unwrap();
+        let mut status = String::new();
+        reader.read_line(&mut status).unwrap();
+        assert!(status.contains("200 OK"));
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+        }
+
+        let mut chunk_header = String::new();
+        reader.read_line(&mut chunk_header).unwrap();
+        assert_eq!(chunk_header.trim(), "1");
+        let mut first_byte = [0u8; 1];
+        reader.read_exact(&mut first_byte).unwrap();
+        assert_eq!(first_byte, [b'x']);
+        let mut crlf = [0u8; 2];
+        reader.read_exact(&mut crlf).unwrap();
+        assert_eq!(&crlf, b"\r\n");
+
+        shared.cancelled.store(true, Ordering::Release);
+        shared.finished.store(true, Ordering::Release);
+        shared.completion_changed.notify_all();
+
+        let mut terminator = String::new();
+        reader.read_line(&mut terminator).unwrap();
+        assert_eq!(terminator.trim(), "0");
+        terminator.clear();
+        reader.read_line(&mut terminator).unwrap();
+        assert_eq!(terminator, "\r\n");
+        drop(reader);
+        server.join().unwrap();
+        fs::remove_file(partial).unwrap();
+    }
+
+    #[test]
+    fn progressive_server_terminates_chunked_response_after_download_failure() {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let partial =
+            std::env::temp_dir().join(format!("livethemusic-progressive-failure-{nonce}.m4a"));
+        let mut initial = File::create(&partial).unwrap();
+        initial.write_all(b"x").unwrap();
+        initial.flush().unwrap();
+        let shared = Arc::new(ProgressiveShared {
+            partial: partial.clone(),
+            available: AtomicU64::new(1),
+            ready: AtomicBool::new(true),
+            finished: AtomicBool::new(false),
+            cancelled: AtomicBool::new(false),
+            failure: Mutex::new(None),
+            completion: Mutex::new(None),
+            completion_changed: Condvar::new(),
+            verification_done: AtomicBool::new(false),
+            server_stopped: AtomicBool::new(false),
+        });
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server_shared = Arc::clone(&shared);
+        let server = thread::spawn(move || serve_loopback(listener, server_shared));
+
+        let mut reader = BufReader::new(TcpStream::connect(("127.0.0.1", port)).unwrap());
+        write!(
+            reader.get_mut(),
+            "GET /track.m4a HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n"
+        )
+        .unwrap();
+        reader.get_mut().flush().unwrap();
+        let mut status = String::new();
+        reader.read_line(&mut status).unwrap();
+        assert!(status.contains("200 OK"));
+        loop {
+            let mut line = String::new();
+            reader.read_line(&mut line).unwrap();
+            if line == "\r\n" || line == "\n" {
+                break;
+            }
+        }
+
+        let mut chunk_header = String::new();
+        reader.read_line(&mut chunk_header).unwrap();
+        assert_eq!(chunk_header.trim(), "1");
+        let mut first_byte = [0u8; 1];
+        reader.read_exact(&mut first_byte).unwrap();
+        assert_eq!(first_byte, [b'x']);
+        let mut crlf = [0u8; 2];
+        reader.read_exact(&mut crlf).unwrap();
+        assert_eq!(&crlf, b"\r\n");
+
+        *shared.failure.lock().unwrap() = Some("simulated segment download failure".into());
+        shared.cancelled.store(true, Ordering::Release);
+        shared.finished.store(true, Ordering::Release);
+        shared.completion_changed.notify_all();
+
+        let mut terminator = String::new();
+        reader.read_line(&mut terminator).unwrap();
+        assert_eq!(terminator.trim(), "0");
+        terminator.clear();
+        reader.read_line(&mut terminator).unwrap();
+        assert_eq!(terminator, "\r\n");
+        drop(reader);
+        server.join().unwrap();
+        fs::remove_file(partial).unwrap();
     }
 
     #[test]

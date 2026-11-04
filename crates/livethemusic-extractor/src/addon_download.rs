@@ -103,7 +103,10 @@ pub fn download_to_file_with_progress(
         },
         "open media session",
     )?;
-    unsafe { WinHttpSetTimeouts(session.0, 3_000, 5_000, 5_000, 8_000) }
+    // Match the legacy OkHttp media transport: 20s connection setup and
+    // 60s read timeout. Eight seconds was too aggressive for large DASH
+    // segments on slower CDNs and could cancel the progressive session early.
+    unsafe { WinHttpSetTimeouts(session.0, 20_000, 20_000, 20_000, 60_000) }
         .map_err(|e| AddonError::Transport(format!("configure media timeout: {e}")))?;
     let connection = Handle::new(
         unsafe { WinHttpConnect(session.0, PCWSTR(host_wide.as_ptr()), port, 0) },
