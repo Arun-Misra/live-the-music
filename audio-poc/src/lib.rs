@@ -10,14 +10,14 @@ use std::{
     io,
     path::Path,
     sync::{
-        Arc, Mutex, OnceLock,
         atomic::{AtomicBool, Ordering},
+        Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
 };
 
-use wasapi::{AudioClient, CapabilityProbe, Device, DeviceEnumerator, Direction, initialize_mta};
+use wasapi::{initialize_mta, AudioClient, CapabilityProbe, Device, DeviceEnumerator, Direction};
 
 mod codec_registry;
 mod device_notifications;
@@ -387,21 +387,37 @@ fn play_local_file_inner(
         (true, PlaybackOutputMode::PreferExclusive) => {
             match flac_playback::play_from(path, device, start_position_ms) {
                 Ok(()) => Ok(()),
-                Err(error)
-                    if endpoint_id.is_none() && should_fallback_to_shared(&error.to_string()) =>
-                {
-                    // Only the default-route policy may fall back. Re-open the same endpoint
-                    // by ID so a changed default device is never silently selected.
+                Err(error) if should_fallback_to_shared(&error.to_string()) => {
+                    // Re-open the same selected endpoint by ID; never follow a changed default.
                     let enumerator = DeviceEnumerator::new().map_err(|reopen_error| {
                         format!("exclusive FLAC playback failed ({error}); could not re-enumerate endpoint: {reopen_error:?}")
                     })?;
                     let same_device = choose_device(&enumerator, Some(&selected_id))
                         .map_err(|reopen_error| format!("exclusive FLAC playback failed ({error}); could not reopen the same endpoint: {reopen_error}"))?;
                     eprintln!(
-                        "Exact-format exclusive FLAC output was rejected ({error}); retrying the same endpoint in shared mode. Windows mixer conversion may occur; this is not source-native or bit-perfect output."
+                        "Exact-format native FLAC output was rejected ({error}); retrying the same endpoint through Symphonia's negotiated output path. It can resample to a supported exclusive rate and dither when narrowing to S24."
                     );
-                    flac_playback::play_shared_from(path, same_device, start_position_ms)
-                        .map_err(|fallback_error| format!("exclusive FLAC playback failed ({error}); shared-mode fallback failed: {fallback_error}"))
+                    match media_playback::play_from(path, same_device, false, start_position_ms) {
+                        Ok(()) => Ok(()),
+                        Err(resampling_error)
+                            if endpoint_id.is_none()
+                                && should_fallback_to_shared(&resampling_error.to_string()) =>
+                        {
+                            let enumerator = DeviceEnumerator::new().map_err(|reopen_error| {
+                                format!("native FLAC playback failed ({error}); Symphonia fallback failed ({resampling_error}); could not re-enumerate endpoint: {reopen_error:?}")
+                            })?;
+                            let shared_device = choose_device(&enumerator, Some(&selected_id))
+                                .map_err(|reopen_error| format!("native FLAC playback failed ({error}); Symphonia fallback failed ({resampling_error}); could not reopen the same endpoint: {reopen_error}"))?;
+                            eprintln!(
+                                "Symphonia could not obtain an exclusive format ({resampling_error}); using the existing explicit shared-mode FLAC fallback."
+                            );
+                            flac_playback::play_shared_from(path, shared_device, start_position_ms)
+                                .map_err(|shared_error| format!("native FLAC playback failed ({error}); Symphonia fallback failed ({resampling_error}); shared-mode fallback failed: {shared_error}"))
+                        }
+                        Err(resampling_error) => Err(format!(
+                            "native FLAC playback failed ({error}); Symphonia negotiated/resampling fallback failed: {resampling_error}"
+                        )),
+                    }
                 }
                 Err(error) => Err(error.to_string()),
             }
@@ -562,7 +578,7 @@ fn should_fallback_to_shared(error_message: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{PlaybackOutputMode, is_loopback_media_url, should_fallback_to_shared};
+    use super::{is_loopback_media_url, should_fallback_to_shared, PlaybackOutputMode};
 
     #[test]
     fn progressive_stream_urls_are_not_treated_as_filesystem_paths() {
@@ -589,3 +605,6 @@ mod tests {
         );
     }
 }
+mod audio_processing;
+mod output_negotiation;
+mod resampling_worker;

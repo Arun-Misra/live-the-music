@@ -13,8 +13,10 @@ use wasapi::{
 };
 
 use crate::{
-    flac_playback::{MediaPcmOutputFormat, open_exclusive_media_stream},
+    flac_playback::MediaPcmOutputFormat,
     media_decoder::{self, DecodeMessage, DecodedPcmChunk, DecodedPcmFormat},
+    output_negotiation::open_best_exclusive_media_stream,
+    resampling_worker::{spawn_media_resampling_worker, DitherRng},
 };
 
 const INITIAL_PREBUFFER_CHUNKS: usize = 3;
@@ -448,7 +450,7 @@ pub(crate) fn play_shared_from(
     if let Some((_, decoded_frames)) = reported_end {
         if written_frames != decoded_frames {
             return Err(io::Error::other(format!(
-                "decoder reported {decoded_frames} PCM frames, but {written_frames} source frames were queued"
+                "output pipeline reported {decoded_frames} frames, but {written_frames} output frames were queued"
             )).into());
         }
     }
@@ -470,7 +472,7 @@ pub(crate) fn play_shared_from(
             ("channels", channels.to_string()),
             ("output_format", format!("{decoded_format:?}")),
             ("buffer_frames", buffer_frames.to_string()),
-            ("decoded_frames_queued", written_frames.to_string()),
+            ("output_frames_queued", written_frames.to_string()),
             ("elapsed_seconds", format!("{elapsed_seconds:.3}")),
             (
                 "decoder_starvation_observations",
@@ -622,7 +624,7 @@ pub(crate) fn play_from(
     test_pause_resume: bool,
     start_position_ms: u64,
 ) -> Result<(), Box<dyn Error>> {
-    let (receiver, worker) =
+    let (mut receiver, worker) =
         media_decoder::spawn_decoder_from(path.to_path_buf(), start_position_ms);
     let first_message = match receive_message_cancellable(&receiver, Duration::from_secs(10)) {
         Ok(Some(message)) => message,
@@ -713,48 +715,130 @@ pub(crate) fn play_from(
         decoded_format.label()
     );
     println!(
-        "Output policy: preserve decoded sample rate/channels; S32 decoder output is narrowed directly to packed signed 24-bit integer PCM, while F32 follows the existing exact-format policy."
+        "Output policy: preserve decoded PCM unless the endpoint rejects the source rate; then use high-quality Rubato resampling to the nearest exact exclusive rate."
     );
-    println!(
-        "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. This exclusive path does not resample or remap channels; only the default-output dispatcher may retry shared mode after an exclusive format rejection."
-    );
+    if path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("flac"))
+    {
+        println!(
+            "FLAC is lossless at source; this Symphonia fallback may resample and dither during S24 conversion, so it is not claimed to be bit-perfect."
+        );
+    } else {
+        println!(
+            "AAC/Opus decoded PCM is lossy-source output, not source-bit-perfect audio. Exclusive playback preserves stereo channels; rate conversion occurs only when exact source-rate output is rejected."
+        );
+    }
 
-    let (audio_client, render_client, event, negotiated_format, output_format) =
-        match open_exclusive_media_stream(
-            &device,
-            sample_rate,
-            channels,
-            decoded_format == DecodedPcmFormat::S32,
-        ) {
-            Ok(stream) => stream,
-            Err(error) => {
-                drop(receiver);
-                let _ = worker.join();
-                return Err(error);
-            }
-        };
+    let negotiated = match open_best_exclusive_media_stream(
+        &device,
+        sample_rate,
+        channels,
+        decoded_format == DecodedPcmFormat::S32,
+    ) {
+        Ok(stream) => stream,
+        Err(error) => {
+            drop(receiver);
+            let _ = worker.join();
+            return Err(error);
+        }
+    };
+    let audio_client = negotiated.audio_client;
+    let render_client = negotiated.render_client;
+    let event = negotiated.event;
+    let negotiated_format = negotiated.format;
+    let output_format = negotiated.output_format;
+    let output_sample_rate = negotiated.sample_rate;
     println!("Selected WASAPI exclusive format: {negotiated_format:?}");
+    let mut resampler_worker = None;
+    let mut output_sample_rate_for_clock = sample_rate;
+    if output_sample_rate != sample_rate {
+        println!(
+            "Sample-rate conversion: {sample_rate} -> {output_sample_rate} Hz using Rubato FFT resampling."
+        );
+        let initial_end = if ended { reported_end } else { None };
+        let (resampled_receiver, dsp_worker) = spawn_media_resampling_worker(
+            receiver,
+            std::mem::take(&mut queue),
+            sample_rate,
+            output_sample_rate,
+            channels,
+            decoded_format,
+            initial_end,
+        );
+        receiver = resampled_receiver;
+        resampler_worker = Some(dsp_worker);
+        ended = false;
+        reported_end = None;
+        pcm_spec = Some((output_sample_rate, channels));
+        queue = VecDeque::new();
+        let converted_prebuffer = (|| -> Result<(), Box<dyn Error>> {
+            while queue.len() < INITIAL_PREBUFFER_CHUNKS && !ended {
+                if !receive_chunk(
+                    &receiver,
+                    &mut queue,
+                    &mut ended,
+                    &mut reported_end,
+                    &mut pcm_spec,
+                    true,
+                    Duration::from_secs(10),
+                )? {
+                    return Err(
+                        io::Error::other("timed out while prebuffering resampled PCM").into(),
+                    );
+                }
+            }
+            Ok(())
+        })();
+        if let Err(error) = converted_prebuffer {
+            drop(receiver);
+            if let Some(dsp_worker) = resampler_worker.take() {
+                let _ = dsp_worker.join();
+            }
+            let _ = worker.join();
+            return Err(error);
+        }
+        if queue.is_empty() {
+            drop(receiver);
+            if let Some(dsp_worker) = resampler_worker.take() {
+                let _ = dsp_worker.join();
+            }
+            let _ = worker.join();
+            return Err(io::Error::other("resampler produced no playable PCM frames").into());
+        }
+        output_sample_rate_for_clock = output_sample_rate;
+    }
     let endpoint_name = device.get_friendlyname()?;
     let endpoint_id = device.get_id()?;
     let shared_device_format = device
         .get_device_format()
         .map(|format| format!("{format:?}"))
         .unwrap_or_else(|error| format!("unavailable: {error:?}"));
-    let conversion_path = match output_format {
-        MediaPcmOutputFormat::F32 => "decoded float32 submitted unchanged",
-        MediaPcmOutputFormat::S24 => "decoded float32 converted to packed signed 24-bit integer",
+    let conversion_path = match (decoded_format, output_format) {
+        (DecodedPcmFormat::F32, MediaPcmOutputFormat::F32) => "decoded float32 submitted unchanged",
+        (DecodedPcmFormat::F32, MediaPcmOutputFormat::S24) => {
+            "decoded float32 converted to packed signed 24-bit integer with TPDF dither"
+        }
+        (DecodedPcmFormat::S32, MediaPcmOutputFormat::S24) => {
+            "decoded signed 32-bit integer converted to packed signed 24-bit with TPDF dither"
+        }
+        (DecodedPcmFormat::S32, MediaPcmOutputFormat::F32) => {
+            "unsupported signed 32-bit to float32 output conversion"
+        }
+        _ => "unsupported decoded/output PCM conversion",
     };
     match output_format {
         MediaPcmOutputFormat::F32 => {
             println!("Output conversion: none; decoded F32 PCM is submitted unchanged.")
         }
         MediaPcmOutputFormat::S24 => println!(
-            "Output conversion: {} to packed S24 using integer-domain narrowing or finite-value sanitization, clamping, and round-to-nearest; no dither is applied.",
+            "Output conversion: {} to packed S24 using integer-domain narrowing or finite-value sanitization, clamping, round-to-nearest, and TPDF dither at the destination LSB.",
             decoded_format.label()
         ),
     }
 
     let started = Instant::now();
+    let mut dither = DitherRng::new();
     let mut current: Option<DecodedPcmChunk> = None;
     let mut current_offset_frames = 0_usize;
     let mut stream_started = false;
@@ -796,8 +880,9 @@ pub(crate) fn play_from(
                     .unwrap_or_else(|| "unknown".to_string()),
             ),
             ("decoded_sample_rate_hz", sample_rate.to_string()),
+            ("output_sample_rate_hz", output_sample_rate.to_string()),
             ("decoded_channels", channels.to_string()),
-            ("decoded_sample_format", "float32".to_string()),
+            ("decoded_sample_format", decoded_format.label().to_string()),
             (
                 "shared_device_format_property",
                 shared_device_format.clone(),
@@ -816,7 +901,13 @@ pub(crate) fn play_from(
             ("share_mode", "exclusive".to_string()),
             ("timing_mode", "event_driven".to_string()),
             ("buffer_frames", buffer_frames.to_string()),
-            ("conversion_path", conversion_path.to_string()),
+            (
+                "conversion_path",
+                format!(
+                    "{conversion_path}; sample-rate {} -> {} Hz",
+                    sample_rate, output_sample_rate
+                ),
+            ),
             ("bit_perfect_status", "not_verified".to_string()),
         ]);
         let initial_space = audio_client
@@ -844,6 +935,7 @@ pub(crate) fn play_from(
             &mut pcm_spec,
             decoded_format,
             output_format,
+            &mut dither,
             buffer_frames,
             Duration::from_secs(2),
         )?;
@@ -857,7 +949,7 @@ pub(crate) fn play_from(
 
         audio_client.start_stream()?;
         stream_started = true;
-        crate::notify_playback_started(sample_rate, channels);
+        crate::notify_playback_started(output_sample_rate_for_clock, channels);
         println!("Decoded media playback started.");
         let mut last_endpoint_check = Instant::now();
 
@@ -907,6 +999,7 @@ pub(crate) fn play_from(
                 &mut pcm_spec,
                 decoded_format,
                 output_format,
+                &mut dither,
                 buffer_frames,
                 DECODE_WAIT,
             )?;
@@ -916,7 +1009,7 @@ pub(crate) fn play_from(
                 crate::diagnostics::emit_output_starvation(
                     &info.codec,
                     "exclusive",
-                    sample_rate,
+                    output_sample_rate_for_clock,
                     buffer_frames,
                     source_frames,
                     started.elapsed().as_secs_f64(),
@@ -927,7 +1020,7 @@ pub(crate) fn play_from(
             }
         }
 
-        drain_final_event_buffer(buffer_frames, sample_rate);
+        drain_final_event_buffer(buffer_frames, output_sample_rate_for_clock);
         Ok(())
     })();
 
@@ -983,12 +1076,24 @@ pub(crate) fn play_from(
     }
 
     drop(receiver);
+    let resampler_result = if let Some(dsp_worker) = resampler_worker {
+        Some(
+            dsp_worker
+                .join()
+                .map_err(|_| io::Error::other("media resampling worker panicked"))?,
+        )
+    } else {
+        None
+    };
     let worker_result = worker
         .join()
         .map_err(|_| io::Error::other("media decoder thread panicked"))?;
     playback_result?;
     stop_result?;
     worker_result.map_err(io::Error::other)?;
+    if let Some(result) = resampler_result {
+        result.map_err(io::Error::other)?;
+    }
 
     if let Some((_, decoded_frames)) = reported_end {
         if written_frames != decoded_frames {
@@ -1011,7 +1116,7 @@ pub(crate) fn play_from(
                 "format_status",
                 "initialized_selected_exact_format".to_string(),
             ),
-            ("sample_rate_hz", sample_rate.to_string()),
+            ("sample_rate_hz", output_sample_rate_for_clock.to_string()),
             ("channels", channels.to_string()),
             (
                 "output_format",
@@ -1143,6 +1248,7 @@ fn write_event_buffer(
     pcm_spec: &mut Option<(u32, usize)>,
     source_format: DecodedPcmFormat,
     output_format: MediaPcmOutputFormat,
+    dither: &mut DitherRng,
     buffer_frames: usize,
     receive_timeout: Duration,
 ) -> Result<(usize, bool, bool), Box<dyn Error>> {
@@ -1217,10 +1323,10 @@ fn write_event_buffer(
                 destination_slice.copy_from_slice(source_slice)
             }
             (DecodedPcmFormat::F32, MediaPcmOutputFormat::S24) => {
-                copy_float_samples_to_s24(source_slice, destination_slice)?
+                copy_float_samples_to_s24(source_slice, destination_slice, dither)?
             }
             (DecodedPcmFormat::S32, MediaPcmOutputFormat::S24) => {
-                copy_s32_samples_to_s24(source_slice, destination_slice)?
+                copy_s32_samples_to_s24(source_slice, destination_slice, dither)?
             }
             (DecodedPcmFormat::S32, MediaPcmOutputFormat::F32) => {
                 return Err(io::Error::other(
@@ -1281,7 +1387,11 @@ fn drain_final_event_buffer(buffer_frames: usize, sample_rate: u32) {
     thread::sleep(duration + Duration::from_millis(2));
 }
 
-fn copy_s32_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), Box<dyn Error>> {
+fn copy_s32_samples_to_s24(
+    source: &[u8],
+    destination: &mut [u8],
+    dither: &mut DitherRng,
+) -> Result<(), Box<dyn Error>> {
     if source.len() % 4 != 0 || destination.len() != (source.len() / 4) * 3 {
         return Err(
             io::Error::other("S32 to S24 conversion received a misaligned sample buffer").into(),
@@ -1292,24 +1402,27 @@ fn copy_s32_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), 
         source.chunks_exact(4).zip(destination.chunks_exact_mut(3))
     {
         let sample = i32::from_le_bytes(source_sample.try_into()?);
-        // Keep conversion in the integer domain: round to nearest (ties
-        // away from zero), saturate to signed 24-bit, then pack little-endian.
-        let wide = i64::from(sample);
-        let magnitude = wide.unsigned_abs();
-        let rounded_magnitude = (magnitude + 128) >> 8;
-        let rounded = if wide < 0 {
-            -(rounded_magnitude as i64)
+        // Preserve exact full-scale endpoints. For all other values, add
+        // TPDF noise at the 24-bit destination LSB before quantization.
+        let narrowed = if sample == i32::MIN {
+            -8_388_608
+        } else if sample == i32::MAX {
+            8_388_607
         } else {
-            rounded_magnitude as i64
+            let scaled = f64::from(sample) / 256.0 + dither.tpdf();
+            scaled.round().clamp(-8_388_608.0, 8_388_607.0) as i32
         };
-        let narrowed = rounded.clamp(-8_388_608, 8_388_607) as i32;
         let bytes = narrowed.to_le_bytes();
         destination_sample.copy_from_slice(&bytes[..3]);
     }
     Ok(())
 }
 
-fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<(), Box<dyn Error>> {
+fn copy_float_samples_to_s24(
+    source: &[u8],
+    destination: &mut [u8],
+    dither: &mut DitherRng,
+) -> Result<(), Box<dyn Error>> {
     if source.len() % 4 != 0 || destination.len() != (source.len() / 4) * 3 {
         return Err(
             io::Error::other("F32 to S24 conversion received a misaligned sample buffer").into(),
@@ -1326,8 +1439,14 @@ fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<()
             source_sample[3],
         ]);
         let finite_value = if value.is_finite() { value } else { 0.0 };
-        let scaled = (finite_value.clamp(-1.0, 1.0) * 8_388_608.0).round();
-        let integer = scaled.clamp(-8_388_608.0, 8_388_607.0) as i32;
+        let integer = if finite_value <= -1.0 {
+            -8_388_608
+        } else if finite_value >= 1.0 {
+            8_388_607
+        } else {
+            let scaled = f64::from(finite_value) * 8_388_608.0 + dither.tpdf();
+            scaled.round().clamp(-8_388_608.0, 8_388_607.0) as i32
+        };
         let bytes = integer.to_le_bytes();
         destination_sample.copy_from_slice(&bytes[..3]);
     }
@@ -1337,6 +1456,7 @@ fn copy_float_samples_to_s24(source: &[u8], destination: &mut [u8]) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::{copy_float_samples_to_s24, copy_s32_samples_to_s24};
+    use crate::resampling_worker::DitherRng;
 
     #[test]
     fn float_to_s24_conversion_clamps_and_rounds_signed_samples() {
@@ -1345,22 +1465,28 @@ mod tests {
             .flat_map(f32::to_le_bytes)
             .collect();
         let mut destination = vec![0_u8; 18];
-        copy_float_samples_to_s24(&source, &mut destination).unwrap();
-        assert_eq!(
-            destination,
-            [
-                0x00, 0x00, 0x00, // zero
-                0x00, 0x00, 0x40, // +0.5
-                0x00, 0x00, 0xc0, // -0.5
-                0xff, 0xff, 0x7f, // +1.0 saturates to max S24
-                0x00, 0x00, 0x80, // -1.0 maps to min S24
-                0x00, 0x00, 0x00, // non-finite values become silence
-            ]
-        );
+        let mut dither = DitherRng::new();
+        copy_float_samples_to_s24(&source, &mut destination, &mut dither).unwrap();
+        let samples: Vec<i32> = destination.chunks_exact(3).map(unpack_s24).collect();
+        assert!(samples[0].abs() <= 1);
+        assert!((samples[1] - 4_194_304).abs() <= 1);
+        assert!((samples[2] + 4_194_304).abs() <= 1);
+        assert_eq!(samples[3], 8_388_607);
+        assert_eq!(samples[4], -8_388_608);
+        assert!(samples[5].abs() <= 1);
+    }
+
+    fn unpack_s24(bytes: &[u8]) -> i32 {
+        let raw = i32::from(bytes[0]) | (i32::from(bytes[1]) << 8) | (i32::from(bytes[2]) << 16);
+        if raw & 0x0080_0000 != 0 {
+            raw | !0x00ff_ffff
+        } else {
+            raw
+        }
     }
 
     #[test]
-    fn s32_to_s24_conversion_preserves_sign_and_rounds_in_integer_domain() {
+    fn s32_to_s24_conversion_preserves_sign_and_dithers_at_destination_lsb() {
         let source: Vec<u8> = [
             0_i32,
             256,
@@ -1374,23 +1500,27 @@ mod tests {
         .flat_map(i32::to_le_bytes)
         .collect();
         let mut destination = vec![0_u8; 21];
-        copy_s32_samples_to_s24(&source, &mut destination).unwrap();
-        assert_eq!(
-            destination,
-            [
-                0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xff, 0xff, 0xff, 0x00, 0x00, 0x40, 0x00, 0x00,
-                0xc0, 0xff, 0xff, 0x7f, 0x00, 0x00, 0x80,
-            ]
-        );
+        let mut dither = DitherRng::new();
+        copy_s32_samples_to_s24(&source, &mut destination, &mut dither).unwrap();
+        let samples: Vec<i32> = destination.chunks_exact(3).map(unpack_s24).collect();
+        assert!(samples[0].abs() <= 1);
+        assert!((samples[1] - 1).abs() <= 1);
+        assert!((samples[2] + 1).abs() <= 1);
+        assert!((samples[3] - 4_194_304).abs() <= 1);
+        assert!((samples[4] + 4_194_304).abs() <= 1);
+        assert_eq!(samples[5], 8_388_607);
+        assert_eq!(samples[6], -8_388_608);
     }
 
     #[test]
     fn s32_to_s24_conversion_rejects_misaligned_buffers() {
-        assert!(copy_s32_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0]).is_err());
+        let mut dither = DitherRng::new();
+        assert!(copy_s32_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0], &mut dither).is_err());
     }
 
     #[test]
     fn float_to_s24_conversion_rejects_misaligned_buffers() {
-        assert!(copy_float_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0]).is_err());
+        let mut dither = DitherRng::new();
+        assert!(copy_float_samples_to_s24(&[0, 0, 0], &mut [0, 0, 0], &mut dither).is_err());
     }
 }
