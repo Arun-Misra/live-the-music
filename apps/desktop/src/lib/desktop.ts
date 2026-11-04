@@ -59,6 +59,12 @@ export type AudioEngineStatus = {
   volumeControlAvailable: boolean;
 };
 
+export type AudioDetails = {
+  codec: string; bitrateKbps: number | null; sampleRateHz: number | null; bitDepth: number | null;
+  channels: number | null; durationMs: number | null; fileSizeBytes: number; outputDeviceName: string;
+  outputDeviceId: string; outputDeviceFormat: string; sharedMixFormat: string;
+  maxExclusiveSampleRateHz: number | null; maxExclusiveBitDepth: number | null; supportedExclusiveRates: number[];
+};
 export type LocalFileMetadata = {
   codec: string;
   sampleRateHz: number | null;
@@ -281,6 +287,11 @@ export async function getPlayerSnapshot(): Promise<PlaybackSnapshot> {
   return invoke<PlaybackSnapshot>("get_player_snapshot");
 }
 
+/** Returns source metadata and a driver-probed capability report for the active track. */
+export async function getAudioDetails(): Promise<AudioDetails> {
+  if (!isTauri()) throw new Error("Audio details require the native desktop runtime.");
+  return invoke<AudioDetails>("get_audio_details");
+}
 /** Returns the native backend's actual capability flags. */
 export async function getAudioEngineStatus(): Promise<AudioEngineStatus> {
   if (!isTauri()) {
