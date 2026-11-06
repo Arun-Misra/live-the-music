@@ -1,0 +1,491 @@
+/* ---------------------------------------------------------------------------
+   Base layer — reset, bundled font, Material 3 type scale, liquid glass.
+   Tokens are injected as CSS variables by ThemeProvider (src/theme).
+   --------------------------------------------------------------------------- */
+
+@font-face {
+  font-family: "Google Sans Flex";
+  src: url("/fonts/google_sans_flex.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  --font-display: "Google Sans Flex", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+  --font-body: "Google Sans Flex", "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", monospace;
+
+  --wave-lime: #c9fb00;
+  --wave-teal: #012226;
+
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 20px;
+  --radius-xl: 28px;
+  --radius-xxl: 48px;
+  --radius-hero: 32px;
+  --radius-pill: 999px;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+
+  --motion-spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --motion-standard: cubic-bezier(0.2, 0, 0, 1);
+  --motion-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
+
+  --glass-blur: 26px;
+  --glass-saturate: 165%;
+
+  --shadow-1: 0 2px 8px rgb(0 0 0 / 22%);
+  --shadow-2: 0 10px 28px rgb(0 0 0 / 32%);
+  --shadow-3: 0 24px 60px rgb(0 0 0 / 45%);
+
+  --header-height: 76px;
+  --mini-height: 74px;
+  --nav-height: 68px;
+  --page-max: 1320px;
+}
+
+[data-font="system"] {
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--md-background, #01181b);
+  color: var(--md-on-background, #e4f8f8);
+  font-family: var(--font-body);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 430;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  overflow: hidden;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+}
+
+a {
+  color: var(--md-primary);
+  text-decoration: none;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--md-primary) 34%, transparent);
+}
+
+/* --- Scrollbars ---------------------------------------------------------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--md-outline) 70%, transparent) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--md-outline) 62%, transparent);
+  border-radius: 999px;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--md-outline);
+  background-clip: content-box;
+}
+
+/* --- Type scale ---------------------------------------------------------- */
+
+.type-display-large,
+.type-display-medium,
+.type-display-small,
+.type-headline-large,
+.type-headline-medium,
+.type-headline-small,
+.type-title-large,
+.type-title-medium,
+.type-title-small,
+.type-body-large,
+.type-body-medium,
+.type-body-small,
+.type-label-large,
+.type-label-medium,
+.type-label-small {
+  font-family: var(--font-display);
+  margin: 0;
+  text-wrap: balance;
+}
+
+.type-display-large { font-size: 57px; line-height: 64px; font-weight: 760; letter-spacing: -0.02em; }
+.type-display-medium { font-size: 45px; line-height: 52px; font-weight: 740; letter-spacing: -0.02em; }
+.type-display-small { font-size: 36px; line-height: 44px; font-weight: 720; letter-spacing: -0.015em; }
+.type-headline-large { font-size: 32px; line-height: 40px; font-weight: 800; letter-spacing: -0.02em; }
+.type-headline-medium { font-size: 28px; line-height: 36px; font-weight: 780; letter-spacing: -0.015em; }
+.type-headline-small { font-size: 24px; line-height: 32px; font-weight: 760; letter-spacing: -0.01em; }
+.type-title-large { font-size: 22px; line-height: 28px; font-weight: 640; letter-spacing: -0.005em; }
+.type-title-medium { font-size: 16px; line-height: 24px; font-weight: 600; }
+.type-title-small { font-size: 14px; line-height: 20px; font-weight: 580; letter-spacing: 0.005em; }
+.type-body-large { font-size: 16px; line-height: 24px; font-weight: 440; font-family: var(--font-body); }
+.type-body-medium { font-size: 15px; line-height: 22px; font-weight: 430; font-family: var(--font-body); }
+.type-body-small { font-size: 13px; line-height: 18px; font-weight: 420; font-family: var(--font-body); letter-spacing: 0.01em; }
+.type-label-large { font-size: 14px; line-height: 20px; font-weight: 680; font-family: var(--font-body); }
+.type-label-medium { font-size: 12px; line-height: 16px; font-weight: 660; font-family: var(--font-body); letter-spacing: 0.02em; }
+.type-label-small { font-size: 11px; line-height: 16px; font-weight: 660; font-family: var(--font-body); letter-spacing: 0.03em; }
+
+.muted { color: var(--md-on-surface-variant); }
+.primary-text { color: var(--md-primary); }
+.truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.clamp-3 {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* --- Liquid glass -------------------------------------------------------- */
+
+:root {
+  --glass-fill: color-mix(in oklab, var(--md-surface-container) 72%, transparent);
+  --glass-fill-strong: color-mix(in oklab, var(--md-surface-container-high) 88%, transparent);
+  --glass-fill-soft: color-mix(in oklab, var(--md-surface-container) 46%, transparent);
+  --glass-border: color-mix(in oklab, var(--md-outline-variant) 62%, transparent);
+  --glass-edge: color-mix(in oklab, var(--md-on-surface) 10%, transparent);
+}
+
+[data-glass="off"] {
+  --glass-fill: var(--md-surface-container);
+  --glass-fill-strong: var(--md-surface-container-high);
+  --glass-fill-soft: var(--md-surface-container-low);
+}
+
+.glass {
+  position: relative;
+  background: var(--glass-fill);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-1), inset 0 1px 0 var(--glass-edge);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+[data-glass="off"] .glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.glass-strong {
+  position: relative;
+  background: var(--glass-fill-strong);
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--shadow-2), inset 0 1px 0 var(--glass-edge);
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+}
+
+[data-glass="off"] .glass-strong {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.glass-soft {
+  background: var(--glass-fill-soft);
+  border: 1px solid color-mix(in oklab, var(--glass-border) 55%, transparent);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+
+[data-glass="off"] .glass-soft {
+  background: var(--md-surface-container-low);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* --- Buttons ------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 20px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-weight: 660;
+  letter-spacing: 0.01em;
+  transition: background var(--duration, 160ms) var(--motion-standard),
+    transform 160ms var(--motion-spring), color 160ms var(--motion-standard);
+  white-space: nowrap;
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.btn-filled {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.btn-filled:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-primary) 88%, var(--md-on-primary));
+}
+
+.btn-tonal {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.btn-tonal:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-secondary-container) 84%, var(--md-on-secondary-container));
+}
+
+.btn-outlined {
+  border: 1px solid var(--md-outline);
+  color: var(--md-on-surface);
+}
+
+.btn-outlined:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+}
+
+.btn-text {
+  color: var(--md-primary);
+  padding: 0 14px;
+}
+
+.btn-text:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-primary) 12%, transparent);
+}
+
+.btn-danger {
+  color: var(--md-error);
+  border: 1px solid color-mix(in oklab, var(--md-error) 55%, transparent);
+}
+
+.btn-full {
+  width: 100%;
+}
+
+.btn-small {
+  height: 32px;
+  padding: 0 14px;
+  font-size: 12px;
+}
+
+/* Icon buttons ------------------------------------------------------------ */
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--md-on-surface-variant);
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard),
+    transform 160ms var(--motion-spring);
+}
+
+.icon-btn:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 9%, transparent);
+  color: var(--md-on-surface);
+}
+
+.icon-btn:active {
+  transform: scale(0.92);
+}
+
+.icon-btn.filled-tonal {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.icon-btn.filled-tonal:hover {
+  background: color-mix(in oklab, var(--md-secondary-container) 82%, var(--md-on-secondary-container));
+}
+
+.icon-btn.small {
+  width: 32px;
+  height: 32px;
+}
+
+.icon-btn.active {
+  color: var(--md-primary);
+}
+
+.icon-btn.active::after {
+  content: "";
+  position: absolute;
+  transform: translateY(16px);
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Chips ------------------------------------------------------------------- */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--md-outline-variant);
+  background: transparent;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 160ms, color 160ms, border-color 160ms;
+}
+
+.chip:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+  color: var(--md-on-surface);
+}
+
+.chip.selected {
+  background: var(--md-secondary-container);
+  border-color: transparent;
+  color: var(--md-on-secondary-container);
+}
+
+.chip.small {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 12px;
+}
+
+/* Badges ------------------------------------------------------------------ */
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in oklab, var(--md-primary) 18%, transparent);
+  color: var(--md-primary);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.badge.neutral {
+  background: color-mix(in oklab, var(--md-on-surface) 9%, transparent);
+  color: var(--md-on-surface-variant);
+}
+
+/* Focus ring -------------------------------------------------------------- */
+
+:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+/* Shared layout ----------------------------------------------------------- */
+
+.page {
+  width: 100%;
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: 0 40px;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
