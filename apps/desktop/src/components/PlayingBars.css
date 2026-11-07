@@ -1,0 +1,38 @@
+/* Equalizer bars used wherever a track is playing. */
+
+.playing-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 16px;
+  height: 16px;
+  color: var(--md-primary);
+}
+
+.playing-bars > span {
+  flex: 1 1 auto;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: bottom center;
+  animation: playing-bar 900ms linear infinite;
+}
+
+.playing-bars > span:nth-child(1) { animation-delay: -820ms; }
+.playing-bars > span:nth-child(2) { animation-delay: -640ms; }
+.playing-bars > span:nth-child(3) { animation-delay: -460ms; }
+.playing-bars > span:nth-child(4) { animation-delay: -260ms; }
+
+.playing-bars.paused > span {
+  animation-play-state: paused;
+}
+
+@keyframes playing-bar {
+  0% { transform: scaleY(0.32); }
+  18% { transform: scaleY(0.92); }
+  36% { transform: scaleY(0.48); }
+  54% { transform: scaleY(1); }
+  72% { transform: scaleY(0.4); }
+  88% { transform: scaleY(0.7); }
+  100% { transform: scaleY(0.32); }
+}
