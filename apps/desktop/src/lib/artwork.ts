@@ -48,7 +48,6 @@ export function coverStyle(seed: string): CSSProperties {
 }
 
 export function coverPaletteForSeed(seed: string): CoverPalette {
-  const colors = coverColors(seed);
   const hash = hashSeed(seed);
   return {
     accentHex: hslToHex(hash % 360, 74, 64),
