@@ -1,0 +1,69 @@
+/* Floating dropdown menu panel. */
+
+.menu-panel {
+  position: fixed;
+  z-index: 90;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--md-surface-container-high);
+  box-shadow: var(--shadow-3);
+  animation: menu-in 140ms var(--motion-standard);
+  transform-origin: top right;
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94) translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-xs);
+  color: var(--md-on-surface);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  transition: background 120ms var(--motion-standard);
+}
+
+.menu-item:hover:not(:disabled) {
+  background: color-mix(in oklab, var(--md-on-surface) 9%, transparent);
+}
+
+.menu-item:disabled {
+  color: var(--md-on-surface-variant);
+}
+
+.menu-item.danger {
+  color: var(--md-error);
+}
+
+.menu-label {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-hint {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.menu-divider {
+  height: 1px;
+  margin: 6px 8px;
+  background: color-mix(in oklab, var(--md-outline-variant) 70%, transparent);
+}
