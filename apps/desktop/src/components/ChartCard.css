@@ -1,0 +1,78 @@
+/* Ranked chart row. */
+
+.chart-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  height: 76px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  text-align: left;
+  transition: background 160ms var(--motion-standard), transform 200ms var(--motion-spring);
+}
+
+.chart-card.top {
+  background: color-mix(in oklab, var(--md-primary-container) 25%, transparent);
+}
+
+.chart-card:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+}
+
+.chart-card:active {
+  transform: scale(0.99);
+}
+
+.chart-rank {
+  flex: none;
+  width: 40px;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 55%, transparent);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-card.top .chart-rank {
+  color: var(--md-primary);
+}
+
+.chart-art {
+  flex: none;
+}
+
+.chart-play {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 55%);
+  color: #fff;
+}
+
+.chart-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.chart-title {
+  color: var(--md-on-surface);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.chart-artist {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 80%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+}
