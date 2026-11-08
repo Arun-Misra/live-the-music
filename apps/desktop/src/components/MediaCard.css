@@ -1,0 +1,78 @@
+/* Square shelf card. */
+
+.media-card {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 200ms var(--motion-spring);
+}
+
+.media-card:active {
+  transform: scale(0.985);
+}
+
+.media-card-art {
+  transition: box-shadow 220ms var(--motion-standard), transform 220ms var(--motion-spring);
+}
+
+.media-card:hover .media-card-art,
+.media-card:focus-visible .media-card-art {
+  box-shadow: var(--shadow-2);
+  transform: translateY(-2px);
+}
+
+.media-card-play {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  box-shadow: var(--shadow-2);
+  opacity: 0;
+  transform: translateY(6px) scale(0.9);
+  transition: opacity 180ms var(--motion-standard), transform 200ms var(--motion-spring);
+  pointer-events: none;
+}
+
+.media-card:hover .media-card-play,
+.media-card:focus-visible .media-card-play {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.media-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  height: 42px;
+  padding: 8px 2px 0;
+  overflow: hidden;
+}
+
+.media-card-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.media-card-subtitle {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 78%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
