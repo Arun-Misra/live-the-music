@@ -1,0 +1,94 @@
+/* Compact track row. */
+
+.track-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  text-align: left;
+  transition: background 140ms var(--motion-standard);
+}
+
+.track-row:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+
+.track-row:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: -2px;
+}
+
+.track-row.active {
+  background: color-mix(in oklab, var(--md-primary-container) 35%, transparent);
+}
+
+.track-row-index {
+  flex: none;
+  width: 28px;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 70%, transparent);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.track-row-index.playing {
+  display: flex;
+  justify-content: center;
+}
+
+.track-row-art {
+  flex: none;
+}
+
+.track-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.track-row-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--md-on-surface);
+  font-size: 15.5px;
+  line-height: 21px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+
+.track-row.active .track-row-title {
+  color: var(--md-primary);
+}
+
+.track-row-subtitle {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 78%, transparent);
+  font-size: 13px;
+  line-height: 17px;
+}
+
+.track-row-duration {
+  flex: none;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.track-row-menu {
+  flex: none;
+  opacity: 0;
+  transition: opacity 140ms var(--motion-standard);
+}
+
+.track-row:hover .track-row-menu,
+.track-row:focus-within .track-row-menu {
+  opacity: 1;
+}
