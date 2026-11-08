@@ -1,0 +1,118 @@
+/* Quick-access tile. */
+
+.quick-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: none;
+  width: 136px;
+  padding: 10px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in oklab, var(--md-outline-variant) 10%, transparent);
+  background: color-mix(in oklab, var(--md-surface-container-high) 75%, transparent);
+  text-align: left;
+  transition: transform 200ms var(--motion-spring), box-shadow 200ms var(--motion-standard);
+}
+
+.quick-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2);
+}
+
+.quick-tile:active {
+  transform: scale(0.98);
+}
+
+.quick-tile-plate {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 14px;
+  overflow: hidden;
+  background-image: linear-gradient(140deg, var(--md-primary-container), var(--md-surface-container-highest));
+}
+
+.quick-tile-art {
+  width: 100%;
+  height: 100%;
+}
+
+.quick-tile-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 2px 0;
+  min-width: 0;
+}
+
+.quick-tile-title {
+  color: var(--md-on-surface);
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+  overflow: hidden;
+}
+
+.quick-tile-subtitle {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 76%, transparent);
+  font-size: 11px;
+  line-height: 14px;
+}
+
+/* Kind tints ------------------------------------------------------------- */
+
+.quick-tile.kind-liked {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.quick-tile.kind-liked .quick-tile-plate {
+  background-image: linear-gradient(140deg, var(--md-primary-container), var(--md-primary));
+}
+
+.quick-tile.kind-liked .quick-tile-title { color: var(--md-on-primary-container); }
+
+.quick-tile.kind-mix {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.quick-tile.kind-mix .quick-tile-plate {
+  background-image: linear-gradient(140deg, var(--md-secondary-container), var(--md-secondary));
+}
+
+.quick-tile.kind-mix .quick-tile-title { color: var(--md-on-secondary-container); }
+
+.quick-tile.kind-discover {
+  background: var(--md-tertiary-container);
+  color: var(--md-on-tertiary-container);
+}
+
+.quick-tile.kind-discover .quick-tile-plate {
+  background-image: linear-gradient(140deg, var(--md-tertiary-container), var(--md-tertiary));
+}
+
+.quick-tile.kind-discover .quick-tile-title { color: var(--md-on-tertiary-container); }
+
+.quick-tile.kind-new {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+}
+
+.quick-tile.kind-new .quick-tile-plate {
+  background-image: linear-gradient(140deg, var(--md-error-container), var(--md-error));
+}
+
+.quick-tile.kind-new .quick-tile-title { color: var(--md-on-error-container); }
+
+.quick-tile.kind-liked .quick-tile-subtitle,
+.quick-tile.kind-mix .quick-tile-subtitle {
+  color: color-mix(in oklab, currentColor 72%, transparent);
+}
+
+.quick-tile.kind-discover .quick-tile-subtitle,
+.quick-tile.kind-new .quick-tile-subtitle {
+  color: color-mix(in oklab, currentColor 72%, transparent);
+}
