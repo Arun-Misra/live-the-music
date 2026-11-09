@@ -1,0 +1,129 @@
+import { useEffect } from "react";
+import { EmptyState } from "../components/EmptyState";
+import { ExpressiveHeader } from "../components/ExpressiveHeader";
+import { MiniPlayer } from "../components/MiniPlayer";
+import { NavBar } from "../components/NavBar";
+import { ToastHost } from "../components/ToastHost";
+import { FeedScreen } from "../screens/FeedScreen";
+import { RoutePlaceholder } from "../screens/RoutePlaceholder";
+import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
+import { usePlayer } from "../state/player";
+import { useUi } from "../state/ui";
+import { useTheme } from "../theme/ThemeProvider";
+import "./DesktopShell.css";
+
+const ROUTE_TITLES: Record<RouteName, string> = {
+  discover: "Discover",
+  genres: "Genres",
+  moods: "Moods",
+  "new-releases": "New releases",
+  podcasts: "Podcasts",
+  friends: "Friends",
+  generator: "Generate",
+  jam: "Jam",
+  downloads: "Downloads",
+  "podcast-show": "Podcast",
+  playlist: "Playlist",
+  artist: "Artist",
+  album: "Album",
+  friend: "Profile",
+  auth: "Sign in",
+  settings: "Settings",
+  search: "Search",
+};
+
+/**
+ * Port of `LastWaveDesktopApp` in DesktopShell.kt: one full-bleed tab viewport,
+ * the mini player floating above the bottom navigation, pushed routes covering
+ * the shell, and the expanded player as a full-screen overlay.
+ *
+ * Chrome hides exactly where the Compose shell hides it — behind a pushed route
+ * or the expanded player — and Escape unwinds player → route, like the Compose
+ * preview-key handler.
+ */
+export function DesktopShell() {
+  const { tab, current, pop } = useNavigation();
+  const { overlay, openOverlay, closeOverlay } = useUi();
+  const { settings } = useTheme();
+  const { currentTrack } = usePlayer();
+
+  const expanded = overlay.expandedPlayer;
+  const showChrome = !expanded && current === null;
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (expanded) {
+        event.preventDefault();
+        closeOverlay("expandedPlayer");
+      } else if (current) {
+        event.preventDefault();
+        pop();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded, current, closeOverlay, pop]);
+
+  return (
+    <div className="desktop-shell">
+      <div className="shell-content">
+        <div className="shell-tab" key={tab}>
+          {tab === "feed" ? (
+            <FeedScreen />
+          ) : (
+            <RoutePlaceholder title={TAB_LABELS[tab]} />
+          )}
+        </div>
+      </div>
+
+      {current ? (
+        <div className="shell-route" key={`${current.name}:${JSON.stringify(current.params)}`}>
+          {renderRoute(current, pop)}
+        </div>
+      ) : null}
+
+      {showChrome ? (
+        <div className="shell-chrome">
+          {currentTrack ? (
+            <div className="shell-mini">
+              <MiniPlayer
+                onExpand={() => openOverlay("expandedPlayer")}
+                bottomPadding={settings.md3NavBar ? 84 : 80}
+              />
+            </div>
+          ) : null}
+          <div className="shell-nav">
+            <NavBar />
+          </div>
+        </div>
+      ) : null}
+
+      {expanded ? (
+        <div className="shell-expanded">
+          <ExpressiveHeader
+            title="Now playing"
+            onBack={() => closeOverlay("expandedPlayer")}
+          />
+          <EmptyState
+            fill
+            icon="graphic-eq"
+            title="Now Playing scene is next"
+            body="The full player surface is being ported next. Collapse to keep browsing."
+          />
+        </div>
+      ) : null}
+
+      <ToastHost />
+    </div>
+  );
+}
+
+function renderRoute(route: Route, onBack: () => void) {
+  switch (route.name) {
+    case "search":
+      return <RoutePlaceholder title="Search" onBack={onBack} />;
+    default:
+      return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
+  }
+}

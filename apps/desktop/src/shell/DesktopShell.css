@@ -1,0 +1,108 @@
+/* App shell — tab viewport, floating chrome and cover layers. */
+
+.desktop-shell {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--md-background);
+  color: var(--md-on-surface);
+}
+
+.shell-content {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  animation: shell-fade-in 200ms var(--motion-standard) both;
+}
+
+/* Pushed routes ---------------------------------------------------------- */
+
+.shell-route {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  overflow: hidden;
+  background: var(--md-background);
+  animation: shell-route-in 300ms var(--motion-spring) both;
+}
+
+/* Bottom chrome ---------------------------------------------------------- */
+
+.shell-chrome {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  pointer-events: none;
+  animation: shell-fade-in 150ms var(--motion-standard) both;
+}
+
+.shell-chrome > * {
+  pointer-events: auto;
+}
+
+.shell-mini,
+.shell-nav {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+
+.shell-nav {
+  z-index: 2;
+}
+
+/* Expanded player -------------------------------------------------------- */
+
+.shell-expanded {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  flex-direction: column;
+  background: var(--md-background);
+  animation: shell-expand-in 320ms var(--motion-spring) both;
+  transform-origin: 50% 100%;
+}
+
+@keyframes shell-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes shell-route-in {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes shell-expand-in {
+  from {
+    opacity: 0;
+    transform: translateY(24%) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
