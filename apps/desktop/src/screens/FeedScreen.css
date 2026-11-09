@@ -1,0 +1,153 @@
+/* Feed tab layout. */
+
+.feed-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+
+.feed-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 12px;
+  padding-bottom: 128px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+}
+
+/* Rounded translucent shelf ---------------------------------------------- */
+
+.feed-section {
+  margin: 0 16px 3px;
+  background: color-mix(in oklab, var(--md-surface-container-high) 50%, transparent);
+  overflow: hidden;
+}
+
+.feed-section.round-top {
+  border-top-left-radius: 28px;
+  border-top-right-radius: 28px;
+}
+
+.feed-section.round-bottom {
+  border-bottom-left-radius: 28px;
+  border-bottom-right-radius: 28px;
+}
+
+.feed-section-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 12px 0;
+}
+
+/* Horizontal strips ------------------------------------------------------- */
+
+.feed-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 16px 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.feed-row::-webkit-scrollbar {
+  display: none;
+}
+
+.feed-row.feed-tiles {
+  gap: 10px;
+  padding-top: 12px;
+}
+
+.feed-row.feed-tags {
+  gap: 8px;
+  align-items: center;
+  padding-top: 10px;
+}
+
+.feed-row.feed-artists {
+  gap: 16px;
+  padding-top: 12px;
+}
+
+.feed-row.feed-charts {
+  gap: 10px;
+}
+
+.feed-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklab, var(--md-outline-variant) 18%, transparent);
+  background: color-mix(in oklab, var(--md-surface-container-high) 85%, transparent);
+  color: var(--md-on-surface);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
+}
+
+.feed-tag:hover {
+  background: color-mix(in oklab, var(--md-surface-container-highest) 90%, transparent);
+}
+
+.feed-tag:active {
+  transform: scale(0.97);
+}
+
+.feed-tag-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--md-primary);
+}
+
+/* Quick picks columns ----------------------------------------------------- */
+
+.feed-quick-picks {
+  gap: 14px;
+  padding-top: 12px;
+}
+
+.feed-quick-picks-column {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: none;
+  width: 88%;
+}
+
+@media (min-width: 600px) {
+  .feed-quick-picks-column { width: 48%; }
+}
+
+@media (min-width: 840px) {
+  .feed-quick-picks-column { width: 32%; }
+}
+
+/* Spotlight --------------------------------------------------------------- */
+
+.feed-spotlight {
+  margin: 0 16px 3px;
+}
+
+/* Footer ------------------------------------------------------------------ */
+
+.feed-footer {
+  padding: 26px 24px 8px;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 70%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+}
