@@ -2,6 +2,15 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 
 /** User-library state that the Compose app keeps in the local stores. */
 
+/** Editable playlist owned by the listener — `LibraryPlaylist` in Compose. */
+export type UserPlaylist = {
+  id: string;
+  name: string;
+  description: string;
+  trackIds: string[];
+  updatedAt: number;
+};
+
 type LibraryState = {
   likedIds: string[];
   downloadedIds: string[];
@@ -10,6 +19,7 @@ type LibraryState = {
   recentIds: string[];
   hiddenSectionIds: string[];
   pinnedSectionIds: string[];
+  userPlaylists: UserPlaylist[];
 };
 
 const STORAGE_KEY = "lastwave.library.v1";
@@ -22,6 +32,22 @@ const initialLibrary: LibraryState = {
   recentIds: ["t19", "t10", "t28", "t35", "t7", "t16"],
   hiddenSectionIds: [],
   pinnedSectionIds: ["quick_picks", "discover"],
+  userPlaylists: [
+    {
+      id: "up-late-night-coding",
+      name: "Late night coding",
+      description: "Deep focus, no vocals",
+      trackIds: ["t7", "t16", "t28", "t34"],
+      updatedAt: Date.now() - 86_400_000,
+    },
+    {
+      id: "up-sunday-slow-burn",
+      name: "Sunday slow burn",
+      description: "Coffee, windows open",
+      trackIds: ["t1", "t4", "t10", "t22", "t25"],
+      updatedAt: Date.now() - 4 * 86_400_000,
+    },
+  ],
 };
 
 function readStored(): LibraryState {
@@ -50,6 +76,15 @@ type LibraryContextValue = {
   toggleSectionHidden: (id: string) => void;
   isSectionPinned: (id: string) => boolean;
   toggleSectionPinned: (id: string) => void;
+  /** Editable playlists, newest first. */
+  userPlaylists: UserPlaylist[];
+  playlistById: (id: string) => UserPlaylist | undefined;
+  createPlaylist: (name: string, trackIds?: string[]) => UserPlaylist | null;
+  renamePlaylist: (id: string, name: string) => void;
+  deletePlaylist: (id: string) => void;
+  addToPlaylist: (id: string, trackId: string) => void;
+  removeFromPlaylist: (id: string, index: number) => void;
+  movePlaylistTrack: (id: string, from: number, to: number) => void;
   likedCount: number;
 };
 
@@ -114,6 +149,70 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
         setLibrary((state) => ({
           ...state,
           pinnedSectionIds: toggleIn(state.pinnedSectionIds, id),
+        })),
+      userPlaylists: library.userPlaylists,
+      playlistById: (id) => library.userPlaylists.find((playlist) => playlist.id === id),
+      createPlaylist: (name, trackIds = []) => {
+        const trimmed = name.trim();
+        if (!trimmed) return null;
+        const playlist: UserPlaylist = {
+          id: `up-${Date.now().toString(36)}`,
+          name: trimmed,
+          description: "",
+          trackIds,
+          updatedAt: Date.now(),
+        };
+        setLibrary((state) => ({ ...state, userPlaylists: [playlist, ...state.userPlaylists] }));
+        return playlist;
+      },
+      renamePlaylist: (id, name) => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+        setLibrary((state) => ({
+          ...state,
+          userPlaylists: state.userPlaylists.map((playlist) =>
+            playlist.id === id ? { ...playlist, name: trimmed, updatedAt: Date.now() } : playlist,
+          ),
+        }));
+      },
+      deletePlaylist: (id) =>
+        setLibrary((state) => ({
+          ...state,
+          userPlaylists: state.userPlaylists.filter((playlist) => playlist.id !== id),
+        })),
+      addToPlaylist: (id, trackId) =>
+        setLibrary((state) => ({
+          ...state,
+          userPlaylists: state.userPlaylists.map((playlist) =>
+            playlist.id === id && !playlist.trackIds.includes(trackId)
+              ? { ...playlist, trackIds: [...playlist.trackIds, trackId], updatedAt: Date.now() }
+              : playlist,
+          ),
+        })),
+      removeFromPlaylist: (id, index) =>
+        setLibrary((state) => ({
+          ...state,
+          userPlaylists: state.userPlaylists.map((playlist) =>
+            playlist.id === id
+              ? {
+                  ...playlist,
+                  trackIds: playlist.trackIds.filter((_, position) => position !== index),
+                  updatedAt: Date.now(),
+                }
+              : playlist,
+          ),
+        })),
+      movePlaylistTrack: (id, from, to) =>
+        setLibrary((state) => ({
+          ...state,
+          userPlaylists: state.userPlaylists.map((playlist) => {
+            if (playlist.id !== id) return playlist;
+            const trackIds = [...playlist.trackIds];
+            const [moved] = trackIds.splice(from, 1);
+            if (moved === undefined) return playlist;
+            trackIds.splice(to, 0, moved);
+            return { ...playlist, trackIds, updatedAt: Date.now() };
+          }),
         })),
       likedCount: library.likedIds.length,
     };
