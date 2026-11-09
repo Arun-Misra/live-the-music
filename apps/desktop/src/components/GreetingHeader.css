@@ -1,0 +1,28 @@
+/* Feed greeting. */
+
+.greeting-header {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 20px;
+}
+
+.greeting-title {
+  margin: 0;
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 38px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+
+.greeting-date {
+  margin: 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 85%, transparent);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
+}
