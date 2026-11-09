@@ -1,0 +1,40 @@
+/* Auto-scrolling label used by the mini player. */
+
+.marquee {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.marquee-track {
+  display: inline-flex;
+  max-width: 100%;
+  vertical-align: top;
+}
+
+.marquee-track.scrolling {
+  animation: marquee-scroll var(--marquee-duration, 12s) linear infinite;
+  max-width: none;
+}
+
+.marquee-track.scrolling:hover {
+  animation-play-state: paused;
+}
+
+.marquee-content {
+  flex: none;
+  padding-right: 48px;
+}
+
+.marquee-track:not(.scrolling) .marquee-content {
+  padding-right: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+@keyframes marquee-scroll {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
