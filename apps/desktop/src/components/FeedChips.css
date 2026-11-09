@@ -1,0 +1,51 @@
+/* Pinned feed filter chip bar. */
+
+.feed-chips {
+  margin: 6px 14px;
+  padding: 4px;
+  border-radius: 20px;
+  background: var(--md-surface-container-high);
+  overflow: hidden;
+}
+
+.feed-chips-track {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.feed-chips-track::-webkit-scrollbar {
+  display: none;
+}
+
+.feed-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 16px;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 200ms var(--motion-standard), color 200ms var(--motion-standard);
+}
+
+.feed-chip.wide {
+  padding: 0 16px;
+}
+
+.feed-chip:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+  color: var(--md-on-surface);
+}
+
+.feed-chip.selected {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-weight: 700;
+}
