@@ -1,0 +1,132 @@
+/* Floating glass mini player. */
+
+.mini-player {
+  position: relative;
+  z-index: 30;
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  padding: 0 14px;
+  pointer-events: none;
+}
+
+.mini-player-pill {
+  width: 100%;
+  max-width: 680px;
+  border-radius: 100px;
+  padding: 0 0 8px;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+  transition: transform 320ms var(--motion-spring), opacity 200ms var(--motion-standard);
+  will-change: transform;
+}
+
+.mini-player-pill.dragging {
+  cursor: grabbing;
+}
+
+.mini-player-main {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+
+.mini-player-art {
+  flex: none;
+}
+
+.mini-player-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px;
+}
+
+.mini-player-title {
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.mini-player-title.light {
+  color: #000;
+}
+
+.mini-player-artist {
+  color: rgb(255 255 255 / 70%);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 430;
+}
+
+[data-theme="light"] .mini-player-artist {
+  color: rgb(0 0 0 / 70%);
+}
+
+.mini-player-play {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  transition: transform 240ms var(--motion-spring), background 160ms var(--motion-standard);
+}
+
+.mini-player-play:hover {
+  background: color-mix(in oklab, var(--md-primary) 88%, var(--md-on-primary));
+}
+
+.mini-player-play:active {
+  transform: scale(0.94) !important;
+}
+
+.mini-player-next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+  transition: transform 160ms var(--motion-spring), background 160ms var(--motion-standard);
+}
+
+.mini-player-next:hover {
+  background: color-mix(in oklab, var(--md-secondary-container) 84%, var(--md-on-secondary-container));
+}
+
+.mini-player-next:active {
+  transform: scale(0.92);
+}
+
+.mini-player-rail {
+  height: 3px;
+  margin: 0 16px;
+  border-radius: 999px;
+  background: var(--md-surface-variant);
+  overflow: hidden;
+}
+
+.mini-player-rail-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--md-primary);
+  transform-origin: 0 50%;
+  transition: transform 240ms linear;
+}
