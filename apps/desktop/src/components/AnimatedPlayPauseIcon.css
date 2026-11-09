@@ -1,0 +1,27 @@
+/* Play/pause glyph cross-fade. */
+
+.animated-play-pause {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.animated-play-pause-glyph {
+  display: inline-flex;
+  transform-origin: center;
+  transition: opacity 90ms var(--motion-standard), transform 90ms var(--motion-standard);
+}
+
+.animated-play-pause.phase-out .animated-play-pause-glyph {
+  opacity: 0;
+  transform: scale(0.7);
+}
+
+.animated-play-pause.phase-in .animated-play-pause-glyph {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 140ms var(--motion-standard),
+    transform 220ms var(--motion-spring);
+}
