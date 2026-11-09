@@ -1,0 +1,111 @@
+/* Expressive top chrome. */
+
+.expressive-header {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  padding: 2px 20px 10px;
+  border-radius: 0 0 24px 24px;
+  background: var(--md-surface-container);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+}
+
+.expressive-header.transparent {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.expressive-header-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+}
+
+.expressive-header-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.expressive-header-title {
+  margin: 0;
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 36px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+
+.expressive-header.with-back .expressive-header-title {
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.expressive-header-subtitle {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.expressive-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+
+.header-back {
+  flex: none;
+}
+
+.header-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard),
+    transform 160ms var(--motion-spring);
+}
+
+.header-action:hover {
+  color: var(--md-on-surface);
+  background: color-mix(in oklab, var(--md-surface-container-highest) 70%, var(--md-on-surface) 8%);
+}
+
+.header-action:active {
+  transform: scale(0.92);
+}
+
+.header-action.active {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+/* Profile avatar ---------------------------------------------------------- */
+
+.profile-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 2px;
+  border: 1px solid var(--md-primary);
+  border-radius: 50%;
+  transition: transform 160ms var(--motion-spring);
+}
+
+.profile-avatar:hover {
+  transform: scale(1.04);
+}
+
+.profile-avatar:active {
+  transform: scale(0.95);
+}
