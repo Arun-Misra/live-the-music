@@ -1,0 +1,129 @@
+/* Classic bottom navigation bar + floating dock. */
+
+.nav-bar {
+  position: relative;
+  z-index: 25;
+  width: 100%;
+}
+
+.nav-classic {
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+  width: 100%;
+  height: 66px;
+  border-radius: 0;
+  border-inline: 0;
+  border-bottom: 0;
+  background: color-mix(in oklab, var(--md-surface-container) 88%, transparent);
+}
+
+.nav-item {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 100%;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 80%, transparent);
+  transition: color 220ms var(--motion-standard);
+}
+
+.nav-item.selected {
+  color: var(--md-on-surface);
+}
+
+.nav-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--md-on-surface-variant);
+  transition: width 320ms var(--motion-spring), background 220ms var(--motion-standard),
+    color 220ms var(--motion-standard);
+}
+
+.nav-item.selected .nav-indicator {
+  width: 64px;
+  background: color-mix(in oklab, var(--md-secondary-container) 35%, transparent);
+  color: var(--md-on-secondary-container);
+}
+
+[data-glass="off"] .nav-item.selected .nav-indicator {
+  background: var(--md-secondary-container);
+}
+
+.nav-label {
+  font-family: var(--font-body);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.nav-item.selected .nav-label {
+  color: var(--md-on-surface);
+  font-weight: 700;
+}
+
+/* Floating dock ---------------------------------------------------------- */
+
+.nav-bar.dock-mode {
+  display: flex;
+  justify-content: center;
+  padding: 12px 16px;
+}
+
+.nav-dock {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 32px;
+}
+
+.nav-dock-item {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  height: 48px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--md-on-surface-variant);
+  transition: background 240ms var(--motion-standard), color 240ms var(--motion-standard),
+    padding 320ms var(--motion-spring);
+}
+
+.nav-dock-item.selected {
+  padding: 0 18px;
+  background: color-mix(in oklab, var(--md-primary-container) 28%, transparent);
+  color: var(--md-on-primary-container);
+}
+
+[data-glass="off"] .nav-dock-item.selected {
+  background: var(--md-primary-container);
+}
+
+.nav-dock-label {
+  display: inline-block;
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  transition: max-width 320ms var(--motion-spring), opacity 200ms var(--motion-standard),
+    margin-left 320ms var(--motion-spring);
+}
+
+.nav-dock-item.selected .nav-dock-label {
+  max-width: 140px;
+  margin-left: 8px;
+  opacity: 1;
+}
