@@ -5,6 +5,7 @@ import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
 import { ToastHost } from "../components/ToastHost";
 import { FeedScreen } from "../screens/FeedScreen";
+import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
 import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
 import { usePlayer } from "../state/player";
@@ -71,6 +72,8 @@ export function DesktopShell() {
         <div className="shell-tab" key={tab}>
           {tab === "feed" ? (
             <FeedScreen />
+          ) : tab === "playlists" ? (
+            <PlaylistsScreen />
           ) : (
             <RoutePlaceholder title={TAB_LABELS[tab]} />
           )}

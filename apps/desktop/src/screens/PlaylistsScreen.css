@@ -1,0 +1,315 @@
+/* Playlists tab — local library, liked songs and synced catalogue. */
+
+.playlists-screen {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  align-items: center;
+}
+
+.playlists-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 920px;
+}
+
+.playlists-search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 16px;
+  padding: 0 14px;
+  height: 48px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface-variant);
+}
+
+.playlists-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--md-on-surface);
+  font-family: var(--font-body);
+  font-size: 15px;
+  outline: none;
+}
+
+.playlists-search input::placeholder {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+}
+
+.playlists-sort {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 16px;
+}
+
+.playlists-sort-gap {
+  flex: 1 1 auto;
+}
+
+.playlists-chip {
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard);
+}
+
+.playlists-chip.selected {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.playlists-generate {
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: var(--md-primary);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.playlists-generate:hover {
+  background: color-mix(in oklab, var(--md-primary) 12%, transparent);
+}
+
+.playlists-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 6px 16px 128px;
+  overflow-y: auto;
+}
+
+.playlists-scroll.detail {
+  gap: 4px;
+}
+
+/* Liked Songs card ------------------------------------------------------- */
+
+.liked-card {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 12px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--md-primary-container) 55%, transparent);
+  color: var(--md-on-surface);
+  text-align: left;
+  transition: background 160ms var(--motion-standard);
+}
+
+.liked-card:hover {
+  background: color-mix(in oklab, var(--md-primary-container) 70%, transparent);
+}
+
+.liked-card-art {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 16px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+.liked-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 14px;
+}
+
+.liked-card-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 24px;
+  font-weight: 700;
+}
+
+.liked-card-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.liked-card-play {
+  flex: none;
+  color: var(--md-primary);
+}
+
+/* Empty local state ------------------------------------------------------ */
+
+.playlists-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 18px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--md-surface-container-high) 60%, transparent);
+}
+
+.playlists-empty-card h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.playlists-empty-card p {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+/* Rows ------------------------------------------------------------------- */
+
+.playlist-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border-radius: 16px;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.playlist-row:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+
+.playlist-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.playlist-row-title {
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+}
+
+.playlist-row-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.playlist-row-play {
+  flex: none;
+  color: var(--md-primary);
+}
+
+.playlist-row-play:disabled {
+  opacity: 0.4;
+}
+
+.playlists-section-title {
+  margin: 14px 2px 2px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+}
+
+.playlists-footnote {
+  margin: 22px 0 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
+
+.playlists-import-note {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* Local playlist detail -------------------------------------------------- */
+
+.local-hero {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 8px 0;
+}
+
+.local-hero-text {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.local-hero-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.local-hero-subtitle {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.local-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-hero-actions .btn {
+  gap: 6px;
+}
+
+.icon-btn.danger {
+  background: var(--md-error-container);
+  color: var(--md-on-error-container);
+}
+
+.local-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.local-move {
+  display: inline-flex;
+  align-items: center;
+}
