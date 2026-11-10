@@ -7,6 +7,7 @@ import { ToastHost } from "../components/ToastHost";
 import { FeedScreen } from "../screens/FeedScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
+import { SearchScreen } from "../screens/SearchScreen";
 import { StatsScreen } from "../screens/StatsScreen";
 import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
 import { usePlayer } from "../state/player";
@@ -128,7 +129,7 @@ export function DesktopShell() {
 function renderRoute(route: Route, onBack: () => void) {
   switch (route.name) {
     case "search":
-      return <RoutePlaceholder title="Search" onBack={onBack} />;
+      return <SearchScreen />;
     default:
       return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
   }

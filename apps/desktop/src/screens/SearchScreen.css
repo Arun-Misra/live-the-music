@@ -1,0 +1,371 @@
+/* Full-route search — bottom-rounded header, filter chips, recents, results. */
+
+.search-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.search-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+}
+
+/* Header ----------------------------------------------------------------- */
+
+.search-header {
+  flex: none;
+  padding: 6px 16px 10px;
+  border-radius: 0 0 24px 24px;
+  background: var(--md-surface-container);
+  box-shadow: var(--shadow-1);
+}
+
+.search-header-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.search-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 46px;
+  padding: 0 6px 0 14px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+}
+
+.search-pill-icon {
+  flex: none;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 70%, transparent);
+  transition: color 160ms var(--motion-standard);
+}
+
+.search-pill-icon.active {
+  color: var(--md-primary);
+}
+
+.search-pill input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--md-on-surface);
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 22px;
+  outline: none;
+}
+
+.search-pill input::placeholder {
+  color: color-mix(in oklab, var(--md-on-surface-variant) 74%, transparent);
+}
+
+.search-pill-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  color: var(--md-on-surface-variant);
+}
+
+.search-pill-clear:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+}
+
+.search-mic {
+  flex: none;
+  color: var(--md-on-surface-variant);
+}
+
+.search-mic:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* Filter chips ----------------------------------------------------------- */
+
+.search-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.search-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.search-tab {
+  flex: none;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--md-surface-container-highest) 60%, transparent);
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard);
+}
+
+.search-tab:hover {
+  background: color-mix(in oklab, var(--md-surface-container-highest) 85%, transparent);
+}
+
+.search-tab.selected {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-weight: 600;
+}
+
+/* Body ------------------------------------------------------------------- */
+
+.search-scroll {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 0 24px;
+  overflow-y: auto;
+}
+
+.search-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 16px;
+}
+
+.search-section-head h2 {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.search-clear-all {
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: var(--md-primary);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+}
+
+.search-clear-all:hover {
+  background: color-mix(in oklab, var(--md-primary) 12%, transparent);
+}
+
+/* Recent searches -------------------------------------------------------- */
+
+.search-history-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.search-history-row:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+
+.search-history-row > .icon {
+  flex: none;
+  color: var(--md-on-surface-variant);
+}
+
+.search-history-term {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--md-on-surface);
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.search-history-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--md-on-surface-variant);
+}
+
+.search-history-remove:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+}
+
+/* Explore genres --------------------------------------------------------- */
+
+.search-explore {
+  padding: 20px 16px 8px;
+}
+
+.search-explore h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--md-on-surface-variant);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+}
+
+.search-explore h2 .icon {
+  color: var(--md-primary);
+}
+
+.search-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.search-genre {
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
+}
+
+.search-genre:hover {
+  background: color-mix(in oklab, var(--md-surface-container-highest) 82%, var(--md-primary));
+}
+
+.search-genre:active {
+  transform: scale(0.97);
+}
+
+/* Status ----------------------------------------------------------------- */
+
+.search-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  padding: 24px;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+}
+
+.search-status p {
+  margin: 0;
+}
+
+.search-spinner {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 3px solid color-mix(in oklab, var(--md-primary) 22%, transparent);
+  border-top-color: var(--md-primary);
+  animation: search-spin 780ms linear infinite;
+}
+
+.search-scroll > .empty-state.fill {
+  flex: 1 1 auto;
+}
+
+/* Results ---------------------------------------------------------------- */
+
+.search-results {
+  display: flex;
+  flex-direction: column;
+}
+
+.search-source {
+  margin: 4px 16px 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--md-surface-container-high) 60%, transparent);
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 17px;
+}
+
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 12px;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.search-result:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+
+.search-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-result-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.search-result-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.search-result-trailing {
+  flex: none;
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-result > .icon {
+  flex: none;
+  color: var(--md-on-surface-variant);
+}
+
+@keyframes search-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
