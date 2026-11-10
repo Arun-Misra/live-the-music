@@ -1,0 +1,92 @@
+/* Discover — ranked recommendation stack. */
+
+.discover-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.discover-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+}
+
+.discover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 16px 112px;
+  overflow-y: auto;
+}
+
+.discover-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  /* Compose applies DiscoverGroupPosition.TOP to every recommendation row. */
+  border-radius: 28px 28px 6px 6px;
+  background: var(--md-surface-container-high);
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.discover-row:hover {
+  background: color-mix(in oklab, var(--md-surface-container-high) 78%, var(--md-on-surface));
+}
+
+.discover-row.playing {
+  background: color-mix(in oklab, var(--md-primary-container) 45%, transparent);
+}
+
+.discover-art {
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.discover-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.discover-title {
+  color: var(--md-on-surface);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.discover-row.playing .discover-title {
+  color: var(--md-primary);
+  font-weight: 700;
+}
+
+.discover-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.discover-row.playing .discover-subtitle {
+  color: color-mix(in oklab, var(--md-primary) 80%, transparent);
+}
+
+.discover-footnote {
+  margin: 18px 6px 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
