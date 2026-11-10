@@ -7,6 +7,7 @@ import { ToastHost } from "../components/ToastHost";
 import { FeedScreen } from "../screens/FeedScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
+import { StatsScreen } from "../screens/StatsScreen";
 import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
 import { usePlayer } from "../state/player";
 import { useUi } from "../state/ui";
@@ -72,6 +73,8 @@ export function DesktopShell() {
         <div className="shell-tab" key={tab}>
           {tab === "feed" ? (
             <FeedScreen />
+          ) : tab === "stats" ? (
+            <StatsScreen />
           ) : tab === "playlists" ? (
             <PlaylistsScreen />
           ) : (
