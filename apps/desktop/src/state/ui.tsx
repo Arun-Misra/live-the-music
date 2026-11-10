@@ -79,6 +79,8 @@ type UiContextValue = {
     run: (query: string) => Promise<void>;
     clear: () => void;
     remember: (query: string) => void;
+    removeRecent: (query: string) => void;
+    clearRecent: () => void;
   };
 };
 
@@ -241,6 +243,12 @@ export function UiProvider({ children }: { children: ReactNode }) {
     setRecent((list) => [trimmed, ...list.filter((entry) => entry !== trimmed)].slice(0, 12));
   }, []);
 
+  const removeRecent = useCallback((value: string) => {
+    setRecent((list) => list.filter((entry) => entry !== value));
+  }, []);
+
+  const clearRecent = useCallback(() => setRecent([]), []);
+
   const run = useCallback(
     async (value: string) => {
       const trimmed = value.trim();
@@ -362,6 +370,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
         run,
         clear,
         remember,
+        removeRecent,
+        clearRecent,
       },
     }),
     [
@@ -389,6 +399,8 @@ export function UiProvider({ children }: { children: ReactNode }) {
       run,
       clear,
       remember,
+      removeRecent,
+      clearRecent,
     ],
   );
 
