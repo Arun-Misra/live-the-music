@@ -1,0 +1,81 @@
+/* Mood mosaic — three-column bands with variable spans. */
+
+.mood-mosaic {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: 92px;
+  gap: 8px;
+  width: 100%;
+}
+
+.mood-tile {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  overflow: hidden;
+  padding: 8px 10px;
+  border: 1px solid color-mix(in oklab, var(--mood-accent) 24%, transparent);
+  border-radius: 4px;
+  color: #fff;
+  text-align: left;
+  transition: transform 200ms var(--motion-spring), filter 200ms var(--motion-standard);
+  animation: mood-tile-in 320ms var(--motion-spring) both;
+}
+
+.mood-tile:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.mood-tile:active {
+  transform: scale(0.985);
+}
+
+.mood-tile.selected {
+  border-color: var(--mood-accent);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--mood-accent) 55%, transparent);
+}
+
+.mood-tile-sheen {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 35%;
+  background: radial-gradient(
+    circle at 80% 0%,
+    color-mix(in oklab, var(--mood-accent) 22%, transparent),
+    transparent 70%
+  );
+  pointer-events: none;
+}
+
+.mood-tile-accent {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--mood-accent);
+}
+
+.mood-tile-label {
+  position: relative;
+  align-self: flex-end;
+  margin-top: auto;
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  text-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+@keyframes mood-tile-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
