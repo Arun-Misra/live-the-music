@@ -8,6 +8,7 @@ import { DiscoverScreen } from "../screens/DiscoverScreen";
 import { FeedScreen } from "../screens/FeedScreen";
 import { GenresScreen } from "../screens/GenresScreen";
 import { MoodsScreen } from "../screens/MoodsScreen";
+import { NewReleasesScreen } from "../screens/NewReleasesScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
 import { SearchScreen } from "../screens/SearchScreen";
@@ -139,6 +140,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <GenresScreen />;
     case "moods":
       return <MoodsScreen />;
+    case "new-releases":
+      return <NewReleasesScreen />;
     default:
       return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
   }
