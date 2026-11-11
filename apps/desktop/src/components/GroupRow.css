@@ -1,0 +1,83 @@
+/* Grouped expressive rows — 28px outer / 6px inner corners. */
+
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 180ms var(--motion-spring), background 160ms var(--motion-standard);
+}
+
+.group-row.pos-single {
+  border-radius: 28px;
+}
+
+.group-row.pos-top {
+  border-radius: 28px 28px 6px 6px;
+}
+
+.group-row.pos-middle {
+  border-radius: 6px;
+}
+
+.group-row.pos-bottom {
+  border-radius: 6px 6px 28px 28px;
+}
+
+.group-row:hover {
+  background: color-mix(in oklab, var(--md-surface-container-high) 82%, var(--md-on-surface));
+}
+
+.group-row:active {
+  transform: scale(0.97);
+}
+
+.group-row-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+}
+
+.group-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.group-row-title {
+  color: var(--md-on-surface);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.group-row.danger .group-row-title {
+  color: var(--md-error);
+}
+
+.group-row-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.group-row-chevron {
+  flex: none;
+  color: var(--md-on-surface-variant);
+}
+
+.group-row.danger .group-row-chevron {
+  color: var(--md-error);
+}
