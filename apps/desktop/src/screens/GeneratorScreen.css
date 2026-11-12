@@ -1,0 +1,343 @@
+/* Generator — mode rows, option card and preview. */
+
+.generator-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.generator-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+}
+
+.generator-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 12px 16px 112px;
+  overflow-y: auto;
+}
+
+.generator-heading {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 27px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.generator-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.generator-mode {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: 17px;
+  background: color-mix(in oklab, var(--md-surface-container) 70%, transparent);
+  text-align: left;
+  transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
+}
+
+.generator-mode:hover {
+  background: color-mix(in oklab, var(--md-surface-container) 90%, var(--md-on-surface));
+}
+
+.generator-mode.selected {
+  background: color-mix(in oklab, var(--md-secondary-container) 72%, transparent);
+}
+
+.generator-mode:active {
+  transform: scale(0.99);
+}
+
+.generator-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+}
+
+.generator-badge.tone-0 {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.generator-badge.tone-1 {
+  background: var(--md-secondary-container);
+  color: var(--md-on-secondary-container);
+}
+
+.generator-badge.tone-2 {
+  background: var(--md-tertiary-container);
+  color: var(--md-on-tertiary-container);
+}
+
+.generator-mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.generator-mode-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.generator-mode-desc {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.generator-check {
+  flex: none;
+  color: var(--md-primary);
+}
+
+/* Options ---------------------------------------------------------------- */
+
+.generator-options {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-radius: 24px;
+  background: var(--md-surface-container-high);
+}
+
+.generator-options-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--md-primary);
+}
+
+.generator-options-head h3 {
+  margin: 0;
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.generator-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.generator-label {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.generator-chips {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+}
+
+.generator-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.generator-chip {
+  flex: none;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.generator-chip.selected {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.generator-tag {
+  flex: none;
+  padding: 7px 11px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.generator-tag:hover {
+  background: color-mix(in oklab, var(--md-surface-container-highest) 80%, var(--md-primary));
+}
+
+.generator-note {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.generator-generate {
+  align-self: stretch;
+  justify-content: center;
+  gap: 8px;
+  height: 50px;
+}
+
+/* Slider ----------------------------------------------------------------- */
+
+.generator-slider {
+  width: 100%;
+  height: 4px;
+  margin: 10px 0;
+  appearance: none;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--md-primary) 0%,
+    var(--md-primary) calc((var(--value, 20) - 5) / 30 * 100%),
+    var(--md-surface-container-highest) calc((var(--value, 20) - 5) / 30 * 100%),
+    var(--md-surface-container-highest) 100%
+  );
+  cursor: pointer;
+}
+
+.generator-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--md-primary);
+  box-shadow: var(--shadow-1);
+}
+
+.generator-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--md-primary);
+  box-shadow: var(--shadow-1);
+}
+
+/* Preview ---------------------------------------------------------------- */
+
+.generator-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px;
+  border-radius: 22px;
+}
+
+.generator-preview h3 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 700;
+}
+
+.generator-preview-sub {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.generator-preview-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.generator-preview-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.generator-preview-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.generator-preview-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+}
+
+.generator-preview-artist {
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.generator-preview-more {
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.generator-saved {
+  margin: 0;
+  color: var(--md-primary);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.generator-preview-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.generator-preview-actions .btn {
+  flex: 1 1 0;
+  justify-content: center;
+}
+
+.generator-footnote {
+  margin: 6px 6px 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
