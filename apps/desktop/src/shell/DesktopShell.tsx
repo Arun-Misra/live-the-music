@@ -9,6 +9,7 @@ import { FeedScreen } from "../screens/FeedScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
 import { GenresScreen } from "../screens/GenresScreen";
 import { GeneratorScreen } from "../screens/GeneratorScreen";
+import { JamScreen } from "../screens/JamScreen";
 import { MoodsScreen } from "../screens/MoodsScreen";
 import { NewReleasesScreen } from "../screens/NewReleasesScreen";
 import { PodcastsScreen } from "../screens/PodcastsScreen";
@@ -151,6 +152,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <FriendsScreen />;
     case "generator":
       return <GeneratorScreen />;
+    case "jam":
+      return <JamScreen />;
     default:
       return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
   }
