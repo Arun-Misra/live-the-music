@@ -1,0 +1,107 @@
+/* Downloads — chips, file rows and empty state. */
+
+.downloads-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.downloads-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+}
+
+.downloads-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 16px 112px;
+  overflow-y: auto;
+}
+
+.downloads-filters {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+.downloads-chip {
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--md-surface-container-highest) 60%, transparent);
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard);
+}
+
+.downloads-chip.selected {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-weight: 600;
+}
+
+.downloads-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 8px;
+  border-radius: 18px;
+  background: var(--md-surface-container-high);
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.downloads-row:hover {
+  background: color-mix(in oklab, var(--md-surface-container-high) 84%, var(--md-on-surface));
+}
+
+.downloads-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.downloads-row-title {
+  color: var(--md-on-surface);
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.downloads-row-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.downloads-row-meta {
+  flex: none;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloads-footnote {
+  margin: 18px 6px 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
+
+.downloads-scroll > .empty-state {
+  margin-top: 24px;
+}
