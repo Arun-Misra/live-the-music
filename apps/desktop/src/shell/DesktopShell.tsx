@@ -6,6 +6,7 @@ import { NavBar } from "../components/NavBar";
 import { ToastHost } from "../components/ToastHost";
 import { DiscoverScreen } from "../screens/DiscoverScreen";
 import { FeedScreen } from "../screens/FeedScreen";
+import { FriendsScreen } from "../screens/FriendsScreen";
 import { GenresScreen } from "../screens/GenresScreen";
 import { MoodsScreen } from "../screens/MoodsScreen";
 import { NewReleasesScreen } from "../screens/NewReleasesScreen";
@@ -145,6 +146,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <NewReleasesScreen />;
     case "podcasts":
       return <PodcastsScreen />;
+    case "friends":
+      return <FriendsScreen />;
     default:
       return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
   }
