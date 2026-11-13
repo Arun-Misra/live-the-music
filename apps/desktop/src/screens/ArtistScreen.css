@@ -1,0 +1,209 @@
+/* Artist detail — banner, portrait, radio and shelves. */
+
+.artist-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  min-height: 0;
+}
+
+.artist-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 860px;
+}
+
+.artist-scroll {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 8px 16px 112px;
+  overflow-y: auto;
+}
+
+.artist-banner {
+  position: relative;
+  width: 100%;
+  height: 220px;
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+.artist-banner .artwork {
+  height: 220px;
+}
+
+.artist-banner-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 15%) 0%,
+    rgb(0 0 0 / 35%) 55%,
+    rgb(0 0 0 / 72%) 100%
+  );
+}
+
+.artist-head {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.artist-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.artist-count,
+.artist-listeners {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.artist-listeners {
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.artist-radio {
+  align-self: flex-start;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.artist-bio {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+
+.artist-genres {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.artist-genre {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.artist-section {
+  margin: 8px 0 0;
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 27px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.artist-empty {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.artist-tracks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.artist-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.artist-row:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+
+.artist-row.active .artist-row-title {
+  color: var(--md-primary);
+}
+
+.artist-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.artist-row-title {
+  color: var(--md-on-surface);
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+}
+
+.artist-row-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.artist-albums {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.artist-album {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: none;
+  width: 132px;
+  text-align: left;
+  transition: transform 200ms var(--motion-spring);
+}
+
+.artist-album:hover {
+  transform: translateY(-2px);
+}
+
+.artist-album-title {
+  color: var(--md-on-surface);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 500;
+}
+
+.artist-manage {
+  display: flex;
+  margin-top: 6px;
+}
+
+.artist-footnote {
+  margin: 8px 6px 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 17px;
+  text-align: center;
+}
