@@ -6,6 +6,7 @@ import { NavBar } from "../components/NavBar";
 import { ToastHost } from "../components/ToastHost";
 import { DiscoverScreen } from "../screens/DiscoverScreen";
 import { AuthScreen } from "../screens/AuthScreen";
+import { AlbumDetailScreen } from "../screens/AlbumDetailScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
 import { FeedScreen } from "../screens/FeedScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
@@ -160,6 +161,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <PlaylistDetailScreen playlistId={route.params.id ?? ""} onBack={onBack} />;
     case "podcast-show":
       return <PodcastShowScreen showId={route.params.id ?? ""} onBack={onBack} />;
+    case "album":
+      return <AlbumDetailScreen albumId={route.params.id ?? ""} onBack={onBack} />;
     case "friends":
       return <FriendsScreen />;
     case "generator":
