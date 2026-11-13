@@ -10,6 +10,7 @@ import { AlbumDetailScreen } from "../screens/AlbumDetailScreen";
 import { ArtistScreen } from "../screens/ArtistScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
 import { FeedScreen } from "../screens/FeedScreen";
+import { FriendProfileScreen } from "../screens/FriendProfileScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
 import { GenresScreen } from "../screens/GenresScreen";
 import { GeneratorScreen } from "../screens/GeneratorScreen";
@@ -168,6 +169,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <ArtistScreen artistId={route.params.id ?? ""} onBack={onBack} />;
     case "friends":
       return <FriendsScreen />;
+    case "friend":
+      return <FriendProfileScreen friendId={route.params.id ?? ""} onBack={onBack} />;
     case "generator":
       return <GeneratorScreen />;
     case "jam":
