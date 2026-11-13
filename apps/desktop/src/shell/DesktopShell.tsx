@@ -5,6 +5,7 @@ import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
 import { ToastHost } from "../components/ToastHost";
 import { DiscoverScreen } from "../screens/DiscoverScreen";
+import { AuthScreen } from "../screens/AuthScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
 import { FeedScreen } from "../screens/FeedScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
@@ -143,6 +144,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <DiscoverScreen />;
     case "downloads":
       return <DownloadsScreen />;
+    case "auth":
+      return <AuthScreen />;
     case "genres":
       return <GenresScreen />;
     case "moods":
