@@ -15,6 +15,7 @@ import { JamScreen } from "../screens/JamScreen";
 import { MoodsScreen } from "../screens/MoodsScreen";
 import { NewReleasesScreen } from "../screens/NewReleasesScreen";
 import { PodcastsScreen } from "../screens/PodcastsScreen";
+import { PlaylistDetailScreen } from "../screens/PlaylistDetailScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
 import { SearchScreen } from "../screens/SearchScreen";
@@ -154,6 +155,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <NewReleasesScreen />;
     case "podcasts":
       return <PodcastsScreen />;
+    case "playlist":
+      return <PlaylistDetailScreen playlistId={route.params.id ?? ""} onBack={onBack} />;
     case "friends":
       return <FriendsScreen />;
     case "generator":
