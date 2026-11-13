@@ -1,0 +1,155 @@
+/* Settings controls — switch rows, action rows, segments and chips. */
+
+.setting-switch-row,
+.setting-action-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--md-surface-container-high);
+  text-align: left;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.setting-switch-row:hover,
+.setting-action-row:hover {
+  background: color-mix(in oklab, var(--md-surface-container-high) 84%, var(--md-on-surface));
+}
+
+.setting-row-icon {
+  flex: none;
+  color: var(--md-on-surface-variant);
+}
+
+.setting-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.setting-row-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.setting-row-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.setting-action-chevron {
+  flex: none;
+  color: var(--md-primary);
+  font-size: 22px;
+  line-height: 1;
+}
+
+/* Switch ----------------------------------------------------------------- */
+
+.setting-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  width: 44px;
+  height: 26px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--md-surface-container-highest);
+  transition: background 180ms var(--motion-standard);
+}
+
+.setting-switch.on {
+  background: var(--md-primary);
+}
+
+.setting-switch-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--md-on-surface-variant);
+  transition: transform 200ms var(--motion-spring), background 180ms var(--motion-standard);
+}
+
+.setting-switch.on .setting-switch-thumb {
+  background: var(--md-on-primary);
+  transform: translateX(18px);
+}
+
+/* Segmented -------------------------------------------------------------- */
+
+.setting-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setting-label {
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.setting-segmented {
+  display: flex;
+  width: 100%;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--md-surface-container);
+}
+
+.setting-segment {
+  flex: 1 1 0;
+  padding: 8px 10px;
+  border-radius: 999px;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  transition: background 180ms var(--motion-standard), color 180ms var(--motion-standard);
+}
+
+.setting-segment.selected {
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+}
+
+/* Section label and chips ------------------------------------------------ */
+
+.setting-section-label {
+  margin: 10px 2px 2px;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.setting-chip {
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.setting-chip.selected {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
