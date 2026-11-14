@@ -1,0 +1,77 @@
+import { useEffect, useRef } from "react";
+import { Icon } from "./Icon";
+import { lyricsFor } from "../data/lyrics";
+import type { Track } from "../data/types";
+import "./LyricsOverlay.css";
+
+export type LyricsOverlayProps = {
+  open: boolean;
+  track: Track | null;
+  positionMs: number;
+  onClose: () => void;
+  onSeek: (positionMs: number) => void;
+};
+
+/**
+ * Full-screen lyrics pane — port of the `PortLyricsPane` layer in
+ * `NowPlayingScenePort`: dimmed backdrop, large centred lines, the current line
+ * highlighted and click-to-seek.
+ *
+ * Lines are preview text; the native synced lyrics provider is not connected.
+ */
+export function LyricsOverlay({ open, track, positionMs, onClose, onSeek }: LyricsOverlayProps) {
+  const lines = lyricsFor(track);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  const activeRef = useRef<HTMLButtonElement | null>(null);
+
+  const activeIndex = lines.reduce(
+    (found, line, index) => (line.timeMs <= positionMs ? index : found),
+    0,
+  );
+
+  useEffect(() => {
+    if (open && activeRef.current) {
+      activeRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+  }, [open, activeIndex]);
+
+  if (!open) return null;
+
+  return (
+    <div className="lyrics-overlay" onClick={onClose}>
+      <div className="lyrics-pane" onClick={(event) => event.stopPropagation()}>
+        <header className="lyrics-head">
+          <div className="lyrics-head-text">
+            <h2>{track?.title ?? "Nothing playing"}</h2>
+            <p>{track?.artist ?? "Lyrics"}</p>
+          </div>
+          <button type="button" className="scene-glass" aria-label="Close lyrics" onClick={onClose}>
+            <Icon name="close" size={20} />
+          </button>
+        </header>
+
+        <div className="lyrics-scroll" ref={listRef}>
+          {lines.length === 0 ? (
+            <p className="lyrics-empty">Nothing playing, so there are no lyrics to show.</p>
+          ) : (
+            lines.map((line, index) => (
+              <button
+                key={`${line.timeMs}-${index}`}
+                ref={index === activeIndex ? activeRef : undefined}
+                type="button"
+                className={index === activeIndex ? "lyrics-line active" : "lyrics-line"}
+                onClick={() => onSeek(line.timeMs)}
+              >
+                {line.text}
+              </button>
+            ))
+          )}
+        </div>
+
+        <p className="lyrics-note">
+          Preview lyrics · the desktop app loads synced lyrics from the native provider.
+        </p>
+      </div>
+    </div>
+  );
+}
