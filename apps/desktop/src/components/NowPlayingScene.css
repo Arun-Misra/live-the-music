@@ -1,0 +1,488 @@
+/* Expanded player — geometry and glass from NowPlayingScenePort. */
+
+.now-playing {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 560px;
+  overflow: hidden;
+  background: #06101a;
+  color: #fff;
+  isolation: isolate;
+}
+
+/* Backdrop --------------------------------------------------------------- */
+
+.np-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.np-backdrop-art {
+  position: absolute !important;
+  inset: -6%;
+  width: 112% !important;
+  height: 112% !important;
+  filter: blur(46px) saturate(135%);
+  opacity: 0.42;
+  transform: scale(1.06);
+}
+
+.np-backdrop-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(3 10 22 / 70%) 0%,
+    rgb(4 11 24 / 27%) 30%,
+    rgb(7 16 32 / 40%) 66%,
+    rgb(7 16 25 / 75%) 100%
+  );
+}
+
+.np-glow {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  filter: blur(10px);
+  pointer-events: none;
+}
+
+.np-glow-one {
+  left: 4%;
+  top: 12%;
+  width: 76%;
+  height: 68%;
+  background: radial-gradient(circle at 50% 50%, var(--np-accent) 0%, transparent 62%);
+  opacity: 0.2;
+}
+
+.np-glow-two {
+  left: 26%;
+  top: 2%;
+  width: 70%;
+  height: 64%;
+  background: radial-gradient(circle at 50% 50%, var(--np-accent-light) 0%, transparent 60%);
+  opacity: 0.12;
+}
+
+.np-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(2 10 18 / 15%), transparent 18%, transparent 82%, rgb(2 10 18 / 15%));
+}
+
+.canvas-on .np-backdrop-art {
+  filter: blur(38px) saturate(160%);
+  opacity: 0.5;
+}
+
+/* Cover ------------------------------------------------------------------ */
+
+.np-cover {
+  position: absolute;
+  left: 7.3%;
+  top: 37.8%;
+  z-index: 2;
+  width: clamp(176px, 17vw, 236px);
+  aspect-ratio: 1;
+  border-radius: 22px;
+  border: 1px solid color-mix(in oklab, var(--np-accent) 60%, transparent);
+  background: linear-gradient(160deg, var(--np-accent), color-mix(in oklab, var(--np-accent) 55%, transparent), #00bed0);
+  box-shadow:
+    0 26px 60px color-mix(in oklab, var(--np-accent) 34%, transparent),
+    0 8px 24px rgb(0 0 0 / 42%),
+    inset 0 1px 0 rgb(255 255 255 / 22%);
+  overflow: hidden;
+  animation: np-cover-in 520ms var(--motion-spring) both;
+}
+
+/* Title block ------------------------------------------------------------ */
+
+.np-info {
+  position: absolute;
+  left: 25.5%;
+  top: 46.4%;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 32%;
+}
+
+.np-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 3.2vw, 46px);
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.7px;
+  color: #fff;
+  white-space: nowrap;
+}
+
+.np-title .marquee {
+  display: block;
+  width: 100%;
+}
+
+.np-artist {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #9fadbe;
+  font-size: 20px;
+  line-height: 26px;
+  font-weight: 500;
+  min-width: 0;
+}
+
+.np-artist > .icon {
+  flex: none;
+}
+
+.np-artist .marquee {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.np-quality {
+  align-self: flex-start;
+  margin-top: 8px;
+  padding: 0;
+}
+
+.np-quality-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: rgb(61 56 43 / 33%);
+  color: #ffd15b;
+  font-size: 13px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.np-quality:hover .np-quality-badge {
+  background: rgb(61 56 43 / 48%);
+}
+
+/* Top strip -------------------------------------------------------------- */
+
+.np-top {
+  position: absolute;
+  left: 44px;
+  right: 44px;
+  top: 18px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.np-back,
+.np-more {
+  flex: none;
+}
+
+.np-more {
+  margin-left: auto;
+}
+
+.np-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto;
+  color: rgb(255 255 255 / 92%);
+}
+
+.np-now-line {
+  width: 28px;
+  height: 1px;
+  background: rgb(255 255 255 / 55%);
+}
+
+.np-now-label {
+  font-family: var(--font-body);
+  font-size: 14px;
+  line-height: 18px;
+  font-weight: 700;
+  letter-spacing: 1.35px;
+  text-transform: uppercase;
+}
+
+/* Action cluster --------------------------------------------------------- */
+
+.np-actions {
+  position: absolute;
+  left: 70%;
+  top: 55%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 1.6vw, 18px);
+}
+
+/* Seek and times --------------------------------------------------------- */
+
+.np-seek {
+  position: absolute;
+  left: 7.5%;
+  right: 7.5%;
+  top: 66%;
+  z-index: 3;
+}
+
+.np-times {
+  position: absolute;
+  left: 7.5%;
+  right: 7.5%;
+  top: 72%;
+  z-index: 3;
+  display: flex;
+  justify-content: space-between;
+  color: #d6dce4;
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Transport -------------------------------------------------------------- */
+
+.np-transport {
+  position: absolute;
+  left: 50%;
+  top: 75.2%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: clamp(18px, 2.8vw, 40px);
+  transform: translateX(-50%);
+}
+
+.np-play {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: clamp(172px, 15vw, 200px);
+  height: 78px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 22%), rgb(255 255 255 / 8%)) padding-box,
+    linear-gradient(120deg, rgb(255 255 255 / 38%), rgb(255 255 255 / 10%)) border-box;
+  color: #fff;
+  box-shadow:
+    0 22px 48px color-mix(in oklab, var(--np-accent) 30%, transparent),
+    0 8px 18px rgb(0 0 0 / 36%),
+    inset 0 1px 0 rgb(255 255 255 / 46%);
+  backdrop-filter: blur(22px) saturate(150%);
+  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  transition: transform 200ms var(--motion-spring), box-shadow 200ms var(--motion-standard);
+}
+
+.np-play::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  padding: 2px;
+  border-radius: inherit;
+  background: conic-gradient(
+    from 0deg,
+    var(--np-accent) 0deg var(--np-progress),
+    rgb(255 255 255 / 18%) var(--np-progress) 360deg
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.np-play:hover {
+  transform: scale(1.03);
+  box-shadow:
+    0 26px 60px color-mix(in oklab, var(--np-accent) 38%, transparent),
+    0 10px 20px rgb(0 0 0 / 40%),
+    inset 0 1px 0 rgb(255 255 255 / 52%);
+}
+
+.np-play:active {
+  transform: scale(0.98);
+}
+
+/* Glass controls --------------------------------------------------------- */
+
+.np-glass {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid rgb(255 255 255 / 16%);
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 88%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard),
+    transform 160ms var(--motion-spring), box-shadow 160ms var(--motion-standard);
+}
+
+.np-glass:hover {
+  background: rgb(255 255 255 / 15%);
+  color: #fff;
+}
+
+.np-glass:active {
+  transform: scale(0.94);
+}
+
+.np-glass.accent {
+  color: var(--np-accent);
+  border-color: color-mix(in oklab, var(--np-accent) 42%, transparent);
+  box-shadow:
+    0 0 26px color-mix(in oklab, var(--np-accent) 28%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 24%);
+}
+
+.np-action {
+  width: 56px;
+  height: 56px;
+}
+
+.np-transport-btn {
+  width: 74px;
+  height: 74px;
+}
+
+.np-transport-btn > .icon {
+  opacity: 0.94;
+}
+
+/* Dock ------------------------------------------------------------------- */
+
+.np-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 4.5%;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 32px;
+  background: rgb(10 16 24 / 62%);
+  box-shadow: 0 18px 42px rgb(0 0 0 / 40%), inset 0 1px 0 rgb(255 255 255 / 16%);
+  backdrop-filter: blur(24px) saturate(150%);
+  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  transform: translateX(-50%);
+}
+
+.np-dock-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  color: rgb(255 255 255 / 62%);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  transition: background 180ms var(--motion-standard), color 180ms var(--motion-standard);
+}
+
+.np-dock-item:hover {
+  color: rgb(255 255 255 / 88%);
+  background: rgb(255 255 255 / 8%);
+}
+
+.np-dock-item.selected {
+  background: color-mix(in oklab, var(--np-accent) 22%, transparent);
+  color: var(--np-accent);
+}
+
+/* Responsive ------------------------------------------------------------- */
+
+@media (max-width: 1100px) {
+  .np-info {
+    max-width: 40%;
+  }
+
+  .np-actions {
+    left: auto;
+    right: 7.5%;
+    top: 56%;
+    gap: 10px;
+  }
+
+  .np-action {
+    width: 46px;
+    height: 46px;
+  }
+
+  .np-transport-btn {
+    width: 60px;
+    height: 60px;
+  }
+}
+
+@media (max-width: 860px) {
+  .np-cover {
+    left: 6%;
+    top: 30%;
+    width: 150px;
+  }
+
+  .np-info {
+    left: 6%;
+    top: 50%;
+    max-width: 88%;
+  }
+
+  .np-actions {
+    left: 6%;
+    right: auto;
+    top: 63%;
+  }
+
+  .np-seek {
+    top: 74%;
+  }
+
+  .np-times {
+    top: 80%;
+  }
+
+  .np-transport {
+    top: 84%;
+    gap: 14px;
+  }
+
+  .np-play {
+    width: 140px;
+    height: 64px;
+  }
+}
+
+@keyframes np-cover-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
