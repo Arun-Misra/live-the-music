@@ -1,0 +1,497 @@
+import { useState } from "react";
+import { SwitchRow, ActionRow, Segmented, SectionLabel, SettingChip } from "./SettingsControls";
+import { tracks } from "../data/catalogue";
+import { shelves } from "../data/feed";
+import { useLibrary } from "../state/library";
+import { useUi } from "../state/ui";
+import { useTheme } from "../theme/ThemeProvider";
+
+const ACCENT_PRESETS = [
+  { name: "Crimson", hex: "#E03030" },
+  { name: "Violet", hex: "#7C4DFF" },
+  { name: "Ocean", hex: "#2196C6" },
+  { name: "Sage", hex: "#6B9E6B" },
+  { name: "Amber", hex: "#E0A030" },
+  { name: "Rose", hex: "#E0507A" },
+];
+
+const IMPORT_SOURCES = ["Playlist URL", "YouTube Music", "CSV file", "Text list"];
+
+export type SettingsSectionId =
+  | "Appearance"
+  | "Engine & account"
+  | "Playback"
+  | "Audio"
+  | "Lyrics"
+  | "Downloads"
+  | "AutoEQ"
+  | "Modules"
+  | "Imports"
+  | "Excluded songs"
+  | "Home sections"
+  | "About";
+
+/**
+ * Settings detail body — port of the `when (section)` branches in
+ * `SettingsPortScreen` plus the independent `SettingsDetailPort` pages.
+ *
+ * Theme and audio preferences write the real local stores. Anything that needs
+ * the native bridge (Spotify, AutoEQ import, playlist import) says so.
+ */
+export function SettingsSection({
+  section,
+  onOpenAuth,
+}: {
+  section: SettingsSectionId;
+  onOpenAuth: () => void;
+}) {
+  const { settings: theme, update: updateTheme } = useTheme();
+  const { settings, updateSettings, toast } = useUi();
+  const library = useLibrary();
+
+  const [autoplay, setAutoplay] = useState(true);
+  const [autoLyrics, setAutoLyrics] = useState(true);
+  const [translatedLyrics, setTranslatedLyrics] = useState(false);
+  const [wifiOnly, setWifiOnly] = useState(true);
+  const [autoEq, setAutoEq] = useState(false);
+  const [moduleLyrics, setModuleLyrics] = useState(true);
+  const [moduleScrobble, setModuleScrobble] = useState(false);
+  const [excluded, setExcluded] = useState<string[]>([]);
+  const [importSource, setImportSource] = useState(IMPORT_SOURCES[0]);
+
+  switch (section) {
+    case "Appearance":
+      return (
+        <div className="settings-stack">
+          <Segmented
+            label="Theme mode"
+            value={theme.themeMode}
+            onChange={(value) => updateTheme({ themeMode: value })}
+            options={[
+              { value: "system", label: "System" },
+              { value: "light", label: "Light" },
+              { value: "dark", label: "Dark" },
+            ]}
+          />
+
+          <SwitchRow
+            title="LastWave Signature theme"
+            subtitle="Electric lime and deep teal brand palette"
+            icon="tune"
+            checked={theme.accentMode === "lastwave"}
+            onChange={(checked) => updateTheme({ accentMode: checked ? "lastwave" : "custom" })}
+          />
+
+          <SectionLabel>Colour style</SectionLabel>
+          <Segmented
+            value={theme.accentMode === "monochrome" ? "mono" : theme.accentMode === "dynamic" ? "dynamic" : "manual"}
+            onChange={(value) =>
+              updateTheme({
+                accentMode: value === "mono" ? "monochrome" : value === "dynamic" ? "dynamic" : "custom",
+              })
+            }
+            options={[
+              { value: "manual", label: "Manual" },
+              { value: "dynamic", label: "Dynamic" },
+              { value: "mono", label: "Mono" },
+            ]}
+          />
+
+          <SectionLabel>Accent presets</SectionLabel>
+          <div className="settings-presets">
+            {ACCENT_PRESETS.map((preset) => {
+              const selected =
+                theme.accentMode === "custom" && theme.accentHex.toLowerCase() === preset.hex.toLowerCase();
+              return (
+                <button
+                  key={preset.hex}
+                  type="button"
+                  className={selected ? "settings-preset selected" : "settings-preset"}
+                  onClick={() => updateTheme({ accentMode: "custom", accentHex: preset.hex })}
+                >
+                  <span className="settings-swatch" style={{ background: preset.hex }} />
+                  <span className="settings-preset-name">{preset.name}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <label className="settings-custom-colour">
+            <span>Custom colour</span>
+            <input
+              type="color"
+              value={theme.accentHex}
+              aria-label="Custom accent colour"
+              onChange={(event) =>
+                updateTheme({ accentMode: "custom", accentHex: event.target.value.toUpperCase() })
+              }
+            />
+          </label>
+
+          <SwitchRow
+            title="AMOLED black"
+            subtitle="Use true black surfaces where possible"
+            checked={theme.amoled}
+            onChange={(checked) => updateTheme({ amoled: checked })}
+          />
+          <SwitchRow
+            title="Liquid glass"
+            subtitle="Translucent tinted glass surfaces and edge highlights"
+            icon="tune"
+            checked={theme.liquidGlassEnabled}
+            onChange={(checked) => updateTheme({ liquidGlassEnabled: checked })}
+          />
+          <SwitchRow
+            title="Dynamic Now Playing theme"
+            subtitle="Derive the accent from the current cover art"
+            icon="palette"
+            checked={theme.dynamicNowPlayingTheme}
+            onChange={(checked) => updateTheme({ dynamicNowPlayingTheme: checked })}
+          />
+          <SwitchRow
+            title="Custom font"
+            subtitle="Use the bundled Google Sans Flex display face"
+            checked={theme.useCustomFont}
+            onChange={(checked) => updateTheme({ useCustomFont: checked })}
+          />
+          <SwitchRow
+            title="Material 3 dock"
+            subtitle="Floating navigation dock instead of the classic bar"
+            checked={theme.md3NavBar}
+            onChange={(checked) => updateTheme({ md3NavBar: checked })}
+          />
+          <SwitchRow
+            title="Motion artwork (canvas)"
+            subtitle="Play artist clips in the expanded player"
+            icon="play-arrow"
+            checked={settings.canvasEnabled}
+            onChange={(checked) => updateSettings({ canvasEnabled: checked })}
+          />
+        </div>
+      );
+
+    case "Engine & account":
+      return (
+        <div className="settings-stack">
+          <ActionRow
+            title="YouTube Music account"
+            subtitle="Sign in to unlock shelves, library, likes and history"
+            onClick={onOpenAuth}
+          />
+          <SwitchRow
+            title="Scrobble to Last.fm"
+            subtitle="Send completed plays to your Last.fm profile"
+            checked={settings.scrobbleLastFm}
+            onChange={(checked) => updateSettings({ scrobbleLastFm: checked })}
+          />
+          <Segmented
+            label="Streaming quality"
+            value={settings.audioQuality}
+            onChange={(value) => updateSettings({ audioQuality: value })}
+            options={[
+              { value: "auto", label: "Auto" },
+              { value: "lossless", label: "Lossless" },
+              { value: "high", label: "High" },
+              { value: "normal", label: "Normal" },
+            ]}
+          />
+          <ActionRow
+            title="Lossless addon"
+            subtitle="Check whether the native lossless resolver is running"
+            onClick={() => toast("The lossless addon is a native service; it is not connected here")}
+          />
+          <ActionRow
+            title="Storage"
+            subtitle="Manage downloaded files and cache"
+            onClick={() => toast("Storage tools need the native shell")}
+          />
+        </div>
+      );
+
+    case "Playback":
+      return (
+        <div className="settings-stack">
+          <SwitchRow
+            title="Gapless playback"
+            subtitle="Remove silence between consecutive tracks"
+            checked={settings.gapless}
+            onChange={(checked) => updateSettings({ gapless: checked })}
+          />
+          <SwitchRow
+            title="Autoplay"
+            subtitle="Keep the music going when the queue ends"
+            checked={autoplay}
+            onChange={setAutoplay}
+          />
+          <SwitchRow
+            title="Show explicit badges"
+            subtitle="Mark explicit tracks in lists and the player"
+            checked={settings.showExplicit}
+            onChange={(checked) => updateSettings({ showExplicit: checked })}
+          />
+          <SwitchRow
+            title="Reduce motion"
+            subtitle="Fewer transitions and spring animations"
+            checked={settings.reduceMotion}
+            onChange={(checked) => updateSettings({ reduceMotion: checked })}
+          />
+          <label className="settings-range-field">
+            <span className="settings-range-label">Crossfade · {settings.crossfadeMs} ms</span>
+            <input
+              type="range"
+              min={0}
+              max={12000}
+              step={500}
+              value={settings.crossfadeMs}
+              onChange={(event) => updateSettings({ crossfadeMs: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      );
+
+    case "Audio":
+      return (
+        <div className="settings-stack">
+          <Segmented
+            label="Output mode"
+            value={settings.preferredOutput}
+            onChange={(value) => updateSettings({ preferredOutput: value })}
+            options={[
+              { value: "exclusive", label: "Exclusive" },
+              { value: "shared", label: "Shared" },
+            ]}
+          />
+          <SwitchRow
+            title="Volume normalisation"
+            subtitle="Even out loudness between tracks"
+            checked={settings.normalizeVolume}
+            onChange={(checked) => updateSettings({ normalizeVolume: checked })}
+          />
+          <ActionRow
+            title="Equalizer"
+            subtitle="Shape the output with the parametric EQ"
+            onClick={() => toast("The equalizer panel is part of the player overlays; it lands with Now Playing")}
+          />
+          <ActionRow
+            title="Signal path"
+            subtitle="Inspect the active decode and output chain"
+            onClick={() => toast("Signal path is part of the expanded player overlays")}
+          />
+        </div>
+      );
+
+    case "Lyrics":
+      return (
+        <div className="settings-stack">
+          <Segmented
+            label="Lyrics provider"
+            value={settings.lyricsProvider}
+            onChange={(value) => updateSettings({ lyricsProvider: value })}
+            options={[
+              { value: "local", label: "Local files" },
+              { value: "online", label: "Online" },
+            ]}
+          />
+          <SwitchRow
+            title="Auto-open lyrics"
+            subtitle="Open the lyrics view when a track starts"
+            checked={autoLyrics}
+            onChange={setAutoLyrics}
+          />
+          <SwitchRow
+            title="Translated lyrics"
+            subtitle="Show a translation below the original lines"
+            checked={translatedLyrics}
+            onChange={setTranslatedLyrics}
+          />
+        </div>
+      );
+
+    case "Downloads":
+      return (
+        <div className="settings-stack">
+          <Segmented
+            label="Download quality"
+            value={settings.downloadQuality}
+            onChange={(value) => updateSettings({ downloadQuality: value })}
+            options={[
+              { value: "lossless", label: "Lossless" },
+              { value: "high", label: "High" },
+              { value: "normal", label: "Normal" },
+            ]}
+          />
+          <SwitchRow
+            title="Wi-Fi only"
+            subtitle="Pause downloads on metered connections"
+            checked={wifiOnly}
+            onChange={setWifiOnly}
+          />
+          <ActionRow
+            title="Download folder"
+            subtitle="The native setting controls where files are written"
+            onClick={() => toast("The download folder is a native setting; it is not connected here")}
+          />
+        </div>
+      );
+
+    case "AutoEQ":
+      return (
+        <div className="settings-stack">
+          <SwitchRow
+            title="AutoEQ"
+            subtitle="Apply headphone compensation curves to the output"
+            checked={autoEq}
+            onChange={setAutoEq}
+          />
+          <ActionRow
+            title="Import AutoEQ profile"
+            subtitle="Load a measurement CSV or parametric filter set"
+            onClick={() => toast("AutoEQ import needs the native audio engine")}
+          />
+          <p className="settings-note">
+            AutoEQ profiles are processed by the native audio engine, which is not part of this
+            UI-only port.
+          </p>
+        </div>
+      );
+
+    case "Modules":
+      return (
+        <div className="settings-stack">
+          <SwitchRow
+            title="Lyrics module"
+            subtitle="Fetch and cache lyrics for the current track"
+            checked={moduleLyrics}
+            onChange={setModuleLyrics}
+          />
+          <SwitchRow
+            title="Last.fm module"
+            subtitle="Scrobbling and listening statistics"
+            checked={moduleScrobble}
+            onChange={setModuleScrobble}
+          />
+          <p className="settings-note">
+            Optional modules run inside the desktop backend; this build only renders their switches.
+          </p>
+        </div>
+      );
+
+    case "Imports":
+      return (
+        <div className="settings-stack">
+          <SectionLabel>Import source</SectionLabel>
+          <div className="settings-chips">
+            {IMPORT_SOURCES.map((source) => (
+              <SettingChip
+                key={source}
+                label={source}
+                selected={source === importSource}
+                onClick={() => setImportSource(source)}
+              />
+            ))}
+          </div>
+          <label className="text-field">
+            <span className="text-field-label">{importSource}</span>
+            <input placeholder="https://music.youtube.com/playlist?list=…" />
+          </label>
+          <button
+            type="button"
+            className="btn btn-filled settings-stretch"
+            onClick={() => toast("Resolving an import needs the native playlist transport")}
+          >
+            Start import
+          </button>
+          <p className="settings-note">
+            Importing is a backend job in the desktop app; this build does not fetch playlists.
+          </p>
+        </div>
+      );
+
+    case "Excluded songs":
+      return (
+        <div className="settings-stack">
+          <p className="settings-note">
+            Hidden tracks are skipped by radio, autoplay and generated mixes.
+          </p>
+          {tracks.slice(0, 10).map((track) => (
+            <SwitchRow
+              key={track.id}
+              title={track.title}
+              subtitle={track.artist}
+              checked={excluded.includes(track.id)}
+              onChange={(checked) =>
+                setExcluded((current) =>
+                  checked ? [...current, track.id] : current.filter((id) => id !== track.id),
+                )
+              }
+            />
+          ))}
+        </div>
+      );
+
+    case "Home sections":
+      return (
+        <div className="settings-stack">
+          <p className="settings-note">
+            Reorder and hide Home shelves. Pin state is stored with your library.
+          </p>
+          {shelves.map((shelf) => {
+            const hidden = library.isSectionHidden(shelf.id);
+            const pinned = library.isSectionPinned(shelf.id);
+            return (
+              <div className="settings-home-row" key={shelf.id}>
+                <span className="settings-home-text">
+                  <span className="settings-home-title">{shelf.title}</span>
+                  <span className="settings-home-sub">
+                    {shelf.entries.length} items {pinned ? "· pinned" : ""}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className={pinned ? "setting-chip selected" : "setting-chip"}
+                  onClick={() => library.toggleSectionPinned(shelf.id)}
+                >
+                  Pin
+                </button>
+                <button
+                  type="button"
+                  className={hidden ? "setting-chip selected" : "setting-chip"}
+                  onClick={() => library.toggleSectionHidden(shelf.id)}
+                >
+                  Hide
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      );
+
+    case "About":
+      return (
+        <div className="settings-stack">
+          <ActionRow
+            title="Version"
+            subtitle="LastWave Desktop · Tauri + React UI port"
+            onClick={() => toast("Build 0.1.0 · UI port")}
+          />
+          <ActionRow
+            title="Keyboard shortcuts"
+            subtitle="See every transport and navigation shortcut"
+            onClick={() => toast("The shortcut sheet lands with the player overlays")}
+          />
+          <ActionRow
+            title="Credits"
+            subtitle="Compose UI ported faithfully to React"
+            onClick={() => toast("Original Compose desktop UI by LastWave")}
+          />
+          <p className="settings-note">
+            This build renders the Compose desktop interface on Tauri. Backend features that need
+            native commands are marked where they appear.
+          </p>
+        </div>
+      );
+
+    default:
+      return null;
+  }
+}
