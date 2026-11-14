@@ -83,6 +83,7 @@ type PlayerContextValue = {
   cycleRepeat: () => void;
   addToQueue: (track: Track) => void;
   playNext: (track: Track) => void;
+  jumpTo: (index: number) => void;
   removeFromQueue: (index: number) => void;
   clearQueue: () => void;
   stop: () => void;
@@ -413,6 +414,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const jumpTo = useCallback((index: number) => {
+    setPlayer((state) => {
+      const track = state.queue[index];
+      if (!track) return state;
+      return {
+        ...state,
+        index,
+        positionMs: 0,
+        durationMs: track.durationMs,
+        playing: true,
+      };
+    });
+  }, []);
+
   const removeFromQueue = useCallback((index: number) => {
     setPlayer((state) => {
       if (index < 0 || index >= state.queue.length) return state;
@@ -484,6 +499,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       cycleRepeat,
       addToQueue,
       playNext,
+      jumpTo,
       removeFromQueue,
       clearQueue,
       stop,
@@ -508,6 +524,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     cycleRepeat,
     addToQueue,
     playNext,
+    jumpTo,
     removeFromQueue,
     clearQueue,
     stop,
