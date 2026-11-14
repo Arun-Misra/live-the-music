@@ -23,6 +23,7 @@ import { PodcastShowScreen } from "../screens/PodcastShowScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
 import { RoutePlaceholder } from "../screens/RoutePlaceholder";
 import { SearchScreen } from "../screens/SearchScreen";
+import { SettingsScreen } from "../screens/SettingsScreen";
 import { StatsScreen } from "../screens/StatsScreen";
 import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
 import { usePlayer } from "../state/player";
@@ -151,6 +152,8 @@ function renderRoute(route: Route, onBack: () => void) {
       return <DownloadsScreen />;
     case "auth":
       return <AuthScreen />;
+    case "settings":
+      return <SettingsScreen />;
     case "genres":
       return <GenresScreen />;
     case "moods":
