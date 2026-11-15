@@ -38,7 +38,7 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
     usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { tab, setTab } = useNavigation();
-  const { sleepTimerRemainingMs, startSleepTimer, cancelSleepTimer } = useUi();
+  const { sleepTimerRemainingMs, startSleepTimer, cancelSleepTimer, toast } = useUi();
 
   const [canvasOn, setCanvasOn] = useState(true);
   const [queueOpen, setQueueOpen] = useState(false);
@@ -261,7 +261,7 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
         selectedMinutes={sleepMinutes}
         onSelect={(minutes) => {
           if (minutes === null) cancelSleepTimer();
-          else if (minutes === 0) startSleepTimer(1);
+          else if (minutes === 0) toast("Stopping at the end of the track needs the native engine");
           else startSleepTimer(minutes);
         }}
         onClose={() => setSleepOpen(false)}
