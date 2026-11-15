@@ -477,6 +477,17 @@ export function SettingsSection({
           <p className="settings-note">
             Reorder and hide Home shelves. Pin state is stored with your library.
           </p>
+          <button
+            type="button"
+            className="btn btn-outlined settings-stretch"
+            onClick={() => {
+              shelves.forEach((shelf) => {
+                if (library.isSectionHidden(shelf.id)) library.toggleSectionHidden(shelf.id);
+              });
+            }}
+          >
+            Show all sections
+          </button>
           {shelves.map((shelf) => {
             const hidden = library.isSectionHidden(shelf.id);
             const pinned = library.isSectionPinned(shelf.id);
