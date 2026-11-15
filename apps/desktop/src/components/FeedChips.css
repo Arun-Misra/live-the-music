@@ -1,6 +1,7 @@
 /* Pinned feed filter chip bar. */
 
 .feed-chips {
+  flex: none;
   margin: 6px 14px;
   padding: 4px;
   border-radius: 20px;
