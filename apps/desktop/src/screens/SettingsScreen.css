@@ -209,3 +209,65 @@
   font-size: 12px;
   line-height: 16px;
 }
+
+/* Detail dialog bits ----------------------------------------------------- */
+
+.settings-status-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface-variant);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.settings-status-row > span:last-child {
+  color: var(--md-on-surface);
+  font-weight: 600;
+}
+
+.settings-inline-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.settings-inline-actions .btn {
+  flex: 1 1 0;
+  justify-content: center;
+  gap: 6px;
+}
+
+.settings-band-slider {
+  width: 100%;
+  accent-color: var(--md-primary);
+}
+
+.settings-bands {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-band {
+  display: grid;
+  grid-template-columns: 38px 1fr 34px;
+  align-items: center;
+  gap: 8px;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.settings-band input[type="range"] {
+  width: 100%;
+  accent-color: var(--md-primary);
+}
+
+.settings-band-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
