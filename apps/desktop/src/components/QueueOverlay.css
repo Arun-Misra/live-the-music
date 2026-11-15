@@ -97,7 +97,7 @@
 }
 
 .queue-row.current > .icon {
-  color: #c9fb00;
+  color: var(--np-accent);
 }
 
 .queue-row-text {
@@ -124,7 +124,7 @@
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #c9fb00;
+  background: var(--np-accent);
 }
 
 .queue-empty {
