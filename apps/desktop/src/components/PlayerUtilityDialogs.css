@@ -1,0 +1,73 @@
+/* Sleep timer and lyrics offset dialogs. */
+
+.utility-copy {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.utility-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.utility-pill {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in oklab, var(--md-outline) 55%, transparent);
+  border-radius: 999px;
+  color: var(--md-on-surface);
+  font-size: 13px;
+  line-height: 18px;
+  font-weight: 600;
+  text-align: center;
+  transition: background 160ms var(--motion-standard), border-color 160ms var(--motion-standard);
+}
+
+.utility-pill:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+}
+
+.utility-pill.selected {
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.utility-wide {
+  width: 100%;
+}
+
+.utility-note {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 11px;
+  line-height: 15px;
+}
+
+.utility-offset-value {
+  margin: 0;
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+}
+
+.utility-slider {
+  width: 100%;
+  accent-color: var(--md-primary);
+  cursor: pointer;
+}
+
+.utility-nudge {
+  display: flex;
+  gap: 6px;
+}
+
+.utility-nudge .utility-pill {
+  flex: 1 1 0;
+  padding: 8px 6px;
+  font-size: 11px;
+}
