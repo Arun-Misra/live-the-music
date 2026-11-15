@@ -1,5 +1,13 @@
 import { useState } from "react";
 import { SwitchRow, ActionRow, Segmented, SectionLabel, SettingChip } from "./SettingsControls";
+import {
+  AddonDialog,
+  EqualizerDialog,
+  LastFmDialog,
+  ManageDownloadsDialog,
+  ModulesDialog,
+  StorageDialog,
+} from "./SettingsDetailDialogs";
 import { tracks } from "../data/catalogue";
 import { shelves } from "../data/feed";
 import { useLibrary } from "../state/library";
@@ -58,6 +66,13 @@ export function SettingsSection({
   const [moduleScrobble, setModuleScrobble] = useState(false);
   const [excluded, setExcluded] = useState<string[]>([]);
   const [importSource, setImportSource] = useState(IMPORT_SOURCES[0]);
+  const [explicitHidden, setExplicitHidden] = useState(false);
+  const [addonOpen, setAddonOpen] = useState(false);
+  const [storageOpen, setStorageOpen] = useState(false);
+  const [lastFmOpen, setLastFmOpen] = useState(false);
+  const [equalizerOpen, setEqualizerOpen] = useState(false);
+  const [modulesOpen, setModulesOpen] = useState(false);
+  const [downloadsOpen, setDownloadsOpen] = useState(false);
 
   switch (section) {
     case "Appearance":
@@ -196,15 +211,23 @@ export function SettingsSection({
             ]}
           />
           <ActionRow
+            title="Last.fm account"
+            subtitle="API key, web authorisation and scrobbling"
+            onClick={() => setLastFmOpen(true)}
+          />
+          <ActionRow
             title="Lossless addon"
-            subtitle="Check whether the native lossless resolver is running"
-            onClick={() => toast("The lossless addon is a native service; it is not connected here")}
+            subtitle="Addon endpoint, signing secret and connection test"
+            onClick={() => setAddonOpen(true)}
           />
           <ActionRow
             title="Storage"
-            subtitle="Manage downloaded files and cache"
-            onClick={() => toast("Storage tools need the native shell")}
+            subtitle="Download folder and FFmpeg path"
+            onClick={() => setStorageOpen(true)}
           />
+          <LastFmDialog open={lastFmOpen} onClose={() => setLastFmOpen(false)} />
+          <AddonDialog open={addonOpen} onClose={() => setAddonOpen(false)} />
+          <StorageDialog open={storageOpen} onClose={() => setStorageOpen(false)} />
         </div>
       );
 
@@ -270,13 +293,14 @@ export function SettingsSection({
           <ActionRow
             title="Equalizer"
             subtitle="Shape the output with the parametric EQ"
-            onClick={() => toast("The equalizer panel is part of the player overlays; it lands with Now Playing")}
+            onClick={() => setEqualizerOpen(true)}
           />
           <ActionRow
             title="Signal path"
             subtitle="Inspect the active decode and output chain"
             onClick={() => toast("Signal path is part of the expanded player overlays")}
           />
+          <EqualizerDialog open={equalizerOpen} onClose={() => setEqualizerOpen(false)} />
         </div>
       );
 
@@ -331,6 +355,12 @@ export function SettingsSection({
             subtitle="The native setting controls where files are written"
             onClick={() => toast("The download folder is a native setting; it is not connected here")}
           />
+          <ActionRow
+            title="Manage downloads"
+            subtitle="Active download, progress and folder actions"
+            onClick={() => setDownloadsOpen(true)}
+          />
+          <ManageDownloadsDialog open={downloadsOpen} onClose={() => setDownloadsOpen(false)} />
         </div>
       );
 
@@ -370,6 +400,12 @@ export function SettingsSection({
             checked={moduleScrobble}
             onChange={setModuleScrobble}
           />
+          <ActionRow
+            title="Browse modules"
+            subtitle="Lyrics, scrobbling, metadata and artwork providers"
+            onClick={() => setModulesOpen(true)}
+          />
+          <ModulesDialog open={modulesOpen} onClose={() => setModulesOpen(false)} />
           <p className="settings-note">
             Optional modules run inside the desktop backend; this build only renders their switches.
           </p>
@@ -410,6 +446,12 @@ export function SettingsSection({
     case "Excluded songs":
       return (
         <div className="settings-stack">
+          <SwitchRow
+            title="Hide explicit tracks"
+            subtitle="Exclude tracks marked explicit from browse results"
+            checked={explicitHidden}
+            onChange={setExplicitHidden}
+          />
           <p className="settings-note">
             Hidden tracks are skipped by radio, autoplay and generated mixes.
           </p>
