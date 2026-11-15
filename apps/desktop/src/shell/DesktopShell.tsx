@@ -1,6 +1,5 @@
 import { useEffect } from "react";
-import { EmptyState } from "../components/EmptyState";
-import { ExpressiveHeader } from "../components/ExpressiveHeader";
+import { NowPlayingScene } from "../components/NowPlayingScene";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
 import { ToastHost } from "../components/ToastHost";
@@ -124,16 +123,7 @@ export function DesktopShell() {
 
       {expanded ? (
         <div className="shell-expanded">
-          <ExpressiveHeader
-            title="Now playing"
-            onBack={() => closeOverlay("expandedPlayer")}
-          />
-          <EmptyState
-            fill
-            icon="graphic-eq"
-            title="Now Playing scene is next"
-            body="The full player surface is being ported next. Collapse to keep browsing."
-          />
+          <NowPlayingScene onCollapse={() => closeOverlay("expandedPlayer")} />
         </div>
       ) : null}
 
