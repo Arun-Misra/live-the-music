@@ -4,6 +4,7 @@ import { Artwork } from "./Artwork";
 import { Icon, type IconName } from "./Icon";
 import { LyricsOverlay } from "./LyricsOverlay";
 import { Marquee } from "./Marquee";
+import { LyricsOffsetDialog, SleepTimerDialog } from "./PlayerUtilityDialogs";
 import { QueueOverlay } from "./QueueOverlay";
 import { SignalPathDialog } from "./SignalPathDialog";
 import { TrackContextMenu } from "./TrackContextMenu";
@@ -13,6 +14,7 @@ import { coverColors, formatTime } from "../lib/artwork";
 import { useLibrary } from "../state/library";
 import { useNavigation, TAB_LABELS, TAB_ORDER, type TabId } from "../state/navigation";
 import { usePlayer } from "../state/player";
+import { useUi } from "../state/ui";
 import "./NowPlayingScene.css";
 
 const TAB_ICONS: Record<TabId, IconName> = {
@@ -36,13 +38,19 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
     usePlayer();
   const { isLiked, toggleLike } = useLibrary();
   const { tab, setTab } = useNavigation();
+  const { sleepTimerRemainingMs, startSleepTimer, cancelSleepTimer } = useUi();
 
   const [canvasOn, setCanvasOn] = useState(true);
   const [queueOpen, setQueueOpen] = useState(false);
   const [lyricsOpen, setLyricsOpen] = useState(false);
+  const [lyricsOffset, setLyricsOffset] = useState(0);
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const [offsetOpen, setOffsetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [signalOpen, setSignalOpen] = useState(false);
+
+  const sleepMinutes = sleepTimerRemainingMs > 0 ? Math.round(sleepTimerRemainingMs / 60_000) : null;
 
   const colors = useMemo(
     () => coverColors(currentTrack?.seed ?? "lastwave"),
@@ -117,6 +125,15 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
           <span className="np-now-line" />
           <Icon name="graphic-eq" size={19} />
         </div>
+        <button
+          type="button"
+          className={sleepMinutes !== null ? "np-glass np-timer accent" : "np-glass np-timer"}
+          aria-label="Sleep timer"
+          aria-pressed={sleepMinutes !== null}
+          onClick={() => setSleepOpen(true)}
+        >
+          <Icon name="schedule" size={22} />
+        </button>
         <button
           type="button"
           className="np-glass np-more"
@@ -231,8 +248,29 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
         open={lyricsOpen}
         track={currentTrack}
         positionMs={player.positionMs}
+        offsetMs={lyricsOffset}
         onClose={() => setLyricsOpen(false)}
+        onOpenOffset={() => {
+          setLyricsOpen(false);
+          setOffsetOpen(true);
+        }}
         onSeek={seek}
+      />
+      <SleepTimerDialog
+        open={sleepOpen}
+        selectedMinutes={sleepMinutes}
+        onSelect={(minutes) => {
+          if (minutes === null) cancelSleepTimer();
+          else if (minutes === 0) startSleepTimer(1);
+          else startSleepTimer(minutes);
+        }}
+        onClose={() => setSleepOpen(false)}
+      />
+      <LyricsOffsetDialog
+        open={offsetOpen}
+        offsetMs={lyricsOffset}
+        onSelect={setLyricsOffset}
+        onClose={() => setOffsetOpen(false)}
       />
       <TrackContextMenu
         open={menuOpen}
