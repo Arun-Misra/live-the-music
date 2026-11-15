@@ -1,54 +1,33 @@
 import { useEffect } from "react";
-import { NowPlayingScene } from "../components/NowPlayingScene";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
+import { NowPlayingScene } from "../components/NowPlayingScene";
 import { ToastHost } from "../components/ToastHost";
-import { DiscoverScreen } from "../screens/DiscoverScreen";
-import { AuthScreen } from "../screens/AuthScreen";
 import { AlbumDetailScreen } from "../screens/AlbumDetailScreen";
 import { ArtistScreen } from "../screens/ArtistScreen";
+import { AuthScreen } from "../screens/AuthScreen";
+import { DiscoverScreen } from "../screens/DiscoverScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
 import { FeedScreen } from "../screens/FeedScreen";
 import { FriendProfileScreen } from "../screens/FriendProfileScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
-import { GenresScreen } from "../screens/GenresScreen";
 import { GeneratorScreen } from "../screens/GeneratorScreen";
+import { GenresScreen } from "../screens/GenresScreen";
 import { JamScreen } from "../screens/JamScreen";
 import { MoodsScreen } from "../screens/MoodsScreen";
 import { NewReleasesScreen } from "../screens/NewReleasesScreen";
-import { PodcastsScreen } from "../screens/PodcastsScreen";
 import { PlaylistDetailScreen } from "../screens/PlaylistDetailScreen";
-import { PodcastShowScreen } from "../screens/PodcastShowScreen";
 import { PlaylistsScreen } from "../screens/PlaylistsScreen";
-import { RoutePlaceholder } from "../screens/RoutePlaceholder";
+import { PodcastShowScreen } from "../screens/PodcastShowScreen";
+import { PodcastsScreen } from "../screens/PodcastsScreen";
 import { SearchScreen } from "../screens/SearchScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { StatsScreen } from "../screens/StatsScreen";
-import { useNavigation, TAB_LABELS, type Route, type RouteName } from "../state/navigation";
+import { useNavigation, type Route } from "../state/navigation";
 import { usePlayer } from "../state/player";
 import { useUi } from "../state/ui";
 import { useTheme } from "../theme/ThemeProvider";
 import "./DesktopShell.css";
-
-const ROUTE_TITLES: Record<RouteName, string> = {
-  discover: "Discover",
-  genres: "Genres",
-  moods: "Moods",
-  "new-releases": "New releases",
-  podcasts: "Podcasts",
-  friends: "Friends",
-  generator: "Generate",
-  jam: "Jam",
-  downloads: "Downloads",
-  "podcast-show": "Podcast",
-  playlist: "Playlist",
-  artist: "Artist",
-  album: "Album",
-  friend: "Profile",
-  auth: "Sign in",
-  settings: "Settings",
-  search: "Search",
-};
 
 /**
  * Port of `LastWaveDesktopApp` in DesktopShell.kt: one full-bleed tab viewport,
@@ -91,10 +70,8 @@ export function DesktopShell() {
             <FeedScreen />
           ) : tab === "stats" ? (
             <StatsScreen />
-          ) : tab === "playlists" ? (
-            <PlaylistsScreen />
           ) : (
-            <RoutePlaceholder title={TAB_LABELS[tab]} />
+            <PlaylistsScreen />
           )}
         </div>
       </div>
@@ -169,6 +146,6 @@ function renderRoute(route: Route, onBack: () => void) {
     case "jam":
       return <JamScreen />;
     default:
-      return <RoutePlaceholder title={ROUTE_TITLES[route.name]} onBack={onBack} />;
+      return null;
   }
 }
