@@ -8,8 +8,11 @@ export type LyricsOverlayProps = {
   open: boolean;
   track: Track | null;
   positionMs: number;
+  /** Positive values move the highlight earlier. */
+  offsetMs?: number;
   onClose: () => void;
   onSeek: (positionMs: number) => void;
+  onOpenOffset?: () => void;
 };
 
 /**
@@ -19,13 +22,22 @@ export type LyricsOverlayProps = {
  *
  * Lines are preview text; the native synced lyrics provider is not connected.
  */
-export function LyricsOverlay({ open, track, positionMs, onClose, onSeek }: LyricsOverlayProps) {
+export function LyricsOverlay({
+  open,
+  track,
+  positionMs,
+  offsetMs = 0,
+  onClose,
+  onSeek,
+  onOpenOffset,
+}: LyricsOverlayProps) {
   const lines = lyricsFor(track);
   const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
+  const shifted = positionMs + offsetMs;
   const activeIndex = lines.reduce(
-    (found, line, index) => (line.timeMs <= positionMs ? index : found),
+    (found, line, index) => (line.timeMs <= shifted ? index : found),
     0,
   );
 
@@ -45,6 +57,11 @@ export function LyricsOverlay({ open, track, positionMs, onClose, onSeek }: Lyri
             <h2>{track?.title ?? "Nothing playing"}</h2>
             <p>{track?.artist ?? "Lyrics"}</p>
           </div>
+          {onOpenOffset ? (
+            <button type="button" className="lyrics-sync" onClick={onOpenOffset}>
+              Sync
+            </button>
+          ) : null}
           <button type="button" className="scene-glass" aria-label="Close lyrics" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
