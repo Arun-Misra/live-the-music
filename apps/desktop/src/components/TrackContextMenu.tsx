@@ -23,7 +23,7 @@ export function TrackContextMenu({
   onClose: () => void;
   onDetails: () => void;
 }) {
-  const { currentTrack, playNext } = usePlayer();
+  const { currentTrack, playNext, toggleShuffle, clearQueue } = usePlayer();
   const { isLiked, toggleLike, isDownloaded, toggleDownload } = useLibrary();
   const { push } = useNavigation();
   const { toast } = useUi();
@@ -154,6 +154,35 @@ export function TrackContextMenu({
             }
           />
           <MenuAction
+            icon="all-inclusive"
+            title="Start radio"
+            subtitle="Build a related listening session"
+            disabled={!track}
+            onClick={() => run(() => toast("Radio needs the native stream resolver"))}
+          />
+          <MenuAction
+            icon="shuffle"
+            title="Shuffle queue"
+            subtitle="Change the current queue order"
+            onClick={() =>
+              run(() => {
+                toggleShuffle();
+                toast("Queue shuffle toggled");
+              })
+            }
+          />
+          <MenuAction
+            icon="delete-sweep"
+            title="Clear queue"
+            subtitle="Remove upcoming tracks"
+            onClick={() =>
+              run(() => {
+                clearQueue();
+                toast("Queue cleared");
+              })
+            }
+          />
+          <MenuAction
             icon="open-in-new"
             title="Share"
             subtitle="Sharing is not available on desktop"
@@ -211,7 +240,7 @@ function MenuAction({
   disabled = false,
   onClick,
 }: {
-  icon: "info" | "person" | "album" | "download" | "open-in-new" | "content-copy" | "music-note";
+  icon: "info" | "person" | "album" | "download" | "open-in-new" | "content-copy" | "music-note" | "all-inclusive" | "shuffle" | "delete-sweep";
   title: string;
   subtitle: string;
   disabled?: boolean;
