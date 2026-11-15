@@ -566,8 +566,10 @@ function QuickPicks({
   renderRow: (track: Track, index: number) => ReactNode;
 }) {
   const columns: Track[][] = [];
-  for (let index = 0; index < tracks.length; index += 3) {
-    columns.push(tracks.slice(index, index + 3));
+  const columnCount = 3;
+  const perColumn = Math.ceil(tracks.length / columnCount);
+  for (let index = 0; index < tracks.length; index += perColumn) {
+    columns.push(tracks.slice(index, index + perColumn));
   }
   return (
     <div className="feed-row feed-quick-picks">
