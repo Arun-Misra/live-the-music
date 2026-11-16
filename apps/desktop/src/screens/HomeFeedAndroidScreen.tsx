@@ -10,10 +10,12 @@ import { QuickTile } from "../components/QuickTile";
 import { SectionHeader } from "../components/SectionHeader";
 import { FeedSkeleton } from "../components/Skeleton";
 import { SpotlightCard } from "../components/SpotlightCard";
+import { TrackMiniTray } from "../components/TrackMiniTray";
 import { TrackRow } from "../components/TrackRow";
 import { ArtistCard } from "../components/ArtistCard";
 import {
   albums,
+  getAlbumForTrack,
   getPlaylist,
   getTrack,
   getTracks,
@@ -63,10 +65,11 @@ type FeedItem = {
  */
 export function HomeFeedAndroidScreen() {
   const { push, setTab } = useNavigation();
-  const { toast } = useUi();
+  const { toast, showDownloadNotice } = useUi();
   const { playQueue, currentTrack, isPlayingId, addToQueue, playNext } = usePlayer();
   const library = useLibrary();
   const [chip, setChip] = useState<string | null>(null);
+  const [trayTrack, setTrayTrack] = useState<Track | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt] = useState(() => new Date());
 
@@ -130,6 +133,7 @@ export function HomeFeedAndroidScreen() {
       active={currentTrack?.id === track.id}
       playing={isPlayingId(track.id)}
       menuItems={openTrackMenu(track, source)}
+      onMenu={() => setTrayTrack(track)}
       onClick={() => playFrom(tracks, index, source)}
     />
   );
@@ -146,7 +150,7 @@ export function HomeFeedAndroidScreen() {
           badge={badge}
           playing={isPlayingId(track.id)}
           onClick={() => playFrom(tracks, index, source)}
-          onMenu={() => openTrackMenu(track, source)}
+          onMenu={() => setTrayTrack(track)}
         />
       ))}
     </div>
@@ -409,7 +413,7 @@ export function HomeFeedAndroidScreen() {
                         "Top Charts",
                       )
                     }
-                    onMenu={() => openTrackMenu(track, "Top Charts")}
+                    onMenu={() => setTrayTrack(track)}
                   />
                 );
               })}
@@ -628,6 +632,45 @@ export function HomeFeedAndroidScreen() {
       )}
       </div>
       </div>
+
+      {trayTrack ? (
+        <TrackMiniTray
+          open
+          onClose={() => setTrayTrack(null)}
+          data={{ title: trayTrack.title, artist: trayTrack.artist, album: trayTrack.album }}
+          actions={{
+            play: () => {
+              playQueue(quickPicks, Math.max(0, quickPicks.findIndex((t) => t.id === trayTrack.id)), "Quick Picks");
+              setTrayTrack(null);
+            },
+            playNext: () => {
+              playNext(trayTrack);
+              setTrayTrack(null);
+            },
+            addToQueue: () => {
+              addToQueue(trayTrack);
+              setTrayTrack(null);
+            },
+            download: () => {
+              library.toggleDownload(trayTrack.id);
+              showDownloadNotice(`Downloading “${trayTrack.title}”`);
+              setTrayTrack(null);
+            },
+            addToPlaylist: () => {
+              setTab("playlists");
+              setTrayTrack(null);
+            },
+            openAlbum: (() => {
+              const album = getAlbumForTrack(trayTrack);
+              return album ? () => { push("album", { id: album.id }); setTrayTrack(null); } : undefined;
+            })(),
+            openArtist: (() => {
+              const artist = trackArtist(trayTrack);
+              return artist ? () => { push("artist", { id: artist.id }); setTrayTrack(null); } : undefined;
+            })(),
+          }}
+        />
+      ) : null}
     </div>
   );
 }
