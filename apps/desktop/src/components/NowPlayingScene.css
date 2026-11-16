@@ -1,4 +1,18 @@
-/* Expanded player — geometry and glass from NowPlayingScenePort. */
+/* Expanded player — geometry, glass and lighting mirrored from NowPlayingScenePort.
+ *
+ * Compose reference values (Kotlin, dp ≈ px at 1x):
+ *   cover       offset (w*.073, h*.378), 236dp / 176dp compact, radius 22dp,
+ *               shadow 28dp (ambient accent .60 / spot accent .68), 1dp accent .60 border
+ *   title       offset (w*.247 non-compact | w*.255 compact, h*.464), max width w*.30,
+ *               46sp / 40sp / 34sp, letter spacing -.7sp, 2dp + 16dp spacers
+ *   actions     offset (w*.70, h*.55), 56dp glass icons, 18dp / 12dp compact gaps
+ *   seek/times  offset (w*.075, h*.66 | h*.72), width w*.84, 12sp stamps
+ *   transport   top-center h*.752, 74dp glass icons, 200dp / 172dp compact × 78dp pill,
+ *               40dp / 22dp compact gaps
+ *   dock        bottom-center, h*.045 bottom padding, 48dp items, 24dp icons
+ *   glass       blur 12dp (20dp bright / 6dp dark), saturation 1.1, brightness +.05,
+ *               scrim .18–.56, 1dp white .20 border, inner 0.8dp white .13 ring
+ */
 
 .now-playing {
   position: relative;
@@ -18,65 +32,87 @@
   inset: 0;
   z-index: 0;
   overflow: hidden;
+  background: #050912;
 }
 
+/* SceneBackdrop: single Crop copy, alpha .62 / saturation .92, overscan 1.03, blur 5dp. */
 .np-backdrop-art {
   position: absolute !important;
-  inset: -6%;
-  width: 112% !important;
-  height: 112% !important;
-  filter: blur(46px) saturate(135%);
-  opacity: 0.42;
-  transform: scale(1.06);
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: 0;
+  filter: blur(5px) saturate(92%);
+  opacity: 0.62;
+  transform: scale(1.03);
 }
 
+/* Depth scrim — vertical gradient stops 0/.34/.72/1 of the Compose source. */
 .np-backdrop-scrim {
   position: absolute;
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgb(3 10 22 / 70%) 0%,
-    rgb(4 11 24 / 27%) 30%,
-    rgb(7 16 32 / 40%) 66%,
-    rgb(7 16 25 / 75%) 100%
+    rgb(4 10 20 / 60%) 0%,
+    rgb(5 11 22 / 30%) 34%,
+    rgb(6 12 23 / 50%) 72%,
+    rgb(5 11 20 / 85%) 100%
   );
 }
 
+/* Palette bloom: centre (.42w, .48h) radius .70·min, centre (.60w, .34h) radius .62·min. */
 .np-glow {
   position: absolute;
   display: block;
   border-radius: 50%;
-  filter: blur(10px);
   pointer-events: none;
 }
 
 .np-glow-one {
-  left: 4%;
-  top: 12%;
-  width: 76%;
-  height: 68%;
-  background: radial-gradient(circle at 50% 50%, var(--np-accent) 0%, transparent 62%);
-  opacity: 0.2;
+  left: 42%;
+  top: 48%;
+  width: 140vmin;
+  height: 140vmin;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--np-accent) 13%, transparent) 0%,
+    color-mix(in oklab, var(--np-accent) 5%, transparent) 50%,
+    transparent 100%
+  );
 }
 
 .np-glow-two {
-  left: 26%;
-  top: 2%;
-  width: 70%;
-  height: 64%;
-  background: radial-gradient(circle at 50% 50%, var(--np-accent-light) 0%, transparent 60%);
-  opacity: 0.12;
+  left: 60%;
+  top: 34%;
+  width: 124vmin;
+  height: 124vmin;
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    circle,
+    color-mix(in oklab, var(--np-accent-light) 9%, transparent) 0%,
+    color-mix(in oklab, var(--np-accent-light) 3%, transparent) 50%,
+    transparent 100%
+  );
 }
 
+/* Radial vignette: centre (.5w, .46h), radius .72·max, stops 0/.55/1. */
 .np-vignette {
   position: absolute;
   inset: 0;
-  background: linear-gradient(90deg, rgb(2 10 18 / 15%), transparent 18%, transparent 82%, rgb(2 10 18 / 15%));
+  background: radial-gradient(
+    circle 72vmax at 50% 46%,
+    transparent 0%,
+    rgb(4 10 19 / 25%) 55%,
+    rgb(3 10 19 / 70%) 100%
+  );
 }
 
+/* Full-bleed motion artwork shows the frame rather than the blurred still. */
 .canvas-on .np-backdrop-art {
-  filter: blur(38px) saturate(160%);
-  opacity: 0.5;
+  filter: saturate(108%);
+  opacity: 0.92;
+  transform: none;
 }
 
 /* Cover ------------------------------------------------------------------ */
@@ -86,15 +122,15 @@
   left: 7.3%;
   top: 37.8%;
   z-index: 2;
-  width: clamp(176px, 17vw, 236px);
+  width: 236px;
   aspect-ratio: 1;
-  border-radius: 20px;
+  border-radius: 22px;
   border: 1px solid color-mix(in oklab, var(--np-accent) 60%, transparent);
-  background: linear-gradient(160deg, var(--np-accent), color-mix(in oklab, var(--np-accent) 55%, transparent), #00bed0);
+  background: linear-gradient(135deg, var(--np-accent), color-mix(in oklab, var(--np-accent) 55%, transparent), #00bed0);
   box-shadow:
-    0 26px 60px color-mix(in oklab, var(--np-accent) 34%, transparent),
-    0 8px 24px rgb(0 0 0 / 42%),
-    inset 0 1px 0 rgb(255 255 255 / 22%);
+    0 14px 28px color-mix(in oklab, var(--np-accent) 60%, transparent),
+    0 4px 20px color-mix(in oklab, var(--np-accent) 68%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 18%);
   overflow: hidden;
   animation: np-cover-in 520ms var(--motion-spring) both;
 }
@@ -103,19 +139,19 @@
 
 .np-info {
   position: absolute;
-  left: 25.5%;
+  left: 24.7%;
   top: 46.4%;
   z-index: 3;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 32%;
+  gap: 0;
+  max-width: 30%;
 }
 
 .np-title {
-  margin: 0;
+  margin: 0 0 2px;
   font-family: var(--font-display);
-  font-size: clamp(30px, 3.2vw, 46px);
+  font-size: 46px;
   line-height: 1.12;
   font-weight: 700;
   letter-spacing: -0.7px;
@@ -132,7 +168,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  color: #9fadbe;
+  margin-bottom: 16px;
+  color: #bfc6d2;
   font-size: 20px;
   line-height: 26px;
   font-weight: 500;
@@ -150,7 +187,7 @@
 
 .np-quality {
   align-self: flex-start;
-  margin-top: 8px;
+  margin: 0;
   padding: 0;
 }
 
@@ -194,11 +231,13 @@
   margin-left: 0;
 }
 
+/* Compose centres this row at y=16dp (2dp above the 18dp corner buttons). */
 .np-now {
+  align-self: flex-start;
+  margin: -2px auto 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 auto;
   color: rgb(255 255 255 / 92%);
 }
 
@@ -215,6 +254,7 @@
   font-weight: 700;
   letter-spacing: 1.35px;
   text-transform: uppercase;
+  color: rgb(255 255 255 / 96%);
 }
 
 /* Action cluster --------------------------------------------------------- */
@@ -226,7 +266,7 @@
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: clamp(12px, 1.6vw, 18px);
+  gap: 18px;
 }
 
 /* Seek and times --------------------------------------------------------- */
@@ -234,7 +274,7 @@
 .np-seek {
   position: absolute;
   left: 7.5%;
-  right: 7.5%;
+  width: 84%;
   top: 66%;
   z-index: 3;
 }
@@ -242,7 +282,7 @@
 .np-times {
   position: absolute;
   left: 7.5%;
-  right: 7.5%;
+  width: 84%;
   top: 72%;
   z-index: 3;
   display: flex;
@@ -262,7 +302,7 @@
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: clamp(18px, 2.8vw, 40px);
+  gap: 40px;
   transform: translateX(-50%);
 }
 
@@ -272,20 +312,20 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: clamp(172px, 15vw, 200px);
+  width: 200px;
   height: 78px;
-  border-radius: 999px;
-  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 40px;
+  border: 1px solid rgb(255 255 255 / 24%);
   background:
-    linear-gradient(180deg, rgb(255 255 255 / 22%), rgb(255 255 255 / 8%)) padding-box,
-    linear-gradient(120deg, rgb(255 255 255 / 38%), rgb(255 255 255 / 10%)) border-box;
+    linear-gradient(180deg, rgb(255 255 255 / 14%), rgb(255 255 255 / 6%)) padding-box,
+    linear-gradient(120deg, rgb(255 255 255 / 28%), rgb(255 255 255 / 8%)) border-box;
   color: #fff;
   box-shadow:
-    0 22px 48px color-mix(in oklab, var(--np-accent) 30%, transparent),
-    0 8px 18px rgb(0 0 0 / 36%),
-    inset 0 1px 0 rgb(255 255 255 / 46%);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+    0 12px 32px color-mix(in oklab, var(--np-accent) 32%, transparent),
+    0 6px 16px rgb(0 0 0 / 34%),
+    inset 0 1px 0 rgb(255 255 255 / 34%);
+  backdrop-filter: blur(14px) saturate(120%) brightness(1.05);
+  -webkit-backdrop-filter: blur(14px) saturate(120%) brightness(1.05);
   transition: transform 200ms var(--motion-spring), box-shadow 200ms var(--motion-standard);
 }
 
@@ -310,9 +350,9 @@
 .np-play:hover {
   transform: scale(1.03);
   box-shadow:
-    0 26px 60px color-mix(in oklab, var(--np-accent) 38%, transparent),
-    0 10px 20px rgb(0 0 0 / 40%),
-    inset 0 1px 0 rgb(255 255 255 / 52%);
+    0 16px 40px color-mix(in oklab, var(--np-accent) 38%, transparent),
+    0 8px 20px rgb(0 0 0 / 38%),
+    inset 0 1px 0 rgb(255 255 255 / 42%);
 }
 
 .np-play:active {
@@ -329,18 +369,26 @@
   width: 42px;
   height: 42px;
   border-radius: 50%;
-  border: 1px solid rgb(255 255 255 / 16%);
-  background: rgb(255 255 255 / 8%);
-  color: rgb(255 255 255 / 88%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 22%);
-  backdrop-filter: blur(18px) saturate(140%);
-  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgb(255 255 255 / 20%);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 50%, rgb(0 0 0 / 10%)),
+    linear-gradient(180deg, rgb(74 88 107 / 33%), rgb(58 70 88 / 27%), rgb(48 58 75 / 33%));
+  color: #fff;
+  box-shadow:
+    0 3px 6px rgb(121 184 208 / 6%),
+    0 2px 6px rgb(0 0 0 / 18%),
+    inset 0 1px 0 rgb(255 255 255 / 22%),
+    inset 0 0 0 1px rgb(255 255 255 / 13%);
+  backdrop-filter: blur(12px) saturate(120%) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(120%) brightness(1.05);
   transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard),
     transform 160ms var(--motion-spring), box-shadow 160ms var(--motion-standard);
 }
 
 .np-glass:hover {
-  background: rgb(255 255 255 / 15%);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 18%), rgb(255 255 255 / 4%)),
+    linear-gradient(180deg, rgb(74 88 107 / 45%), rgb(58 70 88 / 38%), rgb(48 58 75 / 45%));
   color: #fff;
 }
 
@@ -350,10 +398,15 @@
 
 .np-glass.accent {
   color: var(--np-accent);
-  border-color: color-mix(in oklab, var(--np-accent) 42%, transparent);
+  border-color: color-mix(in oklab, var(--np-accent) 72%, transparent);
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 12%), transparent 50%, rgb(0 0 0 / 10%)),
+    linear-gradient(180deg, color-mix(in oklab, var(--np-accent) 34%, transparent), rgb(49 58 82 / 33%), rgb(48 45 70 / 33%));
   box-shadow:
-    0 0 26px color-mix(in oklab, var(--np-accent) 28%, transparent),
-    inset 0 1px 0 rgb(255 255 255 / 24%);
+    0 0 16px color-mix(in oklab, var(--np-accent) 24%, transparent),
+    0 6px 13px color-mix(in oklab, var(--np-accent) 26%, transparent),
+    inset 0 1px 0 rgb(255 255 255 / 24%),
+    inset 0 0 0 1px rgb(255 255 255 / 18%);
 }
 
 .np-action {
@@ -379,65 +432,83 @@
   z-index: 5;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   padding: 6px;
-  border: 1px solid rgb(255 255 255 / 14%);
+  border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 32px;
-  background: rgb(10 16 24 / 62%);
-  box-shadow: 0 18px 42px rgb(0 0 0 / 40%), inset 0 1px 0 rgb(255 255 255 / 16%);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
+  background: rgb(10 16 24 / 48%);
+  box-shadow: 0 12px 24px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 16%);
+  backdrop-filter: blur(16px) saturate(120%) brightness(1.05);
+  -webkit-backdrop-filter: blur(16px) saturate(120%) brightness(1.05);
   transform: translateX(-50%);
 }
 
 .np-dock-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 12px;
   border-radius: 999px;
-  color: rgb(255 255 255 / 62%);
-  font-size: 12px;
-  line-height: 16px;
+  color: rgb(255 255 255 / 72%);
+  font-size: 14px;
+  line-height: 18px;
   font-weight: 600;
-  transition: background 180ms var(--motion-standard), color 180ms var(--motion-standard);
+  transition: background 180ms var(--motion-standard), color 180ms var(--motion-standard),
+    padding 180ms var(--motion-spring);
 }
 
 .np-dock-item:hover {
-  color: rgb(255 255 255 / 88%);
+  color: rgb(255 255 255 / 90%);
   background: rgb(255 255 255 / 8%);
 }
 
 .np-dock-item.selected {
-  background: color-mix(in oklab, var(--np-accent) 22%, transparent);
+  padding: 0 18px;
+  background: color-mix(in oklab, var(--np-accent) 28%, transparent);
   color: var(--np-accent);
 }
 
 /* Responsive ------------------------------------------------------------- */
 
-@media (max-width: 1100px) {
-  .np-info {
-    max-width: 40%;
-  }
-
-  .np-actions {
-    left: auto;
-    right: 7.5%;
-    top: 56%;
-    gap: 10px;
-  }
-
-  .np-action {
-    width: 46px;
-    height: 46px;
-  }
-
-  .np-transport-btn {
-    width: 60px;
-    height: 60px;
+/* Compose title breakpoints: <1200 → 34sp, <1500 → 40sp, else 46sp. */
+@media (max-width: 1499px) {
+  .np-title {
+    font-size: 40px;
   }
 }
 
+/* Compose `compact = w < 1300dp`. */
+@media (max-width: 1300px) {
+  .np-cover {
+    width: 176px;
+  }
+
+  .np-info {
+    left: 25.5%;
+  }
+
+  .np-actions {
+    gap: 12px;
+  }
+
+  .np-transport {
+    gap: 22px;
+  }
+
+  .np-play {
+    width: 172px;
+  }
+}
+
+@media (max-width: 1199px) {
+  .np-title {
+    font-size: 34px;
+  }
+}
+
+/* Narrow-window fallback: keep the same ordering but loosen the geometry. */
 @media (max-width: 860px) {
   .np-cover {
     left: 6%;
