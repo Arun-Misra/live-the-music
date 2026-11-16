@@ -92,7 +92,7 @@
   gap: 6px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 6px 16px 128px;
+  padding: 6px 16px 112px;
   overflow-y: auto;
 }
 
@@ -141,7 +141,7 @@
 
 .liked-card-title {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 700;
 }
@@ -172,7 +172,8 @@
 .playlists-empty-card h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 700;
 }
 
@@ -180,7 +181,7 @@
   margin: 0;
   color: var(--md-on-surface-variant);
   font-size: 13px;
-  line-height: 19px;
+  line-height: 18px;
 }
 
 /* Rows ------------------------------------------------------------------- */
@@ -208,14 +209,14 @@
 }
 
 .playlist-row-title {
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
 }
 
 .playlist-row-subtitle {
   color: var(--md-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
   white-space: nowrap;
   overflow: hidden;
@@ -251,7 +252,7 @@
 .playlists-import-note {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
@@ -276,7 +277,7 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: 24px;
-  line-height: 30px;
+  line-height: 32px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -284,8 +285,8 @@
 .local-hero-subtitle {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .local-hero-actions {
