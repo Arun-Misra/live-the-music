@@ -1,0 +1,19 @@
+/* Expressive press-scale surface - port of Compose's portExpressivePressScale. */
+
+.expressive-motion {
+  transform-origin: center;
+  will-change: transform;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.expressive-motion.is-disabled {
+  opacity: 0.48;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .expressive-motion {
+    transition-duration: 0.01ms !important;
+  }
+}
