@@ -1,0 +1,209 @@
+/* Responsive layers - desktop wide, tablet, compact phone. */
+:root {
+  --z-content: 1;
+  --z-chrome: 30;
+  --z-route: 40;
+  --z-toast: 60;
+  --z-expanded: 70;
+  --z-download: 75;
+  --z-dialog: 80;
+  --z-overlay: 86;
+  --z-lyrics: 90;
+  --page-gutter: 16px;
+}
+
+@media (max-width: 1399px) {
+  .section-surface,
+  .feed-section {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
+
+  .feed-row {
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+}
+
+@media (max-width: 1119px) {
+  :root {
+    --page-gutter: 12px;
+  }
+
+  .expressive-header-title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+
+  .expressive-header {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .header-action {
+    width: 36px;
+    height: 36px;
+  }
+
+  .chart-card {
+    width: 288px !important;
+  }
+
+  .settings-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .settings-presets {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .mood-mosaic {
+    grid-auto-rows: 78px;
+  }
+
+  .dialog.wide {
+    width: min(480px, 100%);
+  }
+
+  .now-playing {
+    min-height: 620px;
+  }
+}
+
+@media (max-width: 839px) {
+  .expressive-header {
+    padding: 2px 12px 10px;
+  }
+
+  .expressive-header-subtitle {
+    font-size: 13px;
+    line-height: 18px;
+  }
+
+  .feed-quick-picks-column {
+    width: 48%;
+  }
+
+  .feed-chips {
+    margin-left: 10px;
+    margin-right: 10px;
+  }
+
+  .feed-chip {
+    height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
+  .nav-label {
+    font-size: 11px;
+  }
+
+  .mini-player-rail {
+    margin: 0 10px;
+  }
+
+  .dialog,
+  .dialog.wide {
+    width: calc(100vw - 24px);
+    max-height: 86vh;
+    padding: 18px;
+  }
+
+  .queue-panel {
+    padding: 14px;
+  }
+
+  .track-menu {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .lyrics-overlay {
+    padding: 20px 22px;
+  }
+
+  .lyrics-line {
+    font-size: 22px !important;
+    line-height: 30px !important;
+  }
+}
+
+@media (max-width: 599px) {
+  :root {
+    --page-gutter: 8px;
+  }
+
+  .expressive-header-title {
+    font-size: 22px;
+    line-height: 28px;
+  }
+
+  .expressive-header-actions {
+    gap: 0;
+  }
+
+  .header-action {
+    width: 34px;
+    height: 34px;
+  }
+
+  .feed-quick-picks-column {
+    width: 100%;
+  }
+
+  .feed-row.feed-tags,
+  .feed-chips-track {
+    flex-wrap: wrap;
+  }
+
+  .nav-classic,
+  .nav-dock {
+    margin: 0 8px 6px;
+    border-radius: 24px;
+  }
+
+  .nav-label {
+    display: none;
+  }
+
+  .mini-player-pill {
+    margin: 0 8px;
+  }
+
+  .mini-player-next {
+    display: none;
+  }
+
+  .search-header {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .search-tab {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+
+  .settings-home-row {
+    flex-wrap: wrap;
+  }
+
+  .settings-home-move {
+    order: 3;
+  }
+
+  .track-quick {
+    height: 70px;
+    font-size: 10px;
+  }
+
+  .lyrics-overlay {
+    padding: 14px 16px;
+  }
+
+  .lyrics-head h2 {
+    font-size: 20px;
+    line-height: 26px;
+  }
+}
