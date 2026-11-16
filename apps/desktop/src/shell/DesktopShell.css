@@ -96,10 +96,11 @@
   }
 }
 
+/* Compose enter: slideInVertically(85% of height) + scaleIn(0.85, bottom centre). */
 @keyframes shell-expand-in {
   from {
     opacity: 0;
-    transform: translateY(24%) scale(0.92);
+    transform: translateY(85%) scale(0.85);
   }
   to {
     opacity: 1;

@@ -61,17 +61,22 @@
   line-height: 22px;
 }
 
-.album-detail-play {
+/* Compose Surface: 16dp/9dp padding, labelLarge Bold. */
+.album-detail-play.btn {
   align-self: flex-start;
   gap: 6px;
-  margin-top: 4px;
+  height: auto;
+  padding: 9px 16px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
 }
 
+/* Compose LazyColumn spaces all items by 6dp. */
 .album-detail-tracks {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin-top: 8px;
+  gap: 6px;
 }
 
 .album-detail-row {
@@ -107,7 +112,7 @@
 .album-detail-row-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }

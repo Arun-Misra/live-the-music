@@ -52,10 +52,13 @@
   );
 }
 
+/* Compose wraps banner + head in a Column spaced by 14dp (the scroll's 12dp
+   rhythm plus this 2dp). */
 .artist-head {
   display: flex;
   align-items: center;
   gap: 18px;
+  margin-top: 2px;
 }
 
 .artist-head-text {
@@ -81,10 +84,15 @@
   line-height: 18px;
 }
 
-.artist-radio {
+/* Compose Surface: 16dp/9dp padding, labelLarge Bold. */
+.artist-radio.btn {
   align-self: flex-start;
   gap: 6px;
-  margin-top: 2px;
+  height: auto;
+  padding: 9px 16px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
 }
 
 .artist-bio {
@@ -112,7 +120,7 @@
 
 /* titleLarge — 22sp/28sp Bold in this screen. */
 .artist-section {
-  margin: 8px 0 0;
+  margin: 0;
   font-family: var(--font-display);
   font-size: 22px;
   line-height: 28px;
@@ -127,10 +135,11 @@
   line-height: 18px;
 }
 
+/* Compose LazyColumn spaces all items by 12dp. */
 .artist-tracks {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 12px;
 }
 
 .artist-row {
@@ -154,7 +163,7 @@
 .artist-row-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }

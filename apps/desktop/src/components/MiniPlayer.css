@@ -14,7 +14,8 @@
   width: 100%;
   max-width: 680px;
   border-radius: 100px;
-  padding: 0 0 8px;
+  /* Compose stacks the row and the 3dp rail directly, with no trailing space. */
+  padding: 0;
   overflow: hidden;
   pointer-events: auto;
   touch-action: none;
@@ -42,7 +43,8 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
+  /* Compose Column has no spacing between the title and artist texts. */
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
   padding: 0 14px;

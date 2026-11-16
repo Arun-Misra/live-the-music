@@ -43,12 +43,13 @@
   min-width: 0;
 }
 
-/* bodyMedium — 15sp/22sp. */
-.podcast-show-description {
+/* bodyMedium — 15sp/22sp, maxLines = 4 in the Compose source. */
+.podcast-show-description.clamp-3 {
   margin: 0;
   color: var(--md-on-surface-variant);
   font-size: 15px;
   line-height: 22px;
+  -webkit-line-clamp: 4;
 }
 
 /* labelLarge — 14sp/20sp Bold. */
@@ -60,10 +61,15 @@
   font-weight: 700;
 }
 
-.podcast-show-play {
+/* Compose Surface: 14dp/8dp padding, labelLarge Bold. */
+.podcast-show-play.btn {
   align-self: flex-start;
   gap: 6px;
-  margin-top: 2px;
+  height: auto;
+  padding: 8px 14px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
 }
 
 .podcast-show-episodes {
@@ -91,7 +97,7 @@
 .podcast-show-episode-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
