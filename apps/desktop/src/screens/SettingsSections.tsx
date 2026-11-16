@@ -544,6 +544,7 @@ function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
       if (from < 0 || to < 0 || to >= next.length) return current;
       const [item] = next.splice(from, 1);
       next.splice(to, 0, item);
+      library.saveHomeSections(next);
       return next;
     });
   };
@@ -574,6 +575,7 @@ function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
           className="setting-chip"
           onClick={() => {
             setOrder(shelves.map((shelf) => shelf.id));
+            library.saveHomeSections(shelves.map((shelf) => shelf.id));
             shelves.forEach((shelf) => {
               if (library.isSectionHidden(shelf.id)) library.toggleSectionHidden(shelf.id);
               if (library.isSectionPinned(shelf.id)) library.toggleSectionPinned(shelf.id);
