@@ -5,6 +5,8 @@ import { Icon, type IconName } from "../components/Icon";
 import { formatTime } from "../lib/artwork";
 import type { YouTubeSearchResult } from "../lib/desktop";
 import { albums, artists, getTrack, getTracks, playlists as cataloguePlaylists } from "../data/catalogue";
+import { podcastShows } from "../data/podcasts";
+import { friends } from "../data/social";
 import type { Track } from "../data/types";
 import { useLibrary } from "../state/library";
 import { useNavigation } from "../state/navigation";
@@ -74,6 +76,7 @@ export function SearchScreen() {
   const { run, clear, recent, results, loading, error, native, removeRecent, clearRecent } = search;
 
   const [query, setQuery] = useState(search.query);
+  const trimmedQuery = query.trim();
   const [tab, setTab] = useState<SearchTabId>("tracks");
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -118,6 +121,20 @@ export function SearchScreen() {
     return [...local, ...catalogue];
   }, [results, query, userPlaylists]);
 
+  const podcastResults = useMemo(() => {
+    const needle = trimmedQuery.toLowerCase();
+    return podcastShows
+      .filter((show) => !needle || show.title.toLowerCase().includes(needle) || show.publisher.toLowerCase().includes(needle))
+      .map((show) => ({ id: show.id, title: show.title, subtitle: show.publisher, seed: show.seed }));
+  }, [trimmedQuery]);
+
+  const userResults = useMemo(() => {
+    const needle = trimmedQuery.toLowerCase();
+    return friends
+      .filter((friend) => !needle || friend.name.toLowerCase().includes(needle))
+      .map((friend) => ({ id: friend.id, title: friend.name, subtitle: "Last.fm listener · preview", seed: friend.seed }));
+  }, [trimmedQuery]);
+
   const queue = useMemo(() => trackResults.map(toTrack), [trackResults]);
 
   const playResult = (result: YouTubeSearchResult) => {
@@ -136,7 +153,11 @@ export function SearchScreen() {
           ? albumResults.length
           : tab === "playlists"
             ? playlistResults.length
-            : 0;
+            : tab === "podcasts"
+              ? podcastResults.length
+              : tab === "users"
+                ? userResults.length
+                : 0;
 
   return (
     <div className="search-screen">
@@ -266,7 +287,7 @@ export function SearchScreen() {
               title={error ?? `No results found for “${trimmed}”`}
               body={
                 tab === "podcasts" || tab === "users"
-                  ? "Podcasts and Last.fm users are not wired into this preview build yet."
+                  ? "No preview shows or listeners match that name. Try another search."
                   : "Try a different spelling, an artist name, or one of the genre chips."
               }
               primaryLabel="Explore genres"
@@ -349,6 +370,33 @@ export function SearchScreen() {
                     );
                   })
                 : null}
+
+              {tab === "podcasts"
+                ? podcastResults.map((show) => (
+                    <ResultRow
+                      key={`podcast-${show.id}`}
+                      title={show.title}
+                      subtitle={show.subtitle}
+                      seed={show.seed}
+                      iconOverride="mic"
+                      onClick={() => push("podcast-show", { id: show.id })}
+                    />
+                  ))
+                : null}
+
+              {tab === "users"
+                ? userResults.map((user) => (
+                    <ResultRow
+                      key={`user-${user.id}`}
+                      title={user.title}
+                      subtitle={user.subtitle}
+                      seed={user.seed}
+                      round
+                      iconOverride="person"
+                      onClick={() => push("friend", { id: user.id })}
+                    />
+                  ))
+                : null}
             </div>
           ) : null}
         </div>
@@ -363,6 +411,7 @@ function ResultRow({
   seed,
   round = false,
   playing = false,
+  iconOverride,
   trailing,
   trailingIcon,
   onClick,
@@ -372,6 +421,7 @@ function ResultRow({
   seed: string;
   round?: boolean;
   playing?: boolean;
+  iconOverride?: IconName;
   trailing?: string;
   trailingIcon?: IconName;
   onClick?: () => void;
@@ -392,7 +442,7 @@ function ResultRow({
       <Artwork
         seed={seed}
         radius={round ? "50%" : "10px"}
-        icon={round ? "person" : "music-note"}
+        icon={iconOverride ?? (round ? "person" : "music-note")}
         playing={playing}
         style={{ width: 44, height: 44, flex: "none" }}
       />
