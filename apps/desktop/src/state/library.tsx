@@ -20,6 +20,7 @@ type LibraryState = {
   hiddenSectionIds: string[];
   pinnedSectionIds: string[];
   userPlaylists: UserPlaylist[];
+  homeSectionsOrder: string[];
 };
 
 const STORAGE_KEY = "lastwave.library.v1";
@@ -32,6 +33,7 @@ const initialLibrary: LibraryState = {
   recentIds: ["t19", "t10", "t28", "t35", "t7", "t16"],
   hiddenSectionIds: [],
   pinnedSectionIds: ["quick_picks", "discover"],
+  homeSectionsOrder: [],
   userPlaylists: [
     {
       id: "up-late-night-coding",
@@ -76,6 +78,9 @@ type LibraryContextValue = {
   toggleSectionHidden: (id: string) => void;
   isSectionPinned: (id: string) => boolean;
   toggleSectionPinned: (id: string) => void;
+  /** Persisted Home shelf order (falls back to catalogue order when empty). */
+  homeSectionsOrder: string[];
+  saveHomeSections: (ids: string[]) => void;
   /** Editable playlists, newest first. */
   userPlaylists: UserPlaylist[];
   playlistById: (id: string) => UserPlaylist | undefined;
@@ -150,6 +155,9 @@ export function LibraryProvider({ children }: { children: ReactNode }) {
           ...state,
           pinnedSectionIds: toggleIn(state.pinnedSectionIds, id),
         })),
+      homeSectionsOrder: library.homeSectionsOrder,
+      saveHomeSections: (ids) =>
+        setLibrary((state) => ({ ...state, homeSectionsOrder: ids })),
       userPlaylists: library.userPlaylists,
       playlistById: (id) => library.userPlaylists.find((playlist) => playlist.id === id),
       createPlaylist: (name, trackIds = []) => {
