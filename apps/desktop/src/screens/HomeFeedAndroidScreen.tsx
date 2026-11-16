@@ -39,6 +39,7 @@ import {
   tasteTags,
   topArtists,
 } from "../data/feed";
+import { libraryCards, mixesToExplore } from "../data/homeNative";
 import { podcastShows } from "../data/podcasts";
 import type { Track } from "../data/types";
 import { cardDimensions } from "../lib/cards";
@@ -48,7 +49,19 @@ import { usePlayer } from "../state/player";
 import { useUi } from "../state/ui";
 import "./HomeFeedAndroidScreen.css";
 
-const CHIPS = ["Made for you", "Discover", "Charts", "New releases", "Podcasts"];
+const CHIPS = [
+  "Podcasts",
+  "Romance",
+  "Feel good",
+  "Relax",
+  "Party",
+  "Sad",
+  "Energize",
+  "Sleep",
+  "Workout",
+  "Commute",
+  "Focus",
+];
 
 type FeedItem = {
   id: string;
@@ -177,6 +190,50 @@ export function HomeFeedAndroidScreen() {
                   <span className="feed-tag-dot" />
                   {tag.charAt(0).toUpperCase() + tag.slice(1)}
                 </button>
+              ))}
+            </div>
+          </SectionSurface>
+        ),
+      },
+      {
+        id: "from_your_library",
+        tags: ["Made for you"],
+        render: (shape) => (
+          <SectionSurface {...shape}>
+            <SectionHeader title="From your library" subtitle="Playlists and saved music" menu={cardMenu("from_your_library")} />
+            <div className="feed-row">
+              {libraryCards.map((card) => (
+                <MediaCard
+                  key={card.id}
+                  title={card.title}
+                  subtitle={card.subtitle}
+                  seed={card.seed}
+                  icon="playlist-play"
+                  onClick={() => setTab("playlists")}
+                  onMenu={() => setTab("playlists")}
+                />
+              ))}
+            </div>
+          </SectionSurface>
+        ),
+      },
+      {
+        id: "mixes_to_explore",
+        tags: ["Made for you"],
+        render: (shape) => (
+          <SectionSurface {...shape}>
+            <SectionHeader title="Mixes to explore" subtitle="Familiar favorites, fresh combinations" menu={cardMenu("mixes_to_explore")} />
+            <div className="feed-row">
+              {mixesToExplore.map((card) => (
+                <MediaCard
+                  key={card.id}
+                  title={card.title}
+                  subtitle={card.subtitle}
+                  seed={card.seed}
+                  icon="auto-awesome"
+                  onClick={() => playQueue(discoveryTracks, 0, card.title)}
+                  onMenu={() => playQueue(discoveryTracks, 0, card.title)}
+                />
               ))}
             </div>
           </SectionSurface>
