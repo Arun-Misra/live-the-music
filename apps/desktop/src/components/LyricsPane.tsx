@@ -101,8 +101,15 @@ export function LyricsPane({
   const hasTrackProp = track !== undefined;
   const hasLyricsProp = lyrics !== undefined;
 
+  const stateRequested =
+    Boolean(busy) ||
+    Boolean(instrumental) ||
+    Boolean(plainText && plainText.trim()) ||
+    Boolean(error && error.trim()) ||
+    lyrics === null;
+
   const previewTrack =
-    !hasTrackProp && !hasLyricsProp
+    !hasTrackProp && !hasLyricsProp && !stateRequested
       ? PREVIEW_TRACK
       : track === undefined
         ? null
