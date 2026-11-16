@@ -11,9 +11,12 @@ export type LyricsOverlayProps = {
   positionMs: number;
   /** Positive values move the highlight earlier. */
   offsetMs?: number;
+  busy?: boolean;
+  error?: string | null;
   onClose: () => void;
   onSeek: (positionMs: number) => void;
   onOpenOffset?: () => void;
+  onRetry?: () => void;
 };
 
 /**
@@ -28,9 +31,12 @@ export function LyricsOverlay({
   track,
   positionMs,
   offsetMs = 0,
+  busy = false,
+  error = null,
   onClose,
   onSeek,
   onOpenOffset,
+  onRetry,
 }: LyricsOverlayProps) {
   const lines = lyricsFor(track);
   const { settings, updateSettings } = useUi();
@@ -87,8 +93,22 @@ export function LyricsOverlay({
         </div>
 
         <div className="lyrics-scroll" ref={listRef}>
-          {lines.length === 0 ? (
-            <p className="lyrics-empty">Nothing playing, so there are no lyrics to show.</p>
+          {busy ? (
+            <div className="lyrics-loading">
+              <span className="search-spinner" aria-hidden="true" />
+              <p>Finding lyrics…</p>
+            </div>
+          ) : lines.length === 0 ? (
+            <div className="lyrics-empty-block">
+              <p className="lyrics-empty">
+                {error?.trim() || "No lyrics found for this track."}
+              </p>
+              {onRetry ? (
+                <button type="button" className="lyrics-retry" onClick={onRetry}>
+                  Try again
+                </button>
+              ) : null}
+            </div>
           ) : (
             lines.map((line, index) => {
               const distance = Math.abs(index - activeIndex);

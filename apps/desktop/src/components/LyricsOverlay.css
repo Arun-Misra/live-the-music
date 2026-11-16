@@ -155,10 +155,41 @@
   transform: translateX(6px);
 }
 
-.lyrics-empty {
-  margin: 24px 10px;
-  color: rgb(255 255 255 / 64%);
-  font-size: 14px;
+.lyrics-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 1 1 auto;
+  color: rgb(255 255 255 / 70%);
+}
+
+.lyrics-loading p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.lyrics-empty-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 10px;
+}
+
+.lyrics-retry {
+  padding: 8px 14px;
+  border: 1px solid rgb(255 255 255 / 22%);
+  border-radius: 999px;
+  color: #c9fb00;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.lyrics-retry:hover {
+  background: rgb(255 255 255 / 10%);
 }
 
 .lyrics-note {
