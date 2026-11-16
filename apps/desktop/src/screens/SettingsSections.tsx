@@ -1,8 +1,7 @@
 import { useState } from "react";
+import { ShortcutHelpDialog } from "../components/ShortcutHelpDialog";
 import { SwitchRow, ActionRow, Segmented, SectionLabel, SettingChip } from "./SettingsControls";
 import {
-  AddonDialog,
-  EqualizerDialog,
   LastFmDialog,
   ManageDownloadsDialog,
   ModulesDialog,
@@ -69,6 +68,7 @@ export function SettingsSection({
   const [importSource, setImportSource] = useState(IMPORT_SOURCES[0]);
   const [explicitHidden, setExplicitHidden] = useState(false);
   const [addonOpen, setAddonOpen] = useState(false);
+  const [shortcutOpen, setShortcutOpen] = useState(false);
   const [storageOpen, setStorageOpen] = useState(false);
   const [lastFmOpen, setLastFmOpen] = useState(false);
   const [equalizerOpen, setEqualizerOpen] = useState(false);
@@ -488,8 +488,9 @@ export function SettingsSection({
           <ActionRow
             title="Keyboard shortcuts"
             subtitle="See every transport and navigation shortcut"
-            onClick={() => toast("The shortcut sheet lands with the player overlays")}
+            onClick={() => setShortcutOpen(true)}
           />
+          <ShortcutHelpDialog open={shortcutOpen} onClose={() => setShortcutOpen(false)} />
           <ActionRow
             title="Credits"
             subtitle="Compose UI ported faithfully to React"
