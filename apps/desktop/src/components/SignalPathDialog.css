@@ -1,4 +1,15 @@
-/* Audio signal path dialog. */
+/* Audio signal path dialog — port of SignalPathPortDialog.kt.
+ *
+ * Compose reference values (Kotlin, dp ≈ px at 1x):
+ *   surface      padding vertical 8dp, corner 24dp, elevation 8dp
+ *   content      padding 20dp, header title titleLarge, subtitle bodySmall
+ *   status chip  padding 10dp h / 6dp v, corner 10dp, labelSmall
+ *   stage rail   width 34dp, dot 30dp (icon 16dp), connector 1×54dp
+ *   stage card   padding 13dp h / 10dp v, corner 16dp, items spaced by 3dp,
+ *                offset 8dp start / 8dp bottom from the rail
+ *   score card   padding 20dp h / 14dp v, corner 20dp, 1dp outline
+ *   health rows  padding vertical 4dp (no horizontal padding), bodySmall
+ */
 
 .signal-dialog {
   display: flex;
@@ -234,7 +245,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 4px 2px;
+  padding: 4px 0;
   color: var(--md-on-surface-variant);
   font-size: 12px;
   line-height: 17px;

@@ -1,9 +1,13 @@
-/* Track details dialog. */
+/* Track details dialog — port of TrackDetailsPortDialog.kt.
+ * Compose reference: spec column uses Arrangement.spacedBy(10.dp) in the
+ * AlertDialog variant (11.dp in the expanded cover-preview variant), with
+ * labelSmall section headers and bodySmall spec rows and no per-row padding.
+ */
 
 .details-dialog {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .details-head {

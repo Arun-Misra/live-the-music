@@ -1,4 +1,13 @@
-/* Compact track tray — port of PortTrackMiniTray. */
+/* Compact track tray — port of PortTrackMiniTray.kt.
+ *
+ * Compose reference values (Kotlin, dp ≈ px at 1x):
+ *   sheet        width 420dp, corners 26/26/20/20, content padding 16dp,
+ *                items spaced by 4dp, tonal elevation 6dp
+ *   handle       36×4dp
+ *   header       padding 10dp v / 4dp h, artwork 48dp, gap 12dp
+ *   actions      padding 12dp v / 10dp h, corner 12dp, icon tile 38dp,
+ *                gap 14dp, label bodyLarge 16sp / 24sp
+ */
 
 .track-mini-tray-scrim {
   position: fixed;
@@ -19,7 +28,7 @@
   width: 100%;
   max-width: 420px;
   padding: 16px;
-  border-radius: 24px 26px 20px 20px;
+  border-radius: 26px 26px 20px 20px;
   background: var(--md-surface-container-low);
   color: var(--md-on-surface);
   box-shadow: 0 24px 60px rgb(0 0 0 / 45%);

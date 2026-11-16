@@ -1,4 +1,12 @@
-/* Synced lyrics pane — port of PortLyricsPane. */
+/* Synced lyrics pane — port of PortLyricsView.kt / PortLyricsPane.
+ *
+ * Compose reference values (Kotlin, dp ≈ px at 1x):
+ *   synced list  content padding vertical 40dp, lines spaced by 18dp
+ *   lyric line   padding horizontal 12dp / vertical 2dp, size 30/22/19sp × fontScale,
+ *                line height 1.25×, letter spacing -.2sp (sizes/alpha set inline in TSX)
+ *   plain text   column padding horizontal 8dp, items spaced by 10dp, 18sp / 28sp
+ *   loading/empty items spaced by 8dp
+ */
 
 .lyrics-pane {
   display: flex;
@@ -14,17 +22,18 @@
 .lyrics-scroll {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 18px;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  padding: 40px 0;
   scrollbar-width: thin;
   mask-image: linear-gradient(180deg, transparent, #000 8%, #000 92%, transparent);
 }
 
 .lyrics-line {
   width: 100%;
-  padding: 8px 10px;
+  padding: 2px 12px;
   border-radius: 12px;
   border: none;
   background: transparent;
@@ -54,7 +63,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 8px;
   flex: 1 1 auto;
   color: rgb(255 255 255 / 70%);
   min-height: 200px;
@@ -84,7 +93,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   padding: 24px 10px;
   text-align: center;
 }
@@ -122,8 +131,8 @@
 .lyrics-plain {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 8px 4px;
+  gap: 10px;
+  padding: 0 8px;
 }
 
 .lyrics-plain p {
