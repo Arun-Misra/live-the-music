@@ -36,6 +36,7 @@ import {
   tasteTags,
   topArtists,
 } from "../data/feed";
+import { podcastShows } from "../data/podcasts";
 import type { Track } from "../data/types";
 import { useLibrary } from "../state/library";
 import { useNavigation } from "../state/navigation";
@@ -409,6 +410,64 @@ export function FeedScreen() {
                   />
                 );
               })}
+            </div>
+          </SectionSurface>
+        ),
+      },
+      {
+        id: "moods_genres",
+        tags: ["Made for you"],
+        render: (shape) => (
+          <SectionSurface {...shape}>
+            <SectionHeader
+              title="Moods & genres"
+              subtitle="Choose a feeling or a sound"
+              actionText="See all"
+              actionIcon="arrow-forward-ios"
+              onAction={() => push("moods")}
+              menu={cardMenu("moods_genres")}
+            />
+            <div className="feed-row feed-tags">
+              {["Chill", "Focus", "Energy", "Late night"].map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="feed-tag"
+                  onClick={() => push("moods")}
+                >
+                  <span className="feed-tag-dot" />
+                  {tag}
+                </button>
+              ))}
+            </div>
+          </SectionSurface>
+        ),
+      },
+      {
+        id: "podcasts",
+        tags: ["Made for you", "Discover"],
+        render: (shape) => (
+          <SectionSurface {...shape}>
+            <SectionHeader
+              title="Podcasts"
+              subtitle="Shows and episodes for you"
+              actionText="See all"
+              actionIcon="arrow-forward-ios"
+              onAction={() => push("podcasts")}
+              menu={cardMenu("podcasts")}
+            />
+            <div className="feed-row">
+              {podcastShows.slice(0, 6).map((show) => (
+                <MediaCard
+                  key={show.id}
+                  title={show.title}
+                  subtitle={show.publisher}
+                  seed={show.seed}
+                  icon="smart-display"
+                  onClick={() => push("podcast-show", { id: show.id })}
+                  onMenu={() => push("podcast-show", { id: show.id })}
+                />
+              ))}
             </div>
           </SectionSurface>
         ),
