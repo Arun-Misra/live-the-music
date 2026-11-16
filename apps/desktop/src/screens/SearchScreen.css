@@ -41,7 +41,7 @@
   flex: 1 1 auto;
   min-width: 0;
   height: 46px;
-  padding: 0 6px 0 14px;
+  padding: 0 14px;
   border-radius: 999px;
   background: var(--md-surface-container-highest);
   color: var(--md-on-surface-variant);
@@ -79,8 +79,8 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
   color: var(--md-on-surface-variant);
 }
@@ -224,7 +224,12 @@
 /* Explore genres --------------------------------------------------------- */
 
 .search-explore {
-  padding: 20px 16px 8px;
+  padding: 8px 16px;
+}
+
+/* Matches the 16dp history spacer in SearchPortScreen before the explore section. */
+.search-history-row ~ .search-explore {
+  padding-top: 24px;
 }
 
 .search-explore h2 {
