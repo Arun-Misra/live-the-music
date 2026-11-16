@@ -599,7 +599,7 @@ function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
             key={`${shelf.id}-${resetTick}`}
             className={pinned ? "settings-home-row pinned" : "settings-home-row"}
           >
-            <Icon name="swap-vert" size={20} className="settings-home-handle" />
+            <Icon name="drag-indicator" size={20} className="settings-home-handle" />
             <span className="settings-home-badge">
               <Icon name={sectionIcon(shelf.id)} size={18} />
             </span>
