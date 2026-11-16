@@ -55,7 +55,7 @@
   align-items: center;
   gap: 14px;
   padding: 6px 8px;
-  border-radius: 18px;
+  border-radius: 16px;
   background: var(--md-surface-container-high);
   cursor: pointer;
   transition: background 160ms var(--motion-standard);

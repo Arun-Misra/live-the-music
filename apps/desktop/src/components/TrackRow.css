@@ -7,7 +7,7 @@
   width: 100%;
   min-height: 64px;
   padding: 8px 12px;
-  border-radius: 14px;
+  border-radius: 12px;
   text-align: left;
   transition: background 140ms var(--motion-standard);
 }

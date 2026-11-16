@@ -93,7 +93,7 @@
   align-items: center;
   gap: 6px;
   padding: 5px;
-  border-radius: 14px;
+  border-radius: 12px;
   transition: background 160ms var(--motion-standard);
 }
 
@@ -129,7 +129,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 11px 14px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--md-surface-container);
   color: var(--md-on-surface);
   font-size: 13px;
@@ -302,7 +302,7 @@
   justify-content: space-between;
   gap: 12px;
   padding: 10px 14px;
-  border-radius: 14px;
+  border-radius: 12px;
   background: var(--md-surface-container);
   color: var(--md-on-surface-variant);
   font-size: 12.5px;

@@ -48,7 +48,7 @@
   gap: 12px;
   width: 100%;
   padding: 12px 14px;
-  border-radius: 17px;
+  border-radius: 16px;
   background: color-mix(in oklab, var(--md-surface-container) 70%, transparent);
   text-align: left;
   transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
@@ -259,7 +259,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 18px;
-  border-radius: 22px;
+  border-radius: 20px;
 }
 
 .generator-preview h3 {

@@ -88,7 +88,7 @@
   z-index: 2;
   width: clamp(176px, 17vw, 236px);
   aspect-ratio: 1;
-  border-radius: 22px;
+  border-radius: 20px;
   border: 1px solid color-mix(in oklab, var(--np-accent) 60%, transparent);
   background: linear-gradient(160deg, var(--np-accent), color-mix(in oklab, var(--np-accent) 55%, transparent), #00bed0);
   box-shadow:

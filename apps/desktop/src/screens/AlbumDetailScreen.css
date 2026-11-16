@@ -75,7 +75,7 @@
   align-items: center;
   gap: 6px;
   padding: 6px 8px;
-  border-radius: 14px;
+  border-radius: 12px;
   cursor: pointer;
   transition: background 160ms var(--motion-standard);
 }

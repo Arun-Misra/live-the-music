@@ -19,7 +19,7 @@
   width: 100%;
   max-width: 420px;
   padding: 16px;
-  border-radius: 26px 26px 20px 20px;
+  border-radius: 24px 26px 20px 20px;
   background: var(--md-surface-container-low);
   color: var(--md-on-surface);
   box-shadow: 0 24px 60px rgb(0 0 0 / 45%);
