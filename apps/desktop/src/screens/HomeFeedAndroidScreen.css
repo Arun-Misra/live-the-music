@@ -16,7 +16,7 @@
   flex: 1 1 auto;
   min-height: 0;
   padding-top: 12px;
-  padding-bottom: 128px;
+  padding-bottom: 112px;
   overflow-y: auto;
   overflow-x: hidden;
   scroll-behavior: smooth;
@@ -54,7 +54,7 @@
   align-items: flex-start;
   gap: 12px;
   width: 100%;
-  padding: 10px 16px 2px;
+  padding: 10px 16px 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
@@ -76,12 +76,13 @@
 }
 
 .feed-row.feed-artists {
-  gap: 16px;
+  gap: 14px;
   padding-top: 12px;
 }
 
 .feed-row.feed-charts {
   gap: 10px;
+  padding-top: 12px;
 }
 
 .feed-tag {
@@ -141,14 +142,14 @@
 /* Spotlight --------------------------------------------------------------- */
 
 .feed-spotlight {
-  margin: 0 16px 3px;
+  margin: 10px 16px 10px;
 }
 
 /* Footer ------------------------------------------------------------------ */
 
 .feed-footer {
-  padding: 26px 24px 8px;
-  color: color-mix(in oklab, var(--md-on-surface-variant) 70%, transparent);
+  padding: 4px 0;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 60%, transparent);
   font-size: 12px;
   line-height: 16px;
   text-align: center;
