@@ -1,4 +1,6 @@
-/* Catalogue playlist detail — hero plus track list. */
+/* Catalogue playlist detail — hero plus track list.
+   Geometry mirrors FeedPlaylistDetailPortScreen: 148dp/16dp hero art, 16dp spacer,
+   6dp column rhythm, 8dp Play/Shuffle actions, 112dp scroll tail. */
 
 .playlist-detail-screen {
   display: flex;
@@ -41,19 +43,21 @@
   min-width: 0;
 }
 
+/* bodyMedium — 15sp/22sp in LastWaveTypography. */
 .playlist-detail-source {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* labelLarge — 14sp/20sp Bold. */
+.playlist-detail-count {
   margin: 0;
   color: var(--md-on-surface-variant);
   font-size: 14px;
   line-height: 20px;
-}
-
-.playlist-detail-count {
-  margin: 0;
-  color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .playlist-detail-actions {
@@ -70,8 +74,8 @@
 .playlist-detail-description {
   margin: 8px 0 0;
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .playlist-detail-tracks {

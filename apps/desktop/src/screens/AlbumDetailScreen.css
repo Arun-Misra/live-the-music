@@ -1,4 +1,6 @@
-/* Album detail — large art, metadata and numbered tracks. */
+/* Album detail — large art, metadata and numbered tracks.
+   Geometry mirrors AlbumDetailPortScreen: 164dp/8dp hero art, 18dp spacer,
+   6dp column rhythm and 6dp scroll spacing. */
 
 .album-detail-screen {
   display: flex;
@@ -41,20 +43,22 @@
   min-width: 0;
 }
 
+/* headlineSmall — 24sp/32sp Bold. */
 .album-detail-title {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 26px;
+  font-size: 24px;
   line-height: 32px;
   font-weight: 700;
   letter-spacing: -0.015em;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .album-detail-meta {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .album-detail-play {
@@ -88,13 +92,14 @@
   color: var(--md-primary);
 }
 
+/* labelLarge — 14sp/20sp Bold. */
 .album-detail-index {
   flex: none;
   width: 24px;
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -107,17 +112,18 @@
   min-width: 0;
 }
 
+/* titleMedium — 16sp/24sp SemiBold. */
 .album-detail-row-title {
   color: var(--md-on-surface);
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
 }
 
 .album-detail-row-artist {
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .album-detail-playing {

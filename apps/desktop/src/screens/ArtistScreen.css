@@ -1,4 +1,6 @@
-/* Artist detail — banner, portrait, radio and shelves. */
+/* Artist detail — banner, portrait, radio and shelves.
+   Geometry mirrors ArtistDetailPortScreen: 220dp/22dp motion banner, 132dp circle,
+   18dp head spacer, 6dp column rhythm and 12dp outer scroll spacing. */
 
 .artist-screen {
   display: flex;
@@ -31,7 +33,7 @@
   position: relative;
   width: 100%;
   height: 220px;
-  border-radius: 20px;
+  border-radius: 22px;
   overflow: hidden;
 }
 
@@ -64,16 +66,18 @@
   min-width: 0;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .artist-count,
 .artist-listeners {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
+/* bodySmall — 13sp/18sp. */
 .artist-listeners {
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
@@ -86,8 +90,8 @@
 .artist-bio {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .artist-genres {
@@ -106,11 +110,12 @@
   font-weight: 600;
 }
 
+/* titleLarge — 22sp/28sp Bold in this screen. */
 .artist-section {
   margin: 8px 0 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 27px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -118,7 +123,7 @@
 .artist-empty {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
@@ -154,17 +159,18 @@
   min-width: 0;
 }
 
+/* titleMedium — 16sp/24sp SemiBold. */
 .artist-row-title {
   color: var(--md-on-surface);
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
 }
 
 .artist-row-sub {
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .artist-albums {
@@ -188,10 +194,11 @@
   transform: translateY(-2px);
 }
 
+/* bodyMedium with explicit Medium weight in the Compose source. */
 .artist-album-title {
   color: var(--md-on-surface);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 500;
 }
 

@@ -1,4 +1,6 @@
-/* Podcast show — hero, notes and episode list. */
+/* Podcast show — hero, notes and episode list.
+   Geometry mirrors PodcastShowPortScreen: 112dp/18dp hero art, 16dp spacer,
+   6dp text column rhythm and 10dp scroll/episode spacing. */
 
 .podcast-show-screen {
   display: flex;
@@ -41,19 +43,21 @@
   min-width: 0;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .podcast-show-description {
+  margin: 0;
+  color: var(--md-on-surface-variant);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+/* labelLarge — 14sp/20sp Bold. */
+.podcast-show-count {
   margin: 0;
   color: var(--md-on-surface-variant);
   font-size: 14px;
   line-height: 20px;
-}
-
-.podcast-show-count {
-  margin: 0;
-  color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .podcast-show-play {
@@ -65,8 +69,7 @@
 .podcast-show-episodes {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 10px;
 }
 
 .podcast-show-episode {
@@ -93,6 +96,7 @@
   min-width: 0;
 }
 
+/* titleSmall — 14sp/20sp SemiBold in this screen. */
 .podcast-show-episode-title {
   color: var(--md-on-surface);
   font-size: 14px;
@@ -100,10 +104,11 @@
   font-weight: 600;
 }
 
+/* bodySmall — 13sp/18sp. */
 .podcast-show-episode-sub {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .podcast-show-episode-play {
