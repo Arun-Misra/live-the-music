@@ -526,3 +526,10 @@ img {
     transition-duration: 0.01ms !important;
   }
 }
+
+button:focus-visible,
+[role="button"]:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--md-primary);
+  outline-offset: 2px;
+}
