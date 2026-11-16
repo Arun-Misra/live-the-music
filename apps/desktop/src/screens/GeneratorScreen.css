@@ -48,7 +48,7 @@
   gap: 12px;
   width: 100%;
   padding: 12px 14px;
-  border-radius: 16px;
+  border-radius: 17px;
   background: color-mix(in oklab, var(--md-surface-container) 70%, transparent);
   text-align: left;
   transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
@@ -114,6 +114,9 @@
 
 .generator-check {
   flex: none;
+  /* Compose places the check icon with padding(start = 8.dp); the row's 12px
+     flex gap is reserved for the badge -> text spacing. */
+  margin-left: -4px;
   color: var(--md-primary);
 }
 
@@ -209,7 +212,9 @@
   line-height: 18px;
 }
 
-.generator-generate {
+/* Compose sets Button height(50.dp); the two-class selector outranks the
+   global .btn { height: 40px } rule. */
+.generator-options .generator-generate {
   align-self: stretch;
   justify-content: center;
   gap: 8px;
@@ -259,7 +264,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px;
-  border-radius: 20px;
+  border-radius: 22px;
 }
 
 .generator-preview h3 {
