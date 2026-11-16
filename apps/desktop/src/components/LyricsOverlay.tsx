@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
+import { useUi } from "../state/ui";
 import { lyricsFor } from "../data/lyrics";
 import type { Track } from "../data/types";
 import "./LyricsOverlay.css";
@@ -32,6 +33,7 @@ export function LyricsOverlay({
   onOpenOffset,
 }: LyricsOverlayProps) {
   const lines = lyricsFor(track);
+  const { settings, updateSettings } = useUi();
   const listRef = useRef<HTMLDivElement | null>(null);
   const activeRef = useRef<HTMLButtonElement | null>(null);
 
@@ -66,6 +68,23 @@ export function LyricsOverlay({
             <Icon name="close" size={20} />
           </button>
         </header>
+
+        <div className="lyrics-providers">
+          {(["local", "online"] as const).map((provider) => (
+            <button
+              key={provider}
+              type="button"
+              className={
+                settings.lyricsProvider === provider
+                  ? "lyrics-provider selected"
+                  : "lyrics-provider"
+              }
+              onClick={() => updateSettings({ lyricsProvider: provider })}
+            >
+              {provider === "local" ? "Local files" : "Online"}
+            </button>
+          ))}
+        </div>
 
         <div className="lyrics-scroll" ref={listRef}>
           {lines.length === 0 ? (

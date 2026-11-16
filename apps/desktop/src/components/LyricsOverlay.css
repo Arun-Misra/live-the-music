@@ -82,6 +82,28 @@
   background: rgb(255 255 255 / 18%);
 }
 
+.lyrics-providers {
+  display: flex;
+  gap: 8px;
+}
+
+.lyrics-provider {
+  padding: 7px 13px;
+  border-radius: 999px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 74%);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.lyrics-provider.selected {
+  background: var(--np-accent);
+  border-color: var(--np-accent);
+  color: #0a1a12;
+}
+
 .lyrics-scroll {
   display: flex;
   flex-direction: column;
