@@ -10,6 +10,8 @@ import {
 } from "./SettingsDetailDialogs";
 import { tracks } from "../data/catalogue";
 import { shelves } from "../data/feed";
+import { Icon, type IconName } from "../components/Icon";
+import type { Shelf } from "../data/types";
 import { useLibrary } from "../state/library";
 import { useUi } from "../state/ui";
 import { useTheme } from "../theme/ThemeProvider";
@@ -55,7 +57,6 @@ export function SettingsSection({
 }) {
   const { settings: theme, update: updateTheme } = useTheme();
   const { settings, updateSettings, toast } = useUi();
-  const library = useLibrary();
 
   const [autoplay, setAutoplay] = useState(true);
   const [autoLyrics, setAutoLyrics] = useState(true);
@@ -473,50 +474,7 @@ export function SettingsSection({
 
     case "Home sections":
       return (
-        <div className="settings-stack">
-          <p className="settings-note">
-            Reorder and hide Home shelves. Pin state is stored with your library.
-          </p>
-          <button
-            type="button"
-            className="btn btn-outlined settings-stretch"
-            onClick={() => {
-              shelves.forEach((shelf) => {
-                if (library.isSectionHidden(shelf.id)) library.toggleSectionHidden(shelf.id);
-              });
-            }}
-          >
-            Show all sections
-          </button>
-          {shelves.map((shelf) => {
-            const hidden = library.isSectionHidden(shelf.id);
-            const pinned = library.isSectionPinned(shelf.id);
-            return (
-              <div className="settings-home-row" key={shelf.id}>
-                <span className="settings-home-text">
-                  <span className="settings-home-title">{shelf.title}</span>
-                  <span className="settings-home-sub">
-                    {shelf.entries.length} items {pinned ? "· pinned" : ""}
-                  </span>
-                </span>
-                <button
-                  type="button"
-                  className={pinned ? "setting-chip selected" : "setting-chip"}
-                  onClick={() => library.toggleSectionPinned(shelf.id)}
-                >
-                  Pin
-                </button>
-                <button
-                  type="button"
-                  className={hidden ? "setting-chip selected" : "setting-chip"}
-                  onClick={() => library.toggleSectionHidden(shelf.id)}
-                >
-                  Hide
-                </button>
-              </div>
-            );
-          })}
-        </div>
+        <HomeSectionsEditor shelves={shelves} />
       );
 
     case "About":
@@ -547,4 +505,158 @@ export function SettingsSection({
     default:
       return null;
   }
+}
+
+const HOME_ICONS: Record<string, IconName> = {
+  quick_picks: "home",
+  discover: "explore",
+  new_releases: "new-releases",
+  charts: "bar-chart",
+  podcasts: "smart-display",
+  friends: "account-circle",
+};
+
+function sectionIcon(id: string): IconName {
+  return HOME_ICONS[id] ?? "home";
+}
+
+/**
+ * Home section editor — port of the Compose "Home sections" branch: visibility
+ * counts, Show all/Reset, drag-handle rows with pin, reorder arrows and a
+ * visibility switch. Reorder state is local to this preview window.
+ */
+function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
+  const library = useLibrary();
+  const { toast } = useUi();
+  const [order, setOrder] = useState(() => shelves.map((shelf) => shelf.id));
+  const [resetTick, setResetTick] = useState(0);
+
+  const ordered = shelves
+    .slice()
+    .sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+  const hiddenCount = ordered.filter((shelf) => library.isSectionHidden(shelf.id)).length;
+
+  const move = (id: string, direction: -1 | 1) => {
+    setOrder((current) => {
+      const next = [...current];
+      const from = next.indexOf(id);
+      const to = from + direction;
+      if (from < 0 || to < 0 || to >= next.length) return current;
+      const [item] = next.splice(from, 1);
+      next.splice(to, 0, item);
+      return next;
+    });
+  };
+
+  return (
+    <div className="settings-stack">
+      <div className="settings-home-head">
+        <div>
+          <h3>Home sections</h3>
+          <p>
+            {ordered.length - hiddenCount} of {ordered.length} sections visible
+          </p>
+        </div>
+        <button
+          type="button"
+          className="setting-chip"
+          disabled={hiddenCount === 0}
+          onClick={() => {
+            ordered.forEach((shelf) => {
+              if (library.isSectionHidden(shelf.id)) library.toggleSectionHidden(shelf.id);
+            });
+          }}
+        >
+          Show all
+        </button>
+        <button
+          type="button"
+          className="setting-chip"
+          onClick={() => {
+            setOrder(shelves.map((shelf) => shelf.id));
+            shelves.forEach((shelf) => {
+              if (library.isSectionHidden(shelf.id)) library.toggleSectionHidden(shelf.id);
+              if (library.isSectionPinned(shelf.id)) library.toggleSectionPinned(shelf.id);
+            });
+            setResetTick((value) => value + 1);
+            toast("Home sections reset to the default order");
+          }}
+        >
+          Reset
+        </button>
+      </div>
+
+      <p className="settings-note">
+        Reorder sections, pin favourites to the top, and toggle visibility. The Home tab uses the same
+        layout. Reorder is local preview state.
+      </p>
+
+      {ordered.map((shelf, index) => {
+        const hidden = library.isSectionHidden(shelf.id);
+        const pinned = library.isSectionPinned(shelf.id);
+        return (
+          <div
+            key={`${shelf.id}-${resetTick}`}
+            className={pinned ? "settings-home-row pinned" : "settings-home-row"}
+          >
+            <Icon name="swap-vert" size={20} className="settings-home-handle" />
+            <span className="settings-home-badge">
+              <Icon name={sectionIcon(shelf.id)} size={18} />
+            </span>
+            <span className="settings-home-text">
+              <span className="settings-home-title">{shelf.title}</span>
+              <span className="settings-home-sub">
+                {shelf.entries.length} items {pinned ? "· pinned" : ""}
+              </span>
+            </span>
+            <button
+              type="button"
+              className={pinned ? "settings-home-icon accent" : "settings-home-icon"}
+              aria-label={pinned ? "Unpin" : "Pin to top"}
+              aria-pressed={pinned}
+              onClick={() => library.toggleSectionPinned(shelf.id)}
+            >
+              <Icon name="push-pin" size={18} />
+            </button>
+            <div className="settings-home-move">
+              <button
+                type="button"
+                className="settings-home-icon"
+                aria-label="Move up"
+                disabled={index === 0}
+                onClick={() => move(shelf.id, -1)}
+              >
+                <Icon name="keyboard-arrow-up" size={18} />
+              </button>
+              <button
+                type="button"
+                className="settings-home-icon"
+                aria-label="Move down"
+                disabled={index === ordered.length - 1}
+                onClick={() => move(shelf.id, 1)}
+              >
+                <Icon name="keyboard-arrow-down" size={18} />
+              </button>
+            </div>
+            <span
+              className={hidden ? "setting-switch" : "setting-switch on"}
+              role="switch"
+              tabIndex={0}
+              aria-checked={!hidden}
+              aria-label={`Show ${shelf.title}`}
+              onClick={() => library.toggleSectionHidden(shelf.id)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  library.toggleSectionHidden(shelf.id);
+                }
+              }}
+            >
+              <span className="setting-switch-thumb" />
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
