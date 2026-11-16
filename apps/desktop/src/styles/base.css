@@ -41,8 +41,11 @@
   --motion-standard: cubic-bezier(0.2, 0, 0, 1);
   --motion-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
 
-  --glass-blur: 26px;
-  --glass-saturate: 165%;
+  /* Compose GlassRecipe: BLUR_BASE_DP 12, BRIGHTNESS +0.05, SATURATION 1.1 */
+  --glass-blur: 12px;
+  --glass-saturate: 1.1;
+  --glass-brightness: 1.05;
+  --glass-contrast: 1;
 
   --shadow-1: 0 2px 8px rgb(0 0 0 / 22%);
   --shadow-2: 0 10px 28px rgb(0 0 0 / 32%);
@@ -241,9 +244,9 @@ img {
 }
 
 :root {
-  --glass-fill: color-mix(in oklab, var(--md-surface-container) 72%, transparent);
-  --glass-fill-strong: color-mix(in oklab, var(--md-surface-container-high) 88%, transparent);
-  --glass-fill-soft: color-mix(in oklab, var(--md-surface-container) 46%, transparent);
+  --glass-fill: color-mix(in oklab, var(--md-surface-container) 46%, transparent);
+  --glass-fill-strong: color-mix(in oklab, var(--md-surface-container-high) 70%, transparent);
+  --glass-fill-soft: color-mix(in oklab, var(--md-surface-container) 30%, transparent);
   --glass-border: color-mix(in oklab, var(--md-outline-variant) 62%, transparent);
   --glass-edge: color-mix(in oklab, var(--md-on-surface) 10%, transparent);
 }
@@ -259,8 +262,8 @@ img {
   background: var(--glass-fill);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-1), inset 0 1px 0 var(--glass-edge);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)) contrast(var(--glass-contrast));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)) contrast(var(--glass-contrast));
 }
 
 [data-glass="off"] .glass {
@@ -273,8 +276,8 @@ img {
   background: var(--glass-fill-strong);
   border: 1px solid var(--glass-border);
   box-shadow: var(--shadow-2), inset 0 1px 0 var(--glass-edge);
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)) contrast(var(--glass-contrast));
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate)) brightness(var(--glass-brightness)) contrast(var(--glass-contrast));
 }
 
 [data-glass="off"] .glass-strong {
@@ -285,8 +288,8 @@ img {
 .glass-soft {
   background: var(--glass-fill-soft);
   border: 1px solid color-mix(in oklab, var(--glass-border) 55%, transparent);
-  backdrop-filter: blur(14px) saturate(140%);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(12px) saturate(1.1) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(1.1) brightness(1.05);
 }
 
 [data-glass="off"] .glass-soft {
