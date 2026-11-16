@@ -54,8 +54,8 @@
 .auth-hero h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 34px;
-  line-height: 42px;
+  font-size: 32px;
+  line-height: 40px;
   font-weight: 700;
   letter-spacing: -0.02em;
 }
@@ -64,7 +64,7 @@
   margin: -6px 0 0;
   color: rgb(255 255 255 / 82%);
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
 }
 
 .auth-hero .btn {
@@ -109,7 +109,7 @@
 .auth-blurb {
   margin: 6px 0 0;
   color: rgb(255 255 255 / 78%);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
@@ -127,15 +127,15 @@
 .auth-panel h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 17px;
-  line-height: 23px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 700;
 }
 
 .auth-panel-copy {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 

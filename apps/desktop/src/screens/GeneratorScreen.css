@@ -30,8 +30,8 @@
 .generator-heading {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 27px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -108,8 +108,8 @@
 
 .generator-mode-desc {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .generator-check {
@@ -140,7 +140,7 @@
   color: var(--md-on-surface);
   font-family: var(--font-display);
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
   font-weight: 700;
 }
 
@@ -193,8 +193,8 @@
   background: var(--md-surface-container-highest);
   color: var(--md-on-surface);
   font-size: 11px;
-  line-height: 15px;
-  font-weight: 500;
+  line-height: 16px;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -205,7 +205,7 @@
 .generator-note {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
@@ -258,7 +258,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 18px;
+  padding: 16px;
   border-radius: 20px;
 }
 
@@ -266,15 +266,15 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
   font-weight: 700;
 }
 
 .generator-preview-sub {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .generator-preview-list {
@@ -300,27 +300,27 @@
 
 .generator-preview-title {
   color: var(--md-on-surface);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 500;
 }
 
 .generator-preview-artist {
   color: var(--md-on-surface-variant);
   font-size: 11px;
-  line-height: 15px;
+  line-height: 16px;
 }
 
 .generator-preview-more {
   color: var(--md-on-surface-variant);
   font-size: 11px;
-  line-height: 15px;
+  line-height: 16px;
 }
 
 .generator-saved {
   margin: 0;
   color: var(--md-primary);
-  font-size: 12.5px;
+  font-size: 13px;
   line-height: 18px;
 }
 
