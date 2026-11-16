@@ -52,7 +52,7 @@
 .genre-bar-name {
   color: var(--md-on-surface);
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
   font-weight: 500;
 }
 
@@ -126,13 +126,13 @@
 
 .genres-sheet-title {
   color: var(--md-on-surface);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 600;
 }
 
 .genres-sheet-sub {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
