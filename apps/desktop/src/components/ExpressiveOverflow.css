@@ -1,0 +1,23 @@
+/* Tonal overflow trigger. */
+
+.expressive-overflow {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 10px;
+  width: 26px;
+  height: 32px;
+  flex: none;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--md-surface-container-high) 45%, var(--md-primary-container) 55%);
+  color: var(--md-on-primary-container);
+  transition: background 160ms var(--motion-standard), transform 160ms var(--motion-spring);
+}
+
+.expressive-overflow:hover {
+  background: color-mix(in oklab, var(--md-surface-container-high) 35%, var(--md-primary-container) 65%);
+}
+
+.expressive-overflow:active {
+  transform: scale(0.92);
+}
