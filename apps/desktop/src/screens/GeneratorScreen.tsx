@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Artwork } from "../components/Artwork";
 import { ExpressiveHeader } from "../components/ExpressiveHeader";
+import { GenerationProgressCard } from "../components/GenerationProgressCard";
 import { Icon, type IconName } from "../components/Icon";
 import {
   generatePreview,
@@ -200,15 +201,18 @@ export function GeneratorScreen() {
               />
             </div>
 
-            <button
-              type="button"
-              className="btn btn-filled generator-generate"
-              disabled={generating}
-              onClick={generate}
-            >
-              <Icon name="auto-awesome" size={18} filled />
-              {generating ? "Building preview…" : "Generate preview"}
-            </button>
+            {generating ? (
+              <GenerationProgressCard message="Building preview…" />
+            ) : (
+              <button
+                type="button"
+                className="btn btn-filled generator-generate"
+                onClick={generate}
+              >
+                <Icon name="auto-awesome" size={18} filled />
+                Generate preview
+              </button>
+            )}
           </section>
 
           {preview ? (
