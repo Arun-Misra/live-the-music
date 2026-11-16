@@ -1,8 +1,7 @@
-import { useEffect, useRef } from "react";
 import { Icon } from "./Icon";
 import { useUi } from "../state/ui";
-import { lyricsFor } from "../data/lyrics";
 import type { Track } from "../data/types";
+import { LyricsPane } from "./LyricsPane";
 import "./LyricsOverlay.css";
 
 export type LyricsOverlayProps = {
@@ -22,11 +21,9 @@ export type LyricsOverlayProps = {
 };
 
 /**
- * Full-screen lyrics pane — port of the `PortLyricsPane` layer in
- * `NowPlayingScenePort`: dimmed backdrop, large centred lines, the current line
- * highlighted and click-to-seek.
- *
- * Lines are preview text; the native synced lyrics provider is not connected.
+ * Full-screen lyrics overlay. Keeps the header and provider tools and delegates
+ * the lyrics body (loading, empty/error, plain and synced lines with syllable
+ * colouring and click-to-seek) to the ported `LyricsPane`.
  */
 export function LyricsOverlay({
   open,
@@ -42,28 +39,13 @@ export function LyricsOverlay({
   onOpenOffset,
   onRetry,
 }: LyricsOverlayProps) {
-  const lines = lyricsFor(track);
   const { settings, updateSettings } = useUi();
-  const listRef = useRef<HTMLDivElement | null>(null);
-  const activeRef = useRef<HTMLButtonElement | null>(null);
-
-  const shifted = positionMs + offsetMs;
-  const activeIndex = lines.reduce(
-    (found, line, index) => (line.timeMs <= shifted ? index : found),
-    0,
-  );
-
-  useEffect(() => {
-    if (open && activeRef.current) {
-      activeRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
-    }
-  }, [open, activeIndex]);
 
   if (!open) return null;
 
   return (
     <div className="lyrics-overlay" onClick={onClose}>
-      <div className="lyrics-pane" onClick={(event) => event.stopPropagation()}>
+      <div className="lyrics-overlay-card" onClick={(event) => event.stopPropagation()}>
         <header className="lyrics-head">
           <div className="lyrics-head-text">
             <h2>{track?.title ?? "Nothing playing"}</h2>
@@ -96,66 +78,17 @@ export function LyricsOverlay({
           ))}
         </div>
 
-        <div className="lyrics-scroll" ref={listRef}>
-          {busy ? (
-            <div className="lyrics-loading">
-              <span className="search-spinner" aria-hidden="true" />
-              <p>Finding lyrics…</p>
-            </div>
-          ) : plainText && lines.length === 0 ? (
-            <div className="lyrics-plain">
-              <p>{plainText}</p>
-              <p className="lyrics-unsynced">Unsynced lyrics</p>
-            </div>
-          ) : lines.length === 0 ? (
-            <div className="lyrics-empty-block">
-              {instrumental ? (
-                <>
-                  <p className="lyrics-empty instrumental">Instrumental</p>
-                  <p className="lyrics-empty">This track has no lyrics.</p>
-                </>
-              ) : (
-                <>
-                  <p className="lyrics-empty">
-                    {error?.trim() || "No lyrics found for this track."}
-                  </p>
-                  {onRetry ? (
-                    <button type="button" className="lyrics-retry" onClick={onRetry}>
-                      Try again
-                    </button>
-                  ) : null}
-                </>
-              )}
-            </div>
-          ) : (
-            lines.map((line, index) => {
-              const distance = Math.abs(index - activeIndex);
-              const size = index === activeIndex ? 30 : distance === 1 ? 22 : 19;
-              const alpha =
-                index === activeIndex ? 1 : distance === 1 ? 0.55 : distance === 2 ? 0.36 : 0.22;
-              return (
-                <button
-                  key={`${line.timeMs}-${index}`}
-                  ref={index === activeIndex ? activeRef : undefined}
-                  type="button"
-                  className={index === activeIndex ? "lyrics-line active" : "lyrics-line"}
-                  style={{
-                    fontSize: `${size}px`,
-                    lineHeight: `${Math.round(size * 1.25)}px`,
-                    opacity: alpha,
-                  }}
-                  onClick={() => onSeek(line.timeMs)}
-                >
-                  {line.text}
-                </button>
-              );
-            })
-          )}
-        </div>
-
-        <p className="lyrics-note">
-          Preview lyrics · the desktop app loads synced lyrics from the native provider.
-        </p>
+        <LyricsPane
+          track={track}
+          positionMs={positionMs}
+          offsetMs={offsetMs}
+          busy={busy}
+          error={error}
+          instrumental={instrumental}
+          plainText={plainText}
+          onSeek={onSeek}
+          onRetry={onRetry}
+        />
       </div>
     </div>
   );
