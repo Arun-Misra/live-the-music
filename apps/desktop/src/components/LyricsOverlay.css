@@ -190,6 +190,8 @@
   font-size: 11px;
   text-align: center;
 }
+
+.lyrics-empty-block {
   display: flex;
   flex-direction: column;
   align-items: center;
