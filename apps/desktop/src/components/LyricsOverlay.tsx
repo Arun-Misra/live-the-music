@@ -90,17 +90,28 @@ export function LyricsOverlay({
           {lines.length === 0 ? (
             <p className="lyrics-empty">Nothing playing, so there are no lyrics to show.</p>
           ) : (
-            lines.map((line, index) => (
-              <button
-                key={`${line.timeMs}-${index}`}
-                ref={index === activeIndex ? activeRef : undefined}
-                type="button"
-                className={index === activeIndex ? "lyrics-line active" : "lyrics-line"}
-                onClick={() => onSeek(line.timeMs)}
-              >
-                {line.text}
-              </button>
-            ))
+            lines.map((line, index) => {
+              const distance = Math.abs(index - activeIndex);
+              const size = index === activeIndex ? 30 : distance === 1 ? 22 : 19;
+              const alpha =
+                index === activeIndex ? 1 : distance === 1 ? 0.55 : distance === 2 ? 0.36 : 0.22;
+              return (
+                <button
+                  key={`${line.timeMs}-${index}`}
+                  ref={index === activeIndex ? activeRef : undefined}
+                  type="button"
+                  className={index === activeIndex ? "lyrics-line active" : "lyrics-line"}
+                  style={{
+                    fontSize: `${size}px`,
+                    lineHeight: `${Math.round(size * 1.25)}px`,
+                    opacity: alpha,
+                  }}
+                  onClick={() => onSeek(line.timeMs)}
+                >
+                  {line.text}
+                </button>
+              );
+            })
           )}
         </div>
 
