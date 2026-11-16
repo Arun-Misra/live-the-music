@@ -1,0 +1,29 @@
+/* Card surface — port of `PortLiquidGlassCard` (LiquidGlassCardPort.kt). */
+
+.liquid-glass-card {
+  position: relative;
+  display: block;
+  border-radius: 24px;
+  background: var(--md-surface-container);
+  color: var(--md-on-surface);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
+}
+
+.liquid-glass-card.is-clickable {
+  cursor: pointer;
+  transition: transform 160ms var(--motion-spring),
+    background 160ms var(--motion-standard);
+}
+
+.liquid-glass-card.is-clickable:hover {
+  background: color-mix(in oklab, var(--md-surface-container) 92%, var(--md-on-surface) 8%);
+}
+
+.liquid-glass-card.is-clickable:active {
+  transform: scale(0.99);
+}
+
+.liquid-glass-card-content {
+  padding: 16px;
+}
