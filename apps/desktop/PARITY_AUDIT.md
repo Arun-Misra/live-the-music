@@ -61,7 +61,7 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | --- | --- | --- |
 | Header padding | horizontal 20, top 2, bottom 10 | `2px 20px 10px` |
 | Header bottom radius | 24dp | `0 0 24px 24px` |
-| Page max width | 1180dp wide / 860dp compact | `1180px` / `860px` |
+| Page width | `window-56` capped 1320 (wide), 860 compact | `1320px` @1440/1600, `860px` @1000 |
 | Feed scroll bottom | 112dp | `112px` |
 | Chart card | width 380 @≥1120, height 76, radius 14 | `380px`, `76px`, `14px` |
 | Stats hero | radius 32, inner 24 | `32px`, `24px` |
