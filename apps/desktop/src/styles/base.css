@@ -536,3 +536,28 @@ a:focus-visible {
   outline: 2px solid var(--md-primary);
   outline-offset: 2px;
 }
+
+@media (max-width: 1119px) {
+  .home-feed-android-inner,
+  .stats-inner,
+  .playlists-inner,
+  .search-inner,
+  .settings-inner,
+  .discover-inner,
+  .genres-inner,
+  .moods-inner,
+  .new-releases-inner,
+  .podcasts-inner,
+  .friends-inner,
+  .friend-profile-inner,
+  .generator-inner,
+  .jam-inner,
+  .downloads-inner,
+  .auth-inner,
+  .album-detail-inner,
+  .artist-inner,
+  .playlist-detail-inner,
+  .podcast-show-inner {
+    max-width: 860px;
+  }
+}
