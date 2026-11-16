@@ -1,4 +1,6 @@
+import { useState } from "react";
 import { Icon } from "./Icon";
+import { LyricsSettingsDialog, LyricsShareDialog } from "./LyricsToolsDialog";
 import { useUi } from "../state/ui";
 import type { Track } from "../data/types";
 import { LyricsPane } from "./LyricsPane";
@@ -40,6 +42,12 @@ export function LyricsOverlay({
   onRetry,
 }: LyricsOverlayProps) {
   const { settings, updateSettings } = useUi();
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [source, setSource] = useState("Synced lyrics");
+  const [fontScale, setFontScale] = useState(1);
+  const [translated, setTranslated] = useState(false);
+  const [romanized, setRomanized] = useState(false);
 
   if (!open) return null;
 
@@ -56,6 +64,12 @@ export function LyricsOverlay({
               Sync
             </button>
           ) : null}
+          <button type="button" className="lyrics-tool" onClick={() => setToolsOpen(true)}>
+            Settings
+          </button>
+          <button type="button" className="lyrics-tool" onClick={() => setShareOpen(true)}>
+            Share
+          </button>
           <button type="button" className="scene-glass" aria-label="Close lyrics" onClick={onClose}>
             <Icon name="close" size={20} />
           </button>
@@ -90,6 +104,20 @@ export function LyricsOverlay({
           onRetry={onRetry}
         />
       </div>
+
+      <LyricsSettingsDialog
+        open={toolsOpen}
+        source={source}
+        onSource={setSource}
+        fontScale={fontScale}
+        onFontScale={setFontScale}
+        translated={translated}
+        onTranslated={setTranslated}
+        romanized={romanized}
+        onRomanized={setRomanized}
+        onClose={() => setToolsOpen(false)}
+      />
+      <LyricsShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
 }
