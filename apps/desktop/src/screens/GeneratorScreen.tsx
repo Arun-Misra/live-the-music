@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { Artwork } from "../components/Artwork";
 import { ExpressiveHeader } from "../components/ExpressiveHeader";
 import { GenerationProgressCard } from "../components/GenerationProgressCard";
+import { LiquidGlassCard } from "../components/LiquidGlassCard";
 import { Icon, type IconName } from "../components/Icon";
 import {
   generatePreview,
@@ -216,7 +217,7 @@ export function GeneratorScreen() {
           </section>
 
           {preview ? (
-            <section className="generator-preview glass">
+            <LiquidGlassCard className="generator-preview" shape={22}>
               <h3>Generated preview</h3>
               <p className="generator-preview-sub">
                 {mode.title} · {period} · {preview.length} tracks
@@ -274,8 +275,8 @@ export function GeneratorScreen() {
                   Edit options
                 </button>
               </div>
-            </section>
-          ) : null}
+          </LiquidGlassCard>
+        ) : null}
 
           <p className="generator-footnote">
             Generated locally from the bundled preview catalogue · the desktop app calls the
