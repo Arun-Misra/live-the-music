@@ -69,6 +69,12 @@ function readStored(): ThemeSettings {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return defaultThemeSettings;
     const parsed = JSON.parse(raw) as Partial<ThemeSettings>;
+    if (parsed.accentMode && !["lastwave", "dynamic", "monochrome", "custom"].includes(parsed.accentMode)) {
+      parsed.accentMode = defaultThemeSettings.accentMode;
+    }
+    if (parsed.themeMode && !["system", "dark", "light"].includes(parsed.themeMode)) {
+      parsed.themeMode = defaultThemeSettings.themeMode;
+    }
     return { ...defaultThemeSettings, ...parsed };
   } catch {
     return defaultThemeSettings;
