@@ -2,6 +2,8 @@ import { useState } from "react";
 import { ShortcutHelpDialog } from "../components/ShortcutHelpDialog";
 import { SwitchRow, ActionRow, Segmented, SectionLabel, SettingChip } from "./SettingsControls";
 import {
+  AddonDialog,
+  EqualizerDialog,
   LastFmDialog,
   ManageDownloadsDialog,
   ModulesDialog,
