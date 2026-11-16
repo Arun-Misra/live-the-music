@@ -59,9 +59,9 @@
   display: inline-flex;
   align-items: center;
   flex: none;
-  width: 44px;
-  height: 26px;
-  padding: 3px;
+  width: 52px;
+  height: 32px;
+  padding: 4px;
   border-radius: 999px;
   background: var(--md-surface-container-highest);
   transition: background 180ms var(--motion-standard);
@@ -72,8 +72,8 @@
 }
 
 .setting-switch-thumb {
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: var(--md-on-surface-variant);
   transition: transform 200ms var(--motion-spring), background 180ms var(--motion-standard);
@@ -81,7 +81,7 @@
 
 .setting-switch.on .setting-switch-thumb {
   background: var(--md-on-primary);
-  transform: translateX(18px);
+  transform: translateX(20px);
 }
 
 /* Segmented -------------------------------------------------------------- */
@@ -104,25 +104,50 @@
 .setting-segmented {
   display: flex;
   width: 100%;
-  padding: 3px;
-  border-radius: 999px;
-  background: var(--md-surface-container);
 }
 
+/* Connected group: -1dp overlap, 20dp outer / 4dp inner corners (Compose
+   PortConnectedButtonGroup), selected segment raised above its neighbours. */
 .setting-segment {
+  position: relative;
+  display: flex;
   flex: 1 1 0;
-  padding: 8px 10px;
-  border-radius: 999px;
-  color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
-  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 8px;
+  border: 1px solid color-mix(in oklab, var(--md-outline-variant) 50%, transparent);
+  border-radius: 4px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
   transition: background 180ms var(--motion-standard), color 180ms var(--motion-standard);
 }
 
+.setting-segment + .setting-segment {
+  margin-left: -1px;
+}
+
+.setting-segment:first-child {
+  border-radius: 20px 4px 4px 20px;
+}
+
+.setting-segment:last-child {
+  border-radius: 4px 20px 20px 4px;
+}
+
+.setting-segment:only-child {
+  border-radius: 20px;
+}
+
 .setting-segment.selected {
-  background: var(--md-primary);
-  color: var(--md-on-primary);
+  z-index: 1;
+  border-color: var(--md-primary);
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+  font-weight: 700;
 }
 
 /* Section label and chips ------------------------------------------------ */
@@ -139,11 +164,11 @@
 
 .setting-chip {
   flex: none;
-  padding: 7px 12px;
+  padding: 7px 11px;
   border-radius: 999px;
   background: var(--md-surface-container);
   color: var(--md-on-surface-variant);
-  font-size: 12px;
+  font-size: 11px;
   line-height: 16px;
   font-weight: 600;
   white-space: nowrap;

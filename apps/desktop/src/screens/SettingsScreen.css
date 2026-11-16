@@ -93,7 +93,7 @@
   align-items: center;
   gap: 6px;
   padding: 5px;
-  border-radius: 12px;
+  border-radius: 14px;
   transition: background 160ms var(--motion-standard);
 }
 
@@ -128,8 +128,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 11px 14px;
-  border-radius: 12px;
+  padding: 11px;
+  border-radius: 14px;
   background: var(--md-surface-container);
   color: var(--md-on-surface);
   font-size: 13px;
@@ -149,7 +149,7 @@
 
 .settings-chips {
   display: flex;
-  gap: 7px;
+  gap: 6px;
   overflow-x: auto;
   padding-bottom: 2px;
 }
@@ -184,8 +184,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 14px;
-  border-radius: 16px;
+  padding: 9px 12px;
+  border-radius: 20px;
   background: var(--md-surface-container-high);
 }
 
@@ -225,8 +225,8 @@
 .settings-home-head h3 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 27px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
