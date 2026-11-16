@@ -1,0 +1,13 @@
+/* Floating toolbar — port of `PortFloatingToolbar`. */
+
+.floating-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--md-surface-container-high);
+  color: var(--md-on-surface);
+  max-width: 100%;
+  flex-wrap: wrap;
+}
