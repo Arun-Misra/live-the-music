@@ -148,7 +148,7 @@ export function LyricsPane({
   const classes = ["lyrics-pane"];
   if (className) classes.push(className);
 
-  if (lyricsObject === null && busy) {
+  if (busy) {
     return (
       <div className={classes.join(" ")}>
         <div className="lyrics-loading">
@@ -159,25 +159,8 @@ export function LyricsPane({
     );
   }
 
-  if (lyricsObject === null && !busy) {
-    return (
-      <div className={classes.join(" ")}>
-        <div className="lyrics-empty-block">
-          <p className="lyrics-empty">
-            {error?.trim() || "No lyrics found for this track."}
-          </p>
-          {onRetry ? (
-            <button type="button" className="lyrics-retry" onClick={onRetry}>
-              Try again
-            </button>
-          ) : null}
-        </div>
-      </div>
-    );
-  }
-
   if (syncedLines.length === 0) {
-    if (resolvedInstrumental) {
+    if (resolvedInstrumental || instrumental) {
       return (
         <div className={classes.join(" ")}>
           <div className="lyrics-empty-block">
@@ -187,10 +170,32 @@ export function LyricsPane({
         </div>
       );
     }
+    const hasPlain =
+      Boolean(resolvedPlainText && resolvedPlainText.trim()) ||
+      Boolean(plainText && plainText.trim()) ||
+      lines.length > 0;
+    if (!hasPlain) {
+      return (
+        <div className={classes.join(" ")}>
+          <div className="lyrics-empty-block">
+            <p className="lyrics-empty">
+              {error?.trim() || "No lyrics found for this track."}
+            </p>
+            {onRetry ? (
+              <button type="button" className="lyrics-retry" onClick={onRetry}>
+                Try again
+              </button>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
     const plainSource =
       resolvedPlainText && resolvedPlainText.trim()
         ? resolvedPlainText
-        : lines.map((line) => line.text).join("\n");
+        : plainText && plainText.trim()
+          ? plainText
+          : lines.map((line) => line.text).join("\n");
     return (
       <div className={classes.join(" ")}>
         <div className="lyrics-plain">
