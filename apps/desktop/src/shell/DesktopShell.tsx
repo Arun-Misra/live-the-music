@@ -4,6 +4,7 @@ import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
 import { NowPlayingScene } from "../components/NowPlayingScene";
 import { ToastHost } from "../components/ToastHost";
+import { WobbleOverscroll } from "../components/WobbleOverscroll";
 import { AlbumDetailScreen } from "../screens/AlbumDetailScreen";
 import { ArtistScreen } from "../screens/ArtistScreen";
 import { AuthScreen } from "../screens/AuthScreen";
@@ -79,7 +80,9 @@ export function DesktopShell() {
 
       {current ? (
         <div className="shell-route" key={`${current.name}:${JSON.stringify(current.params)}`}>
-          {renderRoute(current, pop)}
+          <WobbleOverscroll className="shell-route-wobble" style={{ height: "100%" }}>
+            {renderRoute(current, pop)}
+          </WobbleOverscroll>
         </div>
       ) : null}
 
