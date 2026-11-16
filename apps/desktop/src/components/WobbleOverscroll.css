@@ -1,0 +1,16 @@
+/* Rubber-band overscroll wrapper — port of Compose's portWobbleOverscroll. */
+
+.wobble-overscroll {
+  position: relative;
+  overflow: auto;
+  overscroll-behavior: none;
+}
+
+.wobble-overscroll-content {
+  will-change: transform;
+  min-height: 100%;
+}
+
+.wobble-overscroll.is-settling .wobble-overscroll-content {
+  transition: transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
