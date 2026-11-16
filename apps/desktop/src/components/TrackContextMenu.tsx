@@ -26,7 +26,7 @@ export function TrackContextMenu({
   const { currentTrack, playNext, toggleShuffle, clearQueue } = usePlayer();
   const { isLiked, toggleLike, isDownloaded, toggleDownload } = useLibrary();
   const { push } = useNavigation();
-  const { toast } = useUi();
+  const { toast, showDownloadNotice } = useUi();
 
   if (!open) return null;
 
@@ -150,6 +150,7 @@ export function TrackContextMenu({
                 if (!track) return;
                 toggleDownload(track.id);
                 toast(downloaded ? "Removed from downloads" : "Saved to downloads");
+                showDownloadNotice(downloaded ? "Download removed" : "Downloading track");
               })
             }
           />

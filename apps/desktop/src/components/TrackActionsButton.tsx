@@ -20,7 +20,7 @@ export type TrackActionsButtonProps = {
 export function TrackActionsButton({ track, onDetails, className, size }: TrackActionsButtonProps) {
   const { playNext, addToQueue } = usePlayer();
   const { isLiked, toggleLike, isDownloaded, toggleDownload } = useLibrary();
-  const { toast } = useUi();
+  const { toast, showDownloadNotice } = useUi();
 
   const liked = isLiked(track.id);
   const downloaded = isDownloaded(track.id);
@@ -57,6 +57,7 @@ export function TrackActionsButton({ track, onDetails, className, size }: TrackA
       onSelect: () => {
         toggleDownload(track.id);
         toast(downloaded ? "Removed from downloads" : `Saved “${track.title}” to downloads`);
+        showDownloadNotice(downloaded ? "Download removed" : `Downloading “${track.title}”`);
       },
     },
     {

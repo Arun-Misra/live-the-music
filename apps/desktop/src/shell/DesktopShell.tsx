@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import { DownloadProgressStrip } from "../components/DownloadProgressStrip";
 import { MiniPlayer } from "../components/MiniPlayer";
 import { NavBar } from "../components/NavBar";
 import { NowPlayingScene } from "../components/NowPlayingScene";
@@ -103,6 +104,8 @@ export function DesktopShell() {
           <NowPlayingScene onCollapse={() => closeOverlay("expandedPlayer")} />
         </div>
       ) : null}
+
+      {expanded ? null : <DownloadProgressStrip />}
 
       <ToastHost />
     </div>
