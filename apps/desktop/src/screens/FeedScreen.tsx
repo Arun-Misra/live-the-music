@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, useEffect, type ReactNode } from "react";
 import { ChartCard } from "../components/ChartCard";
 import { EmptyState } from "../components/EmptyState";
 import { ExpressiveHeader, HeaderAction, ProfileAvatar } from "../components/ExpressiveHeader";
@@ -8,6 +8,7 @@ import { InfiniteRadioHero } from "../components/InfiniteRadioHero";
 import { MediaCard } from "../components/MediaCard";
 import { QuickTile } from "../components/QuickTile";
 import { SectionHeader } from "../components/SectionHeader";
+import { FeedSkeleton } from "../components/Skeleton";
 import { SpotlightCard } from "../components/SpotlightCard";
 import { TrackRow } from "../components/TrackRow";
 import { ArtistCard } from "../components/ArtistCard";
@@ -66,7 +67,13 @@ export function FeedScreen() {
   const { playQueue, currentTrack, isPlayingId, addToQueue, playNext } = usePlayer();
   const library = useLibrary();
   const [chip, setChip] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [updatedAt] = useState(() => new Date());
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => setLoading(false), 450);
+    return () => window.clearTimeout(handle);
+  }, []);
 
   const openTrackMenu = (track: Track, source: string) => {
     const items = [
@@ -182,7 +189,7 @@ export function FeedScreen() {
               onAction={() => push("discover")}
               menu={cardMenu("discover_new_music")}
             />
-            {cardRow(discoveryTracks, "Discover New Music", "explore", "Discover")}
+            {cardRow(discoveryTracks, "Discover New Music", "explore", "DISCOVER")}
           </SectionSurface>
         ),
       },
@@ -227,9 +234,10 @@ export function FeedScreen() {
             <SectionHeader
               title="Fresh finds"
               subtitle="New tracks beyond your usual rotation"
+              onShuffle={shufflable(freshFinds, "Fresh finds")}
               menu={cardMenu("fresh_finds")}
             />
-            {cardRow(freshFinds, "Fresh finds")}
+            {cardRow(freshFinds, "Fresh finds", undefined, "NEW")}
           </SectionSurface>
         ),
       },
@@ -241,6 +249,7 @@ export function FeedScreen() {
             <SectionHeader
               title="Jump back in"
               subtitle="Pick up where you left off"
+              onShuffle={shufflable(jumpBackIn, "Jump back in")}
               menu={cardMenu("jump_back_in")}
             />
             {cardRow(jumpBackIn, "Jump back in")}
@@ -255,6 +264,7 @@ export function FeedScreen() {
             <SectionHeader
               title="Mixed for you"
               subtitle="A station for every part of the day"
+              onShuffle={shufflable(discoveryTracks, "Mixed for you")}
               menu={cardMenu("mixed_for_you")}
             />
             <div className="feed-row">
@@ -479,7 +489,11 @@ export function FeedScreen() {
       <FeedChips chips={CHIPS} selected={chip} onSelect={setChip} />
 
       <div className="feed-scroll">
-        {chip === null ? <GreetingHeader name="Kanha" /> : null}
+        {loading ? (
+          <FeedSkeleton />
+        ) : (
+          <>
+            {chip === null ? <GreetingHeader name="Kanha" /> : null}
 
         {chip === null ? (
           <InfiniteRadioHero
@@ -526,6 +540,8 @@ export function FeedScreen() {
             body="This preview feed has no shelves tagged with that filter. Pick another chip or head back to All."
             primaryLabel="Show all"
             onPrimary={() => setChip(null)}
+            secondaryLabel="Search music"
+            onSecondary={() => push("search")}
           />
         ) : null}
 
@@ -545,6 +561,8 @@ export function FeedScreen() {
             you from your taste
           </footer>
         ) : null}
+        </>
+      )}
       </div>
     </div>
   );
