@@ -44,7 +44,7 @@ import { usePlayer } from "../state/player";
 import { useUi } from "../state/ui";
 import "./FeedScreen.css";
 
-const CHIPS = ["Made for you", "Discover", "Charts", "New releases"];
+const CHIPS = ["Made for you", "Discover", "Charts", "New releases", "Podcasts"];
 
 type FeedItem = {
   id: string;
@@ -445,7 +445,7 @@ export function FeedScreen() {
       },
       {
         id: "podcasts",
-        tags: ["Made for you", "Discover"],
+        tags: ["Made for you", "Discover", "Podcasts"],
         render: (shape) => (
           <SectionSurface {...shape}>
             <SectionHeader
