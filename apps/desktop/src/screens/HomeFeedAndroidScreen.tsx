@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect, type ReactNode } from "react";
+import { AdaptiveShelfRow } from "../components/AdaptiveShelfRow";
 import { ChartCard } from "../components/ChartCard";
 import { EmptyState } from "../components/EmptyState";
 import { ExpressiveHeader, HeaderAction, ProfileAvatar } from "../components/ExpressiveHeader";
@@ -40,6 +41,7 @@ import {
 } from "../data/feed";
 import { podcastShows } from "../data/podcasts";
 import type { Track } from "../data/types";
+import { cardDimensions } from "../lib/cards";
 import { useLibrary } from "../state/library";
 import { useNavigation } from "../state/navigation";
 import { usePlayer } from "../state/player";
@@ -193,7 +195,26 @@ export function HomeFeedAndroidScreen() {
               onAction={() => push("discover")}
               menu={cardMenu("discover_new_music")}
             />
-            {cardRow(discoveryTracks, "Discover New Music", "explore", "DISCOVER")}
+            <AdaptiveShelfRow
+              itemCount={discoveryTracks.length}
+              compactItemWidth={(availableWidth) => cardDimensions(availableWidth).squareWidth}
+              item={(index, width) => {
+                const track = discoveryTracks[index];
+                return (
+                  <MediaCard
+                    title={track.title}
+                    subtitle={track.artist}
+                    seed={track.seed}
+                    icon="explore"
+                    badge="DISCOVER"
+                    width={width}
+                    playing={isPlayingId(track.id)}
+                    onClick={() => playFrom(discoveryTracks, index, "Discover New Music")}
+                    onMenu={() => setTrayTrack(track)}
+                  />
+                );
+              }}
+            />
           </SectionSurface>
         ),
       },
