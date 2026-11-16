@@ -68,8 +68,8 @@
 .friend-profile-heading {
   margin: 6px 2px 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 27px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
@@ -85,7 +85,7 @@
   align-items: center;
   gap: 14px;
   padding: 6px 8px;
-  border-radius: 12px;
+  border-radius: 16px;
 }
 
 .friend-profile-row-text {

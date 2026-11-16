@@ -61,7 +61,7 @@
 .podcasts-spotlight-sub {
   font-size: 12px;
   line-height: 16px;
-  opacity: 0.84;
+  opacity: 0.82;
 }
 
 .podcasts-section {
@@ -73,8 +73,8 @@
 .podcasts-section h2 {
   margin: 0;
   font-family: var(--font-display);
-  font-size: 21px;
-  line-height: 27px;
+  font-size: 22px;
+  line-height: 28px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
