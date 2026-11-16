@@ -528,7 +528,8 @@ export function HomeFeedAndroidScreen() {
 
   return (
     <div className="home-feed-android-screen">
-      <ExpressiveHeader
+      <div className="home-feed-android-inner">
+        <ExpressiveHeader
         title="Home"
         actions={
           <>
@@ -621,6 +622,7 @@ export function HomeFeedAndroidScreen() {
         ) : null}
         </>
       )}
+      </div>
       </div>
     </div>
   );

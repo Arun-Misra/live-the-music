@@ -9,6 +9,16 @@
   height: 100%;
 }
 
+.home-feed-android-inner {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
 .home-feed-android-scroll,
 .feed-scroll {
   display: flex;
