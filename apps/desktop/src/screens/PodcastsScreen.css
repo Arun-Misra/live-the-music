@@ -51,15 +51,17 @@
   gap: 4px;
 }
 
+/* titleMedium — 16sp/24sp, Bold in ExploreFeature. */
 .podcasts-spotlight-title {
   font-family: var(--font-display);
-  font-size: 17px;
-  line-height: 23px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 700;
 }
 
+/* labelSmall — 11sp/16sp at 0.82 alpha. */
 .podcasts-spotlight-sub {
-  font-size: 12px;
+  font-size: 11px;
   line-height: 16px;
   opacity: 0.82;
 }
@@ -101,22 +103,25 @@
   text-align: center;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .podcasts-dialog-show {
   color: var(--md-on-surface);
-  font-size: 14px;
-  line-height: 20px;
-  font-weight: 600;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 400;
 }
 
+/* labelSmall — 11sp/16sp. */
 .podcasts-dialog-published {
   color: var(--md-on-surface-variant);
   font-size: 11px;
-  line-height: 15px;
+  line-height: 16px;
 }
 
+/* bodyLarge — 16sp/24sp (default Text style). */
 .podcasts-dialog-show + p {
   margin: 0;
   color: var(--md-on-surface);
-  font-size: 14px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 24px;
 }

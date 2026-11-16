@@ -44,20 +44,22 @@
   overflow: hidden;
 }
 
+/* headlineSmall — 24sp/32sp Bold. */
 .friend-profile-hero h2 {
   margin: 0;
   font-family: var(--font-display);
   font-size: 24px;
-  line-height: 30px;
+  line-height: 32px;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .friend-profile-status {
   margin: 0;
   color: var(--md-on-surface-variant);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .friend-profile-follow {
@@ -65,8 +67,9 @@
   margin-top: 4px;
 }
 
+/* titleLarge — 22sp/28sp with the Compose 4dp top padding. */
 .friend-profile-heading {
-  margin: 6px 2px 0;
+  margin: 4px 0 0;
   font-family: var(--font-display);
   font-size: 22px;
   line-height: 28px;
@@ -91,22 +94,24 @@
 .friend-profile-row-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
 
+/* titleMedium — 16sp/24sp SemiBold. */
 .friend-profile-row-title {
   color: var(--md-on-surface);
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
 }
 
+/* bodyMedium — 15sp/22sp. */
 .friend-profile-row-sub {
   color: var(--md-on-surface-variant);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: 15px;
+  line-height: 22px;
 }
 
 .friend-profile-live {

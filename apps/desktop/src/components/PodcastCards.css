@@ -19,17 +19,19 @@
   background: color-mix(in oklab, var(--md-surface-container-high) 82%, var(--md-on-surface));
 }
 
+/* bodyMedium — 15sp/22sp, SemiBold in PortPodcastShowCard. */
 .podcast-show-title {
   color: var(--md-on-surface);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 15px;
+  line-height: 22px;
   font-weight: 600;
 }
 
+/* bodySmall — 13sp/18sp. */
 .podcast-show-publisher {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 /* Episode rows ----------------------------------------------------------- */
@@ -56,21 +58,23 @@
 .podcast-episode-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   flex: 1 1 auto;
   min-width: 0;
 }
 
+/* bodyLarge — 16sp/24sp. */
 .podcast-episode-title {
   color: var(--md-on-surface);
   font-size: 16px;
-  line-height: 22px;
+  line-height: 24px;
 }
 
+/* bodySmall — 13sp/18sp. */
 .podcast-episode-sub {
   color: var(--md-on-surface-variant);
-  font-size: 12px;
-  line-height: 16px;
+  font-size: 13px;
+  line-height: 18px;
 }
 
 .podcast-episode-progress {
@@ -97,10 +101,11 @@
   background: var(--md-primary);
 }
 
+/* labelSmall — 11sp/16sp. */
 .podcast-episode-percent {
   color: var(--md-on-surface-variant);
   font-size: 11px;
-  line-height: 15px;
+  line-height: 16px;
   font-weight: 600;
 }
 
