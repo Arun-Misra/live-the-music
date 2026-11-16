@@ -77,3 +77,16 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 - `npm run build --prefix apps/desktop` — passes.
 - Playwright route smoke checks cover all 17 routes.
 - Dev server: `http://localhost:5173`.
+
+## Per-screen parity fixes (Playwright-verified)
+
+| Agent scope | Commit | Verified changes |
+| --- | --- | --- |
+| Genres / Moods | `6f9d083` | genre sheet 420px, mosaic cell 88px, labelSmall weights |
+| Podcasts / Friends | `9d6004b` | Compose type scale across show/episode/friend rows |
+| Detail routes | `b180cc3` | Play buttons 38/36px, list gaps 6/12/10, artist banner rhythm |
+| Player / Mini player | `94fa3ca` | NOW PLAYING centred, glass blur 12px/saturate 1.1, dock 8/6 padding, mini 81px |
+| Generator / Jam / Auth | `5083943` | 17px mode rows, 50px generate button, 30px auth hero |
+| Dialogs / overlays | `69266dc` | dialog title 22/28, lyrics padding 40/18, tray corners 26/20, spec gaps 10px |
+
+Final Playwright dialog check: `.dialog-title` = `22px / 28px`, letter-spacing `normal`, dialog radius `28px`.
