@@ -1,21 +1,4 @@
-/* Downloads — chips, file rows and empty state. */
-
-.downloads-screen {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  height: 100%;
-  min-height: 0;
-}
-
-.downloads-inner {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 0;
-  width: 100%;
-  max-width: 1180px;
-}
+/* Downloads — chips, file rows and empty state. PortPage supplies the shell. */
 
 .downloads-scroll {
   display: flex;
