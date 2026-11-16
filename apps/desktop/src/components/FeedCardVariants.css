@@ -1,0 +1,375 @@
+/* Feed card variants — port of Compose FeedCardVariants.kt */
+
+/* ---------- Shelf card ---------- */
+.feed-card-shelf {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  text-align: left;
+  transition: transform 200ms var(--motion-spring);
+}
+.feed-card-shelf:active {
+  transform: scale(0.96);
+}
+.feed-card-shelf-art {
+  position: relative;
+  overflow: hidden;
+  background: var(--md-surface-container-high);
+}
+.feed-card-shelf-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--md-primary);
+  color: var(--md-on-primary);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+.feed-card-shelf-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0 2px;
+  overflow: hidden;
+}
+.feed-card-shelf-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-shelf-subtitle {
+  margin-top: 2px;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- Featured card ---------- */
+.feed-card-featured {
+  position: relative;
+  overflow: hidden;
+  background: var(--md-surface-container-high);
+  cursor: pointer;
+  transition: transform 200ms var(--motion-spring);
+}
+.feed-card-featured:active {
+  transform: scale(0.96);
+}
+.feed-card-featured-art {
+  position: absolute;
+  inset: 0;
+}
+.feed-card-featured-art img,
+.feed-card-featured-art .artwork-image {
+  transform: scale(1.12);
+  transition: transform 6000ms var(--motion-standard);
+}
+.feed-card-featured-art.is-ready img,
+.feed-card-featured-art.is-ready .artwork-image {
+  transform: scale(1);
+}
+.feed-card-featured-top-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 50%;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.76), transparent);
+  pointer-events: none;
+}
+.feed-card-featured-bottom-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 46%;
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.55));
+  pointer-events: none;
+}
+.feed-card-featured-titleblock {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.feed-card-featured-title {
+  color: #fff;
+  font-size: 17px;
+  line-height: 23px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-featured-artist {
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 14px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-featured-menu {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+.feed-card-featured-caption {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  right: 16px;
+  color: rgba(255, 255, 255, 0.92);
+  font-size: 13px;
+  line-height: 18px;
+  font-style: italic;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- Podcast episode card ---------- */
+.feed-card-podcast-episode {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  transition: transform 200ms var(--motion-spring);
+}
+.feed-card-podcast-episode:active {
+  transform: scale(0.96);
+}
+.feed-card-podcast-cover {
+  position: relative;
+  overflow: hidden;
+  background: var(--md-surface-container-high);
+}
+.feed-card-podcast-duration {
+  position: absolute;
+  right: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.72);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+.feed-card-podcast-progress-wrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+.feed-card-podcast-text {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  padding: 0 2px;
+  overflow: hidden;
+}
+.feed-card-podcast-text-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.feed-card-podcast-text-col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.feed-card-podcast-title {
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-podcast-info {
+  margin-top: 2px;
+  color: color-mix(in oklab, var(--md-on-surface-variant) 75%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-podcast-menu {
+  width: 36px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-on-surface-variant);
+}
+
+/* ---------- Podcast progress ---------- */
+.feed-card-podcast-progress {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.35);
+  overflow: hidden;
+}
+.feed-card-podcast-progress-track {
+  position: absolute;
+  inset: 0;
+}
+.feed-card-podcast-progress-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  background: var(--md-primary);
+}
+
+/* ---------- Community playlist card ---------- */
+.feed-card-community {
+  overflow: hidden;
+}
+.feed-card-community-body {
+  display: flex;
+  flex-direction: column;
+}
+.feed-card-community-collage {
+  overflow: hidden;
+}
+.feed-card-community-title-row {
+  gap: 8px;
+}
+.feed-card-community-title {
+  color: var(--md-on-surface);
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-community-play {
+  flex: none;
+  transition: transform 160ms var(--motion-spring);
+}
+.feed-card-community-play:active {
+  transform: scale(0.92);
+}
+.feed-card-community-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-community-song-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 4px;
+  padding: 0 4px;
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+.feed-card-community-song-row:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 6%, transparent);
+}
+.feed-card-community-song-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.feed-card-community-song-title {
+  color: var(--md-on-surface);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-community-song-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 13px;
+  line-height: 18px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.feed-card-community-song-menu {
+  width: 44px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--md-on-surface-variant);
+}
+.feed-card-community-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.feed-card-community-loading-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+}
+.feed-card-community-loading-meta {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.feed-card-community-loading-line {
+  height: 13px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--md-on-surface) 7%, transparent);
+  position: relative;
+  overflow: hidden;
+}
+.feed-card-community-loading-line::after,
+.feed-card-community-loading-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.045), transparent);
+  animation: feed-card-shimmer 1.2s linear infinite;
+}
+@keyframes feed-card-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+.feed-card-community-loading-row {
+  position: relative;
+  overflow: hidden;
+}
+.feed-card-community-loading-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
