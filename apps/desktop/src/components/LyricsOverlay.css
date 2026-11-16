@@ -170,7 +170,26 @@
   font-size: 13px;
 }
 
-.lyrics-empty-block {
+.lyrics-plain {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 8px 4px;
+}
+
+.lyrics-plain p {
+  margin: 0;
+  color: rgb(255 255 255 / 90%);
+  font-size: 18px;
+  line-height: 28px;
+  text-align: center;
+}
+
+.lyrics-unsynced {
+  color: rgb(255 255 255 / 45%);
+  font-size: 11px;
+  text-align: center;
+}
   display: flex;
   flex-direction: column;
   align-items: center;

@@ -14,6 +14,7 @@ export type LyricsOverlayProps = {
   busy?: boolean;
   error?: string | null;
   instrumental?: boolean;
+  plainText?: string | null;
   onClose: () => void;
   onSeek: (positionMs: number) => void;
   onOpenOffset?: () => void;
@@ -35,6 +36,7 @@ export function LyricsOverlay({
   busy = false,
   error = null,
   instrumental = false,
+  plainText = null,
   onClose,
   onSeek,
   onOpenOffset,
@@ -99,6 +101,11 @@ export function LyricsOverlay({
             <div className="lyrics-loading">
               <span className="search-spinner" aria-hidden="true" />
               <p>Finding lyrics…</p>
+            </div>
+          ) : plainText && lines.length === 0 ? (
+            <div className="lyrics-plain">
+              <p>{plainText}</p>
+              <p className="lyrics-unsynced">Unsynced lyrics</p>
             </div>
           ) : lines.length === 0 ? (
             <div className="lyrics-empty-block">
