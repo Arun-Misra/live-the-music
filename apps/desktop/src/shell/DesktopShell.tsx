@@ -8,7 +8,7 @@ import { ArtistScreen } from "../screens/ArtistScreen";
 import { AuthScreen } from "../screens/AuthScreen";
 import { DiscoverScreen } from "../screens/DiscoverScreen";
 import { DownloadsScreen } from "../screens/DownloadsScreen";
-import { FeedScreen } from "../screens/FeedScreen";
+import { HomeFeedAndroidScreen } from "../screens/HomeFeedAndroidScreen";
 import { FriendProfileScreen } from "../screens/FriendProfileScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
 import { GeneratorScreen } from "../screens/GeneratorScreen";
@@ -67,7 +67,7 @@ export function DesktopShell() {
       <div className="shell-content">
         <div className="shell-tab" key={tab}>
           {tab === "feed" ? (
-            <FeedScreen />
+            <HomeFeedAndroidScreen />
           ) : tab === "stats" ? (
             <StatsScreen />
           ) : (
