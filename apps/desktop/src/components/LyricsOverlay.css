@@ -207,3 +207,16 @@
     opacity: 1;
   }
 }
+
+.lyrics-empty {
+  margin: 24px 10px;
+  color: rgb(255 255 255 / 64%);
+  font-size: 14px;
+  text-align: center;
+}
+.lyrics-empty.instrumental {
+  color: #fff;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 700;
+}

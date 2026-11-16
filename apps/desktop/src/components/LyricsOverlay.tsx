@@ -13,6 +13,7 @@ export type LyricsOverlayProps = {
   offsetMs?: number;
   busy?: boolean;
   error?: string | null;
+  instrumental?: boolean;
   onClose: () => void;
   onSeek: (positionMs: number) => void;
   onOpenOffset?: () => void;
@@ -33,6 +34,7 @@ export function LyricsOverlay({
   offsetMs = 0,
   busy = false,
   error = null,
+  instrumental = false,
   onClose,
   onSeek,
   onOpenOffset,
@@ -100,14 +102,23 @@ export function LyricsOverlay({
             </div>
           ) : lines.length === 0 ? (
             <div className="lyrics-empty-block">
-              <p className="lyrics-empty">
-                {error?.trim() || "No lyrics found for this track."}
-              </p>
-              {onRetry ? (
-                <button type="button" className="lyrics-retry" onClick={onRetry}>
-                  Try again
-                </button>
-              ) : null}
+              {instrumental ? (
+                <>
+                  <p className="lyrics-empty instrumental">Instrumental</p>
+                  <p className="lyrics-empty">This track has no lyrics.</p>
+                </>
+              ) : (
+                <>
+                  <p className="lyrics-empty">
+                    {error?.trim() || "No lyrics found for this track."}
+                  </p>
+                  {onRetry ? (
+                    <button type="button" className="lyrics-retry" onClick={onRetry}>
+                      Try again
+                    </button>
+                  ) : null}
+                </>
+              )}
             </div>
           ) : (
             lines.map((line, index) => {
