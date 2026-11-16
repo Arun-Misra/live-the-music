@@ -380,10 +380,14 @@ export function HomeFeedAndroidScreen() {
         render: (shape) => (
           <SectionSurface {...shape}>
             <SectionHeader
-              title="Trending charts"
-              subtitle="What the world is playing today"
-              actionText="See all"
-              onAction={() => setTab("stats")}
+              title="Trending now"
+              subtitle="Most popular right now · tap a rank to play"
+              onShuffle={() => {
+                const chartTracks = chartEntries
+                  .map((entry) => getTrack(entry.trackId))
+                  .filter((track): track is Track => Boolean(track));
+                if (chartTracks.length > 0) playQueue([...chartTracks].sort(() => Math.random() - 0.5), 0, "Top Charts");
+              }}
               menu={cardMenu("trending_charts")}
             />
             <div className="feed-row feed-charts">
@@ -394,7 +398,7 @@ export function HomeFeedAndroidScreen() {
                 return (
                   <ChartCard
                     key={entry.trackId}
-                    rank={entry.rank}
+                    rank={index + 1}
                     title={track.title}
                     artist={track.artist}
                     seed={track.seed}
@@ -402,10 +406,10 @@ export function HomeFeedAndroidScreen() {
                       playFrom(
                         chartEntries.map((candidate) => getTrack(candidate.trackId)).filter(Boolean) as Track[],
                         index,
-                        "Trending charts",
+                        "Top Charts",
                       )
                     }
-                    onMenu={() => openTrackMenu(track, "Trending charts")}
+                    onMenu={() => openTrackMenu(track, "Top Charts")}
                   />
                 );
               })}

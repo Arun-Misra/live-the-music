@@ -7,7 +7,7 @@
   flex: none;
   height: 76px;
   padding: 8px 8px 8px 14px;
-  border-radius: 12px;
+  border-radius: 14px;
   text-align: left;
   transition: background 160ms var(--motion-standard), transform 200ms var(--motion-spring);
 }
@@ -67,7 +67,7 @@
 .chart-title {
   color: var(--md-on-surface);
   font-size: 15px;
-  line-height: 20px;
+  line-height: 22px;
   font-weight: 700;
 }
 
