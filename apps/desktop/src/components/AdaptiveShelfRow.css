@@ -1,0 +1,17 @@
+.adaptive-shelf-row {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.adaptive-shelf-row::-webkit-scrollbar {
+  display: none;
+}
+
+.adaptive-shelf-row-item {
+  flex: 0 0 auto;
+}
