@@ -1,0 +1,40 @@
+/* Glass action surface — port of `GlassAction`. */
+
+.glass-action {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--md-on-surface);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+  transition: transform 160ms var(--motion-spring),
+    background 160ms var(--motion-standard), color 160ms var(--motion-standard);
+  transform-origin: center;
+}
+
+.glass-action.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.38;
+  transform: none !important;
+}
+
+.glass-action-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: plus-lighter;
+  z-index: 0;
+}
+
+.glass-action-content {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
