@@ -1,0 +1,14 @@
+/* Compact indeterminate spinner. */
+
+.expressive-inline-loading {
+  display: inline-block;
+  border-style: solid;
+  border-radius: 50%;
+  animation: expressive-inline-loading-spin 780ms linear infinite;
+}
+
+@keyframes expressive-inline-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
