@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Artwork } from "./Artwork";
-import { Icon } from "./Icon";
 import { MenuButton, type MenuItem } from "./Menu";
+import { OverflowMenuButton } from "./OverflowMenuButton";
 import { PlayingBars } from "./PlayingBars";
 import "./TrackRow.css";
 
@@ -106,17 +106,13 @@ export function TrackRow({
         />
       ) : null}
       {onMenu && !menuItems ? (
-        <button
-          type="button"
-          className="icon-btn small track-row-menu"
-          aria-label={`More options for ${title}`}
-          onClick={(event) => {
-            event.stopPropagation();
-            onMenu();
-          }}
-        >
-          <Icon name="more-vert" size={18} />
-        </button>
+        <span onClick={(event) => event.stopPropagation()}>
+          <OverflowMenuButton
+            onClick={onMenu}
+            label={`More options for ${title}`}
+            className="track-row-menu"
+          />
+        </span>
       ) : null}
     </div>
   );
