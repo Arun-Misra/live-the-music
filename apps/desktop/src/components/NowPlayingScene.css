@@ -336,8 +336,9 @@
     0 12px 32px color-mix(in oklab, var(--np-accent) 32%, transparent),
     0 6px 16px rgb(0 0 0 / 34%),
     inset 0 1px 0 rgb(255 255 255 / 34%);
-  backdrop-filter: blur(14px) saturate(110%) brightness(1.05);
-  -webkit-backdrop-filter: blur(14px) saturate(110%) brightness(1.05);
+  /* Compose GlassRecipe.BLUR_BASE_DP = 12 for every liquid-glass surface. */
+  backdrop-filter: blur(12px) saturate(110%) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(110%) brightness(1.05);
   transition: transform 200ms var(--motion-spring), box-shadow 200ms var(--motion-standard);
 }
 
@@ -451,8 +452,8 @@
   border-radius: 32px;
   background: rgb(10 16 24 / 48%);
   box-shadow: 0 12px 24px rgb(0 0 0 / 34%), inset 0 1px 0 rgb(255 255 255 / 16%);
-  backdrop-filter: blur(16px) saturate(110%) brightness(1.05);
-  -webkit-backdrop-filter: blur(16px) saturate(110%) brightness(1.05);
+  backdrop-filter: blur(12px) saturate(110%) brightness(1.05);
+  -webkit-backdrop-filter: blur(12px) saturate(110%) brightness(1.05);
   transform: translateX(-50%);
 }
 
