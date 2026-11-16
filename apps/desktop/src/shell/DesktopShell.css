@@ -29,7 +29,7 @@
 .shell-route {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: var(--z-route);
   overflow: hidden;
   background: var(--md-background);
   animation: shell-route-in 300ms var(--motion-spring) both;
@@ -42,7 +42,7 @@
   left: 0;
   right: 0;
   bottom: 0;
-  z-index: 30;
+  z-index: var(--z-chrome);
   pointer-events: none;
   animation: shell-fade-in 150ms var(--motion-standard) both;
 }
@@ -68,7 +68,7 @@
 .shell-expanded {
   position: absolute;
   inset: 0;
-  z-index: 70;
+  z-index: var(--z-expanded);
   display: flex;
   flex-direction: column;
   background: var(--md-background);
