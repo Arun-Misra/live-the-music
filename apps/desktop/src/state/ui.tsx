@@ -59,6 +59,9 @@ type UiContextValue = {
   toggleOverlay: (key: keyof OverlayState) => void;
   closeAllOverlays: () => void;
   openTrackMenu: (trackId: string, source?: string) => void;
+  downloadNotice: { stage: string; error: boolean } | null;
+  showDownloadNotice: (stage: string, error?: boolean) => void;
+  clearDownloadNotice: () => void;
   toasts: Toast[];
   toast: (message: string, actionLabel?: string, onAction?: () => void) => void;
   dismissToast: (id: number) => void;
@@ -148,6 +151,7 @@ let toastId = 0;
 export function UiProvider({ children }: { children: ReactNode }) {
   const [overlay, setOverlay] = useState<OverlayState>(OVERLAY_INITIAL);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [downloadNotice, setDownloadNotice] = useState<{ stage: string; error: boolean } | null>(null);
   const [settings, setSettings] = useState<AppSettings>(readSettings);
   const [sleepTimerEndsAt, setSleepTimerEndsAt] = useState<number | null>(null);
   const [sleepTimerRemainingMs, setSleepTimerRemainingMs] = useState(0);
@@ -211,6 +215,12 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const dismissToast = useCallback((id: number) => {
     setToasts((list) => list.filter((entry) => entry.id !== id));
   }, []);
+
+  const showDownloadNotice = useCallback((stage: string, error = false) => {
+    setDownloadNotice({ stage, error });
+  }, []);
+
+  const clearDownloadNotice = useCallback(() => setDownloadNotice(null), []);
 
   const toast = useCallback(
     (message: string, actionLabel?: string, onAction?: () => void) => {
@@ -353,6 +363,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
       toasts,
       toast,
       dismissToast,
+      downloadNotice,
+      showDownloadNotice,
+      clearDownloadNotice,
       settings,
       updateSettings,
       sleepTimerEndsAt,
@@ -384,6 +397,9 @@ export function UiProvider({ children }: { children: ReactNode }) {
       toasts,
       toast,
       dismissToast,
+      downloadNotice,
+      showDownloadNotice,
+      clearDownloadNotice,
       settings,
       updateSettings,
       sleepTimerEndsAt,
