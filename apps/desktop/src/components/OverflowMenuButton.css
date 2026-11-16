@@ -1,0 +1,24 @@
+/* Shared overflow trigger — port of `PortOverflowMenuButton`. */
+
+.overflow-menu-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  margin-left: 10px;
+  width: 26px;
+  height: 32px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--md-surface-container-high) 45%, var(--md-primary-container) 55%);
+  color: var(--md-on-primary-container);
+  transition: background 160ms var(--motion-standard), color 160ms var(--motion-standard),
+    transform 160ms var(--motion-spring);
+}
+
+.overflow-menu-button:hover {
+  filter: brightness(1.06);
+}
+
+.overflow-menu-button:active {
+  transform: scale(0.92);
+}
