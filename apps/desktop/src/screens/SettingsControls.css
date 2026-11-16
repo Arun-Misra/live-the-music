@@ -153,3 +153,8 @@
   background: var(--md-primary-container);
   color: var(--md-on-primary-container);
 }
+
+.setting-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
