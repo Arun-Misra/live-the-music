@@ -82,6 +82,22 @@
   background: rgb(255 255 255 / 18%);
 }
 
+.lyrics-tool {
+  flex: none;
+  padding: 8px 14px;
+  border: 1px solid rgb(255 255 255 / 18%);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 8%);
+  color: rgb(255 255 255 / 78%);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+}
+
+.lyrics-tool:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
 .lyrics-providers {
   display: flex;
   gap: 8px;
