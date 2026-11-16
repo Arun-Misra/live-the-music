@@ -20,11 +20,48 @@
 .new-releases-scroll {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   flex: 1 1 auto;
   min-height: 0;
-  padding: 10px 16px 112px;
+  padding: 12px 16px 112px;
   overflow-y: auto;
+}
+
+/* NewReleasesPortScreen rows: TrackRowShape with 8dp horizontal / 6dp
+   vertical padding, 52dp artwork, a 12dp spacer and titleMedium/bodySmall
+   text on a single line. */
+.new-releases-scroll .track-row {
+  gap: 12px;
+  padding: 6px 8px;
+}
+
+.new-releases-scroll .track-row-art {
+  width: 52px;
+  height: 52px;
+}
+
+.new-releases-scroll .track-row-text {
+  gap: 0;
+}
+
+.new-releases-scroll .track-row-title {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.new-releases-scroll .track-row .clamp-2 {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.new-releases-scroll .track-row-subtitle {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
 }
 
 .new-releases-footnote {

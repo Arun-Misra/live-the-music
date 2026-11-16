@@ -53,6 +53,25 @@
   height: 52px;
 }
 
+/* DiscoverPreviewTrackRow badges playing artwork with a 19dp primary-container
+   EQ circle inset 3dp from the bottom-end corner, not a full-tile scrim. */
+.discover-art .artwork-playing {
+  inset: auto 3px 3px auto;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--md-primary-container);
+}
+
+.discover-art .artwork-playing .playing-bars {
+  width: 13px;
+  height: 13px;
+  color: var(--md-on-primary-container);
+}
+
 .discover-text {
   display: flex;
   flex-direction: column;
