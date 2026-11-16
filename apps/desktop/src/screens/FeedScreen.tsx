@@ -439,10 +439,21 @@ export function FeedScreen() {
     return list;
   }, [currentTrack, library, push, isPlayingId]);
 
-  const visible = items.filter(
-    (item) =>
-      !library.isSectionHidden(item.id) && (chip === null || item.tags.includes(chip)),
-  );
+  const visible = items
+    .filter(
+      (item) =>
+        !library.isSectionHidden(item.id) && (chip === null || item.tags.includes(chip)),
+    )
+    .sort((a, b) => {
+      const order = library.homeSectionsOrder;
+      if (order.length === 0) return 0;
+      const aIndex = order.indexOf(a.id);
+      const bIndex = order.indexOf(b.id);
+      if (aIndex < 0 && bIndex < 0) return 0;
+      if (aIndex < 0) return 1;
+      if (bIndex < 0) return -1;
+      return aIndex - bIndex;
+    });
 
   const hasSectionsBelow = visible.length > 0;
   const quickAccess = chip === null;
