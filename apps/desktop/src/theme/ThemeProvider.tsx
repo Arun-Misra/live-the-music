@@ -30,9 +30,9 @@ export type ThemeSettings = {
 
 export const defaultThemeSettings: ThemeSettings = {
   themeMode: "dark",
-  amoled: false,
-  accentMode: "lastwave",
-  accentHex: "#C9FB00",
+  amoled: true,
+  accentMode: "custom",
+  accentHex: "#7C4DFF",
   dynamicNowPlayingTheme: false,
   liquidGlassEnabled: true,
   useCustomFont: true,
