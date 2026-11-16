@@ -1,4 +1,4 @@
-/* Responsive layers - desktop wide, tablet, compact phone. */
+/* Compose portPageMaxWidth(): compact 860, wide fluid window-56 capped 1320. */
 :root {
   --z-content: 1;
   --z-chrome: 30;
@@ -205,5 +205,57 @@
   .lyrics-head h2 {
     font-size: 20px;
     line-height: 26px;
+  }
+}
+
+@media (min-width: 1120px) {
+  .home-feed-android-inner,
+  .stats-inner,
+  .playlists-inner,
+  .search-inner,
+  .settings-inner,
+  .discover-inner,
+  .genres-inner,
+  .moods-inner,
+  .new-releases-inner,
+  .podcasts-inner,
+  .friends-inner,
+  .friend-profile-inner,
+  .generator-inner,
+  .jam-inner,
+  .downloads-inner,
+  .auth-inner,
+  .album-detail-inner,
+  .artist-inner,
+  .playlist-detail-inner,
+  .podcast-show-inner {
+    width: min(calc(100% - 56px), 1320px);
+    max-width: none;
+  }
+}
+
+@media (max-width: 1119px) {
+  .home-feed-android-inner,
+  .stats-inner,
+  .playlists-inner,
+  .search-inner,
+  .settings-inner,
+  .discover-inner,
+  .genres-inner,
+  .moods-inner,
+  .new-releases-inner,
+  .podcasts-inner,
+  .friends-inner,
+  .friend-profile-inner,
+  .generator-inner,
+  .jam-inner,
+  .downloads-inner,
+  .auth-inner,
+  .album-detail-inner,
+  .artist-inner,
+  .playlist-detail-inner,
+  .podcast-show-inner {
+    width: min(860px, 100%);
+    max-width: none;
   }
 }
