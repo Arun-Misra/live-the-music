@@ -86,10 +86,12 @@
   font-weight: 600;
 }
 
+/* LazyRowCardRow subtitle uses labelSmall, SemiBold in the Compose theme. */
 .moods-card-sub {
   color: var(--md-on-surface-variant);
   font-size: 11px;
   line-height: 16px;
+  font-weight: 600;
 }
 
 .moods-hint {
