@@ -323,16 +323,20 @@ export function PlaylistsScreen() {
         }
       >
         <label className="text-field">
-          <span className="text-field-label">Playlist link, id or URL</span>
           <input
+            aria-label="Playlist link, id or URL"
             value={importUrl}
-            placeholder="https://music.youtube.com/playlist?list=…"
+            placeholder="Playlist link, id or URL"
             onChange={(event) => setImportUrl(event.target.value)}
           />
         </label>
         <label className="text-field">
-          <span className="text-field-label">Local name (optional)</span>
-          <input value={importName} placeholder="Imported mix" onChange={(event) => setImportName(event.target.value)} />
+          <input
+            aria-label="Local name (optional)"
+            value={importName}
+            placeholder="Local name (optional)"
+            onChange={(event) => setImportName(event.target.value)}
+          />
         </label>
         <p className="playlists-import-note">
           Resolving a YouTube playlist needs the native transport. It is not connected in this
