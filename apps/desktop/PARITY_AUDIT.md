@@ -105,6 +105,10 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Import dialog | `7002baf` | M3 outlined-field labels inside boxes, matching Compose `OutlinedTextField` |
 | Downloads | `c95414a` | generic note-tile placeholders + file sizes on the right (Compose `ArtworkTilePort` + `row.size`), replacing gradient art + duration |
 | Discover | verified | header, refresh/shuffle actions, row geometry match; Compose uses real artwork URLs so unresolved tiles are note placeholders, port uses deterministic gradients |
+| Hero | `4b2c438` | removed decorative signal rings — Compose `InfiniteRadioHeroPort` is a plain vertical gradient with no art layer |
+| Genres | `b1f5400` | period control is an icon-only `expand-more` chevron (Compose `HeaderActionIconPort`), not an "Overall" text label |
+
+All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
 
 Route screenshots compared at 1429×894 against fresh native captures (`native-search-settled.png`,
 `native-route-start.png`, `native-settings3.png`, `native-playlists-settled.png`,
