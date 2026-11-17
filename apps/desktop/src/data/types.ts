@@ -102,7 +102,7 @@ export type QuickTile = {
   id: string;
   title: string;
   subtitle: string;
-  kind: "liked" | "mix" | "discover" | "new" | "playlist" | "recent";
+  kind: "liked" | "liked-yt" | "mix" | "discover" | "new" | "playlist" | "recent";
   seed: string;
   trackIds: string[];
   playlistId?: string;

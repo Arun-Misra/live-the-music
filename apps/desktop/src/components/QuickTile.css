@@ -74,6 +74,17 @@
 
 .quick-tile.kind-liked .quick-tile-title { color: var(--md-on-primary-container); }
 
+.quick-tile.kind-liked-yt {
+  background: var(--md-primary-container);
+  color: var(--md-on-primary-container);
+}
+
+.quick-tile.kind-liked-yt .quick-tile-plate {
+  background-image: linear-gradient(140deg, var(--md-primary-container), var(--md-primary));
+}
+
+.quick-tile.kind-liked-yt .quick-tile-title { color: var(--md-on-primary-container); }
+
 .quick-tile.kind-mix {
   background: var(--md-secondary-container);
   color: var(--md-on-secondary-container);
@@ -108,6 +119,7 @@
 .quick-tile.kind-new .quick-tile-title { color: var(--md-on-error-container); }
 
 .quick-tile.kind-liked .quick-tile-subtitle,
+.quick-tile.kind-liked-yt .quick-tile-subtitle,
 .quick-tile.kind-mix .quick-tile-subtitle {
   color: color-mix(in oklab, currentColor 72%, transparent);
 }

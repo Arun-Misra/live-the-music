@@ -13,7 +13,7 @@ export const tasteTags = ["Rock", "Indie", "Pop", "Electronic", "Hip-Hop", "R&B"
 
 export const quickTiles: QuickTile[] = [
   { id: "q1", title: "Liked Songs", subtitle: "Your collection", kind: "liked", seed: "liked-songs", trackIds: ["t1", "t4", "t10", "t16", "t22"], playlistId: "p8" },
-  { id: "q2", title: "Liked on YT", subtitle: "Your collection", kind: "liked", seed: "liked-yt", trackIds: ["t22", "t31", "t34"] },
+  { id: "q2", title: "Liked on YT", subtitle: "Your collection", kind: "liked-yt", seed: "liked-yt", trackIds: ["t22", "t31", "t34"] },
   { id: "q3", title: "Discover", subtitle: "Made for you", kind: "discover", seed: "discover", trackIds: ["t22", "t31", "t34", "t11"] },
   { id: "q4", title: "Discover Mix", subtitle: "New discoveries", kind: "mix", seed: "discover-mix", trackIds: ["t22", "t31", "t34", "t11", "t1"] },
   { id: "q5", title: "My Mix", subtitle: "Endless radio", kind: "mix", seed: "my-mix", trackIds: ["t7", "t16", "t25", "t4"] },

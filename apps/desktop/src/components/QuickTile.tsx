@@ -5,6 +5,7 @@ import "./QuickTile.css";
 
 const ICONS: Record<QuickTileData["kind"], IconName> = {
   liked: "favorite",
+  "liked-yt": "thumb-up",
   mix: "auto-awesome",
   discover: "explore",
   new: "new-releases",
