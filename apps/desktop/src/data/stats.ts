@@ -89,12 +89,12 @@ const artistPlays = [312, 268, 214, 190, 168, 142];
 const albumPlays = [96, 84, 77, 69, 54, 48];
 
 export const statsSummary = {
-  scrobbles: 4_612,
-  trackCount: 486,
-  artistCount: 173,
-  albumCount: 214,
-  listeningMs: (4 * 24 * 60 + 6 * 60 + 12) * 60_000,
-  sourceLabel: "This device",
+  scrobbles: 1_650,
+  trackCount: 936,
+  artistCount: 596,
+  albumCount: 475,
+  listeningMs: (6 * 60 + 2) * 60_000,
+  sourceLabel: "Last.fm · Legend27101",
 };
 
 function dateLabel(atMs: number): string {
