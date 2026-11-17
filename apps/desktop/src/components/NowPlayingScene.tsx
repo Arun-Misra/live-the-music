@@ -110,7 +110,10 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
           onClick={() => setSignalOpen(true)}
           title="Open the audio signal path"
         >
-          <span className="np-quality-badge">ϟ STREAM</span>
+          <span className="np-quality-badge">ϟ {currentTrack?.qualityLabel ?? "STREAM"}</span>
+          {currentTrack?.qualityDetail ? (
+            <span className="np-quality-detail">{currentTrack.qualityDetail}</span>
+          ) : null}
         </button>
       </div>
 

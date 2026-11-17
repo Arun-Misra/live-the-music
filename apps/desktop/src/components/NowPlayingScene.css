@@ -186,9 +186,19 @@
 }
 
 .np-quality {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
   align-self: flex-start;
   margin: 0;
   padding: 0;
+}
+
+.np-quality-detail {
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+  white-space: nowrap;
 }
 
 .np-quality-badge {

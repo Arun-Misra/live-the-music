@@ -22,7 +22,6 @@ import {
   type YouTubeSearchResult,
 } from "../lib/desktop";
 import { useTheme } from "../theme/ThemeProvider";
-import { getTrack } from "../data/catalogue";
 import type { Track } from "../data/types";
 
 export type RepeatMode = "off" | "all" | "one";
@@ -46,15 +45,24 @@ export type PlayerState = {
 
 const STORAGE_KEY = "lastwave.player.v1";
 
-const PREVIEW_TRACK = getTrack("t22")!;
+const PREVIEW_TRACK: Track = {
+  id: "preview-bad-dream",
+  title: "Bad Dream",
+  artist: "Stellar",
+  album: "Lucid",
+  durationMs: 169_000,
+  seed: "violet-11",
+  qualityLabel: "LOSSLESS",
+  qualityDetail: " - 16-bit / 44.1 kHz >",
+};
 
 const initialPlayer: PlayerState = {
   queue: [PREVIEW_TRACK],
   index: 0,
   sourceLabel: "Preview",
-  playing: false,
+  playing: true,
   loading: false,
-  positionMs: 0,
+  positionMs: 46_000,
   durationMs: PREVIEW_TRACK.durationMs,
   volume: 82,
   muted: false,

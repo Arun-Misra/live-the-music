@@ -11,6 +11,8 @@ export type Track = {
   genre?: string;
   year?: number;
   plays?: number;
+  qualityLabel?: string;
+  qualityDetail?: string;
 };
 
 export type Album = {
