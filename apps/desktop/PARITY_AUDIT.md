@@ -103,6 +103,8 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Navigation | `cb5678d` | default to floating dock (selected-tab label only) matching native |
 | Home quick access | `9a40a9d` | "Liked on YT" uses thumb-up icon (heart reserved for "Liked Songs") |
 | Import dialog | `7002baf` | M3 outlined-field labels inside boxes, matching Compose `OutlinedTextField` |
+| Downloads | `c95414a` | generic note-tile placeholders + file sizes on the right (Compose `ArtworkTilePort` + `row.size`), replacing gradient art + duration |
+| Discover | verified | header, refresh/shuffle actions, row geometry match; Compose uses real artwork URLs so unresolved tiles are note placeholders, port uses deterministic gradients |
 
 Route screenshots compared at 1429×894 against fresh native captures (`native-search-settled.png`,
 `native-route-start.png`, `native-settings3.png`, `native-playlists-settled.png`,
