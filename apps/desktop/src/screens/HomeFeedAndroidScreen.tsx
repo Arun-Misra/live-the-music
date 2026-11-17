@@ -197,6 +197,42 @@ export function HomeFeedAndroidScreen() {
         ),
       },
       {
+        id: "discover_new_music",
+        tags: ["Made for you", "Discover"],
+        render: (shape) => (
+          <SectionSurface {...shape}>
+            <SectionHeader
+              title="Discover New Music"
+              subtitle="Handpicked tracks matched to your taste"
+              actionText="See all"
+              actionIcon="arrow-forward-ios"
+              onAction={() => push("discover")}
+              menu={cardMenu("discover_new_music")}
+            />
+            <AdaptiveShelfRow
+              itemCount={discoveryTracks.length}
+              compactItemWidth={(availableWidth) => cardDimensions(availableWidth).squareWidth}
+              item={(index, width) => {
+                const track = discoveryTracks[index];
+                return (
+                  <MediaCard
+                    title={track.title}
+                    subtitle={track.artist}
+                    seed={track.seed}
+                    icon="explore"
+                    badge="DISCOVER"
+                    width={width}
+                    playing={isPlayingId(track.id)}
+                    onClick={() => playFrom(discoveryTracks, index, "Discover New Music")}
+                    onMenu={() => setTrayTrack(track)}
+                  />
+                );
+              }}
+            />
+          </SectionSurface>
+        ),
+      },
+      {
         id: "from_your_library",
         tags: ["Made for you"],
         render: (shape) => (
@@ -237,42 +273,6 @@ export function HomeFeedAndroidScreen() {
                 />
               ))}
             </div>
-          </SectionSurface>
-        ),
-      },
-      {
-        id: "discover_new_music",
-        tags: ["Made for you", "Discover"],
-        render: (shape) => (
-          <SectionSurface {...shape}>
-            <SectionHeader
-              title="Discover New Music"
-              subtitle="Handpicked tracks matched to your taste"
-              actionText="See all"
-              actionIcon="arrow-forward-ios"
-              onAction={() => push("discover")}
-              menu={cardMenu("discover_new_music")}
-            />
-            <AdaptiveShelfRow
-              itemCount={discoveryTracks.length}
-              compactItemWidth={(availableWidth) => cardDimensions(availableWidth).squareWidth}
-              item={(index, width) => {
-                const track = discoveryTracks[index];
-                return (
-                  <MediaCard
-                    title={track.title}
-                    subtitle={track.artist}
-                    seed={track.seed}
-                    icon="explore"
-                    badge="DISCOVER"
-                    width={width}
-                    playing={isPlayingId(track.id)}
-                    onClick={() => playFrom(discoveryTracks, index, "Discover New Music")}
-                    onMenu={() => setTrayTrack(track)}
-                  />
-                );
-              }}
-            />
           </SectionSurface>
         ),
       },
