@@ -78,7 +78,7 @@ export function StatsScreen() {
 
         <div className="stats-identity">
           <button type="button" className="stats-pill" onClick={() => push("friends")}>
-            Kanha
+            Malle Jalle
           </button>
           <span className="stats-pill stats-listen">
             <Icon name="headphones" size={18} filled />
