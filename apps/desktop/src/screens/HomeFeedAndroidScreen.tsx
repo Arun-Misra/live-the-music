@@ -6,6 +6,7 @@ import { ExpressiveHeader, HeaderAction, ProfileAvatar } from "../components/Exp
 import { FeedChips } from "../components/FeedChips";
 import { GreetingHeader } from "../components/GreetingHeader";
 import { InfiniteRadioHero } from "../components/InfiniteRadioHero";
+import { LibraryCollageCard } from "../components/LibraryCollageCard";
 import { MediaCard } from "../components/MediaCard";
 import { QuickTile } from "../components/QuickTile";
 import { SectionHeader } from "../components/SectionHeader";
@@ -203,7 +204,7 @@ export function HomeFeedAndroidScreen() {
             <SectionHeader title="From your library" subtitle="Playlists and saved music" menu={cardMenu("from_your_library")} />
             <div className="feed-row">
               {libraryCards.map((card) => (
-                <MediaCard
+                <LibraryCollageCard
                   key={card.id}
                   title={card.title}
                   subtitle={card.subtitle}
