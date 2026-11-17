@@ -74,7 +74,7 @@ export function NowPlayingScene({ onCollapse }: { onCollapse: () => void }) {
   };
 
   return (
-    <div className={canvasOn ? "now-playing canvas-on" : "now-playing"} style={sceneStyle}>
+    <div className={canvasOn ? "np-scene canvas-on" : "np-scene"} style={sceneStyle}>
       <div className="np-backdrop" aria-hidden="true">
         <Artwork
           seed={currentTrack?.seed ?? "lastwave"}

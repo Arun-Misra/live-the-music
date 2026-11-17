@@ -14,7 +14,9 @@
  *               scrim .18–.56, 1dp white .20 border, inner 0.8dp white .13 ring
  */
 
-.now-playing {
+/* Scoped to the expanded player. A bare `.now-playing` selector leaked into the
+   Stats "Now Playing" row and forced it to 560px tall. */
+.np-scene {
   position: relative;
   width: 100%;
   height: 100%;

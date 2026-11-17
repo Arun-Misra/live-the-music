@@ -65,7 +65,7 @@
     width: min(480px, 100%);
   }
 
-  .now-playing {
+  .np-scene {
     min-height: 620px;
   }
 }
