@@ -13,6 +13,7 @@ export type Friend = {
   id: string;
   name: string;
   status: string;
+  following?: boolean;
   seed: string;
   listeningNow: FriendActivity;
   recentlyPlayed: FriendActivity[];
@@ -23,6 +24,7 @@ export const friends: Friend[] = [
     id: "f1",
     name: "Maya",
     status: "Listening to Men I Trust",
+    following: true,
     seed: "friend-maya",
     listeningNow: { title: "Show Me How", subtitle: "Men I Trust · Oncle Jazz" },
     recentlyPlayed: [
@@ -56,6 +58,7 @@ export const friends: Friend[] = [
     id: "f4",
     name: "Isha",
     status: "Listening to Khruangbin",
+    following: true,
     seed: "friend-isha",
     listeningNow: { title: "Time (You and I)", subtitle: "Khruangbin · Mordechai" },
     recentlyPlayed: [

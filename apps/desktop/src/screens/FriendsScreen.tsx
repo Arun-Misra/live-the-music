@@ -49,7 +49,7 @@ export function FriendsScreen() {
                 key={friend.id}
                 icon="graphic-eq"
                 title={friend.name}
-                subtitle={friend.status}
+                subtitle={friend.following ? `${friend.status} · Following` : friend.status}
                 position={groupPositionFor(index, friends.length)}
                 onClick={() => push("friend", { id: friend.id })}
               />
