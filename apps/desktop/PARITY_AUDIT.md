@@ -71,6 +71,9 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Chart card | width 380 @≥1120, height 76, radius 14 | `380px`, `76px`, `14px` |
 | Stats hero | radius 32, inner 24 | `32px`, `24px` |
 | Stats list | radius 28 | `28px` |
+| Stats identity | reference: `Malle Jalle` pill + `6h 2m` listen pill | `Malle Jalle`, `6h 2m` |
+| Stats snapshot | reference: 1,650 scrobbles / 936 / 596 / 475, `Last.fm · Legend27101` | matches reference |
+| Stats now-playing row | compact row, not stretched | `64px` (was `560px` before CSS-scope fix) |
 | Search pill | height 46, padding 14 | `46px`, `0 14px` |
 | Search chips | padding 7×16 | `7px 16px` |
 | Settings switch | 52×32 track, 24px thumb | `52×32`, `24px` |
@@ -93,5 +96,15 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Player / Mini player | `94fa3ca` | NOW PLAYING centred, glass blur 12px/saturate 1.1, dock 8/6 padding, mini 81px |
 | Generator / Jam / Auth | `5083943` | 17px mode rows, 50px generate button, 30px auth hero |
 | Dialogs / overlays | `69266dc` | dialog title 22/28, lyrics padding 40/18, tray corners 26/20, spec gaps 10px |
+| Home chip/section order | `39780d3`, `8787275`, `1e99376` | native chips, greetings, taste tags, quick tiles, section order |
+| Home flex geometry | `13fbc65` | hero/quick tiles no longer shrink (`232px` / `188px`) |
+| Stats | `74ba39a`, `a5f01fc`, `85c9b9d` | expanded-player CSS scoped to `.np-scene` (fixes 560px Stats row), identity + preview snapshot match native Stats reference |
+
+Notes on Stats parity: structure, geometry and metrics match the native Stats screenshot
+(`ss/Screenshot 2026-11-17 031630.png`). Remaining deltas are bundled preview catalogue
+data (track titles/artwork), not layout — the port intentionally ships no backend/history store.
+The seeded preview track (`Bad Dream / Stellar`) matches the expanded-player crop
+(`ss/image.png`) but differs from the mini-player track in the Home/Stats screenshots
+(`Running With The Wolves / AURORA`), which were captured at a different playback moment.
 
 Final Playwright dialog check: `.dialog-title` = `22px / 28px`, letter-spacing `normal`, dialog radius `28px`.
