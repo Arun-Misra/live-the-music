@@ -35,6 +35,7 @@
 /* Rounded translucent shelf ---------------------------------------------- */
 
 .feed-section {
+  flex: none;
   margin: 0 16px 3px;
   background: color-mix(in oklab, var(--md-surface-container-high) 50%, transparent);
   overflow: hidden;
@@ -62,6 +63,7 @@
 .feed-row {
   display: flex;
   align-items: flex-start;
+  flex: none;
   gap: 12px;
   width: 100%;
   padding: 10px 16px 0;

@@ -2,6 +2,7 @@
 
 .greeting-header {
   display: flex;
+  flex: none;
   flex-direction: column;
   gap: 2px;
   padding: 6px 20px;

@@ -3,6 +3,7 @@
 .radio-hero {
   position: relative;
   display: block;
+  flex: none;
   height: 208px;
   overflow: hidden;
   border-radius: 28px 28px 0 0;
