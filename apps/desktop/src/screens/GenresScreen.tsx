@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogButton } from "../components/Dialog";
 import { ExpressiveHeader, HeaderAction } from "../components/ExpressiveHeader";
+import { Icon } from "../components/Icon";
 import { Menu } from "../components/Menu";
 import { GENRE_PERIODS, genreStats, genreTracks, type GenrePeriod } from "../data/genres";
 import { useNavigation } from "../state/navigation";
@@ -62,9 +63,7 @@ export function GenresScreen() {
                   setMenuOpen((value) => !value);
                 }}
               >
-                <span className="genres-period-label">
-                  {GENRE_PERIODS.find((entry) => entry.value === period)?.label}
-                </span>
+                <Icon name="expand-more" size={18} />
               </button>
               <Menu
                 open={menuOpen}
