@@ -10,7 +10,6 @@ import {
 } from "react";
 import { isDesktopRuntime, searchYouTubeMusic, cancelYouTubeSearch, type YouTubeSearchResult } from "../lib/desktop";
 import { albums, artists, playlists, tracks } from "../data/catalogue";
-import { recentSearches as seedRecentSearches } from "../data/feed";
 
 export type OverlayState = {
   expandedPlayer: boolean;
@@ -136,11 +135,11 @@ function readSettings(): AppSettings {
 function readRecentSearches(): string[] {
   try {
     const raw = localStorage.getItem(SEARCH_KEY);
-    if (!raw) return seedRecentSearches;
+    if (!raw) return [];
     const parsed = JSON.parse(raw) as string[];
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : seedRecentSearches;
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    return seedRecentSearches;
+    return [];
   }
 }
 
