@@ -36,7 +36,7 @@ export const defaultThemeSettings: ThemeSettings = {
   dynamicNowPlayingTheme: false,
   liquidGlassEnabled: true,
   useCustomFont: true,
-  md3NavBar: false,
+  md3NavBar: true,
 };
 
 type ThemeContextValue = {
