@@ -65,6 +65,8 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Home chips | native controller chip titles | All + 11 reference chips verified via Playwright |
 | Home shelves | reference: From your library, Mixes to explore | both headings present in DOM |
 | Theme | reference: AMOLED, violet accent | `--md-background #000000`, primary `#cbc3df` |
+| Library artwork | reference: multi-image collages | `LibraryCollageCard` used in From your library |
+| Player preview | reference: Bad Dream / Stellar, LOSSLESS, 0:48, purple wave | seeded preview track + quality label + animated wave verified in Playwright capture |
 | Feed scroll bottom | 112dp | `112px` |
 | Chart card | width 380 @≥1120, height 76, radius 14 | `380px`, `76px`, `14px` |
 | Stats hero | radius 32, inner 24 | `32px`, `24px` |
