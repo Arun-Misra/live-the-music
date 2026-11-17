@@ -22,6 +22,7 @@ import {
   type YouTubeSearchResult,
 } from "../lib/desktop";
 import { useTheme } from "../theme/ThemeProvider";
+import { getTrack } from "../data/catalogue";
 import type { Track } from "../data/types";
 
 export type RepeatMode = "off" | "all" | "one";
@@ -45,14 +46,16 @@ export type PlayerState = {
 
 const STORAGE_KEY = "lastwave.player.v1";
 
+const PREVIEW_TRACK = getTrack("t22")!;
+
 const initialPlayer: PlayerState = {
-  queue: [],
-  index: -1,
-  sourceLabel: "",
+  queue: [PREVIEW_TRACK],
+  index: 0,
+  sourceLabel: "Preview",
   playing: false,
   loading: false,
   positionMs: 0,
-  durationMs: 0,
+  durationMs: PREVIEW_TRACK.durationMs,
   volume: 82,
   muted: false,
   shuffle: false,
