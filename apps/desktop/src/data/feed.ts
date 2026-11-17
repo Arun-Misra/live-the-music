@@ -9,15 +9,15 @@ const entry = (id: string, title: string, subtitle: string, seed: string, kind: 
   kind,
 });
 
-export const tasteTags = ["synthwave", "dream pop", "neo soul", "minimal techno", "post rock", "indie folk"];
+export const tasteTags = ["Rock", "Indie", "Pop", "Electronic", "Hip-Hop", "R&B", "Synthwave", "Alternative"];
 
 export const quickTiles: QuickTile[] = [
-  { id: "q1", title: "Liked Songs", subtitle: "9 songs", kind: "liked", seed: "liked-songs", trackIds: ["t1", "t4", "t10", "t16", "t22"], playlistId: "p8" },
-  { id: "q2", title: "Discover Mix", subtitle: "Updated today", kind: "discover", seed: "discover-mix", trackIds: ["t22", "t31", "t34", "t11", "t1"] },
-  { id: "q3", title: "Late Night Drive", subtitle: "Playlist", kind: "playlist", seed: "late-night-drive", trackIds: ["t1", "t7", "t25"], playlistId: "p1" },
-  { id: "q4", title: "New Releases", subtitle: "Fresh drops", kind: "new", seed: "new-releases", trackIds: ["t22", "t31", "t34"] },
-  { id: "q5", title: "My Mix", subtitle: "Endless", kind: "mix", seed: "my-mix", trackIds: ["t7", "t16", "t25", "t4"] },
-  { id: "q6", title: "Recently Played", subtitle: "12 tracks", kind: "recent", seed: "recent", trackIds: ["t19", "t10", "t28", "t35"] },
+  { id: "q1", title: "Liked Songs", subtitle: "Your collection", kind: "liked", seed: "liked-songs", trackIds: ["t1", "t4", "t10", "t16", "t22"], playlistId: "p8" },
+  { id: "q2", title: "Liked on YT", subtitle: "Your collection", kind: "liked", seed: "liked-yt", trackIds: ["t22", "t31", "t34"] },
+  { id: "q3", title: "Discover", subtitle: "Made for you", kind: "discover", seed: "discover", trackIds: ["t22", "t31", "t34", "t11"] },
+  { id: "q4", title: "Discover Mix", subtitle: "New discoveries", kind: "mix", seed: "discover-mix", trackIds: ["t22", "t31", "t34", "t11", "t1"] },
+  { id: "q5", title: "My Mix", subtitle: "Endless radio", kind: "mix", seed: "my-mix", trackIds: ["t7", "t16", "t25", "t4"] },
+  { id: "q6", title: "New Releases", subtitle: "Fresh drops", kind: "new", seed: "new-releases", trackIds: ["t22", "t31", "t34"] },
 ];
 
 export const infiniteRadioPicks = getTracks(["t1", "t16", "t7", "t22", "t11", "t25", "t4", "t34", "t10", "t31"]);
