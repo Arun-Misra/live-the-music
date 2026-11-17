@@ -54,14 +54,14 @@ const CHIPS = [
   "Podcasts",
   "Romance",
   "Feel good",
-  "Relax",
-  "Party",
-  "Sad",
-  "Energize",
-  "Sleep",
   "Workout",
+  "Party",
+  "Relax",
+  "Energize",
+  "Sad",
   "Commute",
   "Focus",
+  "Sleep",
 ];
 
 type FeedItem = {
@@ -639,7 +639,7 @@ export function HomeFeedAndroidScreen() {
           <FeedSkeleton />
         ) : (
           <>
-            {chip === null ? <GreetingHeader name="Kanha" /> : null}
+            {chip === null ? <GreetingHeader name="Malle" /> : null}
 
         {chip === null ? (
           <InfiniteRadioHero
