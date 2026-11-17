@@ -1,0 +1,52 @@
+/* Collage artwork for saved-playlist cards. */
+
+.library-collage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: none;
+  width: 202px;
+  cursor: pointer;
+}
+
+.library-collage-art {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.library-collage-art > .artwork {
+  border-radius: 0 !important;
+}
+
+.library-collage-split {
+  position: absolute;
+  right: 0;
+  width: 50%;
+  height: 50%;
+  overflow: hidden;
+}
+
+.library-collage-split.top {
+  top: 0;
+}
+
+.library-collage-split.bottom {
+  bottom: 0;
+}
+
+.library-collage-title {
+  margin-top: 5px;
+  color: var(--md-on-surface);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+}
+
+.library-collage-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 12px;
+  line-height: 16px;
+}
