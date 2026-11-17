@@ -32,11 +32,6 @@ export function InfiniteRadioHero({ enabled = true, onPlay, className }: Infinit
           Play
         </button>
       </div>
-      <div className="radio-hero-art" aria-hidden="true">
-        <span className="radio-hero-ring ring-1" />
-        <span className="radio-hero-ring ring-2" />
-        <span className="radio-hero-ring ring-3" />
-      </div>
     </section>
   );
 }
