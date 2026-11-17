@@ -48,6 +48,19 @@
   background: color-mix(in oklab, var(--md-surface-container-high) 84%, var(--md-on-surface));
 }
 
+/* Compose downloads rows use a plain ArtworkTilePort placeholder, not cover art. */
+.downloads-row-art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: var(--md-surface-container-highest);
+  color: var(--md-on-surface-variant);
+}
+
 .downloads-row-text {
   display: flex;
   flex-direction: column;

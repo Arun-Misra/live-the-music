@@ -1,11 +1,11 @@
 import { useMemo, useState } from "react";
-import { Artwork } from "../components/Artwork";
 import { EmptyState } from "../components/EmptyState";
 import { HeaderAction } from "../components/ExpressiveHeader";
+import { Icon } from "../components/Icon";
 import { MenuButton } from "../components/Menu";
 import { PortPage } from "../components/PortPage";
 import { getTracks } from "../data/catalogue";
-import { formatTime } from "../lib/artwork";
+import type { Track } from "../data/types";
 import { useLibrary } from "../state/library";
 import { useNavigation } from "../state/navigation";
 import { usePlayer } from "../state/player";
@@ -13,6 +13,12 @@ import { useUi } from "../state/ui";
 import "./DownloadsScreen.css";
 
 const FILTERS = ["All", "Songs"] as const;
+
+/** Approximate lossless file size for the bundled preview rows (no disk scan). */
+function downloadSize(track: Track): string {
+  const mb = (track.durationMs / 1000) * 0.14;
+  return `${mb.toFixed(1)} MB`;
+}
 
 /**
  * Downloads — port of `DownloadsPortScreen`: folder-level header action, the
@@ -23,7 +29,7 @@ const FILTERS = ["All", "Songs"] as const;
  */
 export function DownloadsScreen() {
   const { pop } = useNavigation();
-  const { playQueue, isPlayingId } = usePlayer();
+  const { playQueue } = usePlayer();
   const { library, toggleDownload } = useLibrary();
   const { toast } = useUi();
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>("All");
@@ -81,14 +87,16 @@ export function DownloadsScreen() {
               }
             }}
           >
-            <Artwork seed={track.seed} playing={isPlayingId(track.id)} radius="12px" style={{ width: 52, height: 52 }} />
+            <span className="downloads-row-art" aria-hidden="true">
+              <Icon name="music-note" size={22} />
+            </span>
             <span className="downloads-row-text">
               <span className="downloads-row-title truncate">{track.title}</span>
               <span className="downloads-row-sub truncate">
                 {[track.artist, track.album].filter(Boolean).join(" · ") || "Downloaded file"}
               </span>
             </span>
-            <span className="downloads-row-meta">{formatTime(track.durationMs)}</span>
+            <span className="downloads-row-meta">{downloadSize(track)}</span>
             <MenuButton
               size="small"
               label={`Download options for ${track.title}`}
