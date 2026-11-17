@@ -99,6 +99,16 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Home chip/section order | `39780d3`, `8787275`, `1e99376` | native chips, greetings, taste tags, quick tiles, section order |
 | Home flex geometry | `13fbc65` | hero/quick tiles no longer shrink (`232px` / `188px`) |
 | Stats | `74ba39a`, `a5f01fc`, `85c9b9d` | expanded-player CSS scoped to `.np-scene` (fixes 560px Stats row), identity + preview snapshot match native Stats reference |
+| Search | `aa9a803` | starts with empty recent-search history, matching a fresh native install; chips + genre order verified |
+| Navigation | `cb5678d` | default to floating dock (selected-tab label only) matching native |
+| Home quick access | `9a40a9d` | "Liked on YT" uses thumb-up icon (heart reserved for "Liked Songs") |
+| Import dialog | `7002baf` | M3 outlined-field labels inside boxes, matching Compose `OutlinedTextField` |
+
+Route screenshots compared at 1429×894 against fresh native captures (`native-search-settled.png`,
+`native-route-start.png`, `native-settings3.png`, `native-playlists-settled.png`,
+`native-import-dialog.png`). Settings and Playlists match structurally; remaining deltas are
+bundled preview data (counts/track titles/artwork). The import dialog keeps honest helper text
+and a "Create empty" action because the UI-only build has no native YouTube transport.
 
 Notes on Stats parity: structure, geometry and metrics match the native Stats screenshot
 (`ss/Screenshot 2026-11-17 031630.png`). Remaining deltas are bundled preview catalogue
