@@ -107,6 +107,10 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 | Discover | verified | header, refresh/shuffle actions, row geometry match; Compose uses real artwork URLs so unresolved tiles are note placeholders, port uses deterministic gradients |
 | Hero | `4b2c438` | removed decorative signal rings — Compose `InfiniteRadioHeroPort` is a plain vertical gradient with no art layer |
 | Genres | `b1f5400` | period control is an icon-only `expand-more` chevron (Compose `HeaderActionIconPort`), not an "Overall" text label |
+| Friends | `575dc76` | Maya + Isha rows show "· Following" (Compose `followed` set) — verified against maximized native Friends capture |
+| Podcasts | `344e678` | header action uses the podcasts icon (Compose `Icons.Default.Podcasts`), not refresh — source-verified |
+
+New Releases port screen matches `NewReleasesPortScreen` source (play-arrow + shuffle header actions, 52dp rows, title/subtitle/quality badge/actions); native visual capture not completed — native app crashed repeatedly before the route could be reached.
 
 All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
 
