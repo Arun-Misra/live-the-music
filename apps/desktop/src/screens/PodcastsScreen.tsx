@@ -43,7 +43,7 @@ export function PodcastsScreen() {
           onBack={pop}
           actions={
             <HeaderAction
-              icon="refresh"
+              icon="podcasts"
               label="Refresh podcasts"
               onClick={() => toast("Podcast shelves are a bundled preview snapshot")}
             />
