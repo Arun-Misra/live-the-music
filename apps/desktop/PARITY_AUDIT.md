@@ -112,6 +112,16 @@ Scope: `desktop/src/main/kotlin/com/lastwave/desktop/port/ui` (49 files) mapped 
 
 New Releases port screen matches `NewReleasesPortScreen` source (play-arrow + shuffle header actions, 52dp rows, title/subtitle/quality badge/actions); native visual capture not completed — native app crashed repeatedly before the route could be reached.
 
+## Source-level parity pass (Compose → React text/label fixes)
+
+A subagent audited Settings / Playlists / Generator / Jam against Compose source. Applied:
+- Settings (`4499fa3`): restored Compose captions for Liquid glass, Dynamic accent, canvas, Volume normalization, signal path, downloads, AutoEQ; renamed nav-bar/application-font/scrobbling/last.fm rows; reordered download-quality chips (Normal/High/Lossless); added playback/lyrics-refresh/download captions; `settings`/`edit` icons; check icon on Show all; About copy; revived YouTube Music sign-in + history-sync labels.
+- Playlists (`aa3a9b5`): "synced" subtitle, Compose empty-state + import captions, "Import" confirm button, `edit` icon, Compose add-songs caption.
+- Generator (`2ba453e`): Compose empty-state caption.
+- Jam: no mismatches found.
+
+Not applied (need new state / intentional divergence): Settings "Crossfade" boolean switch — port models crossfade as a duration slider; absent Canvas sub-options / WAVE VISUALISER group and Engine & account addon field groups — large structural additions with no native screenshot to verify against, left as bundled-preview equivalents.
+
 All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
 
 Route screenshots compared at 1429×894 against fresh native captures (`native-search-settled.png`,
