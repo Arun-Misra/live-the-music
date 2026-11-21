@@ -29,7 +29,6 @@ export type OverlayState = {
 };
 
 export type AppSettings = {
-  navMode: "classic" | "floating";
   podcastsEnabled: boolean;
   crossfadeMs: number;
   gapless: boolean;
@@ -107,7 +106,6 @@ const SETTINGS_KEY = "lastwave.settings.v1";
 const SEARCH_KEY = "lastwave.search.v1";
 
 const initialSettings: AppSettings = {
-  navMode: "classic",
   podcastsEnabled: true,
   crossfadeMs: 0,
   gapless: true,
