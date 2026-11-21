@@ -40,12 +40,22 @@
   padding: 6px 8px;
   border-radius: 16px;
   background: var(--md-surface-container-high);
-  cursor: pointer;
-  transition: background 160ms var(--motion-standard);
 }
 
-.downloads-row:hover {
-  background: color-mix(in oklab, var(--md-surface-container-high) 84%, var(--md-on-surface));
+.downloads-row-menu {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+
+.downloads-row-menu:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
 }
 
 /* Compose downloads rows use a plain ArtworkTilePort placeholder, not cover art. */
