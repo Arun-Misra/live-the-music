@@ -120,7 +120,12 @@ A subagent audited Settings / Playlists / Generator / Jam against Compose source
 - Generator (`2ba453e`): Compose empty-state caption.
 - Jam: no mismatches found.
 
-Not applied (need new state / intentional divergence): Settings "Crossfade" boolean switch — port models crossfade as a duration slider; absent Canvas sub-options / WAVE VISUALISER group and Engine & account addon field groups — large structural additions with no native screenshot to verify against, left as bundled-preview equivalents.
+Then applied the remaining structural gaps (`a053c17`), all verified live in Firefox:
+- Appearance: canvas sub-options shown when Motion artwork is on — MOTION ARTWORK SOURCE chips (Automatic/Apple Music/TIDAL/Community/Spotify), MOTION ARTWORK LAYOUT chips (Full screen/Cover only), Gradient blur on canvas, CANVAS FALLBACK BACKGROUND chips (Artwork/YouTube thumbnail/None), Artist page motion, Prefer Spotify Canvas + Spotify account rows; History browser (debug); WAVE VISUALISER segmented (Classic/Spectrum/Hybrid) + Compose caption.
+- Engine & account: LOSSLESS ADDON header, addon base URL + signing secret fields, Check connection button + status, STREAM QUALITY option rows, WASAPI exclusive output, ARTWORK chips, Addon library / Download folder / Last.fm rows, Compose caption.
+- Playback: Crossfade switch with Compose caption.
+
+These use local component state (no native bridge), matching the existing preview-only pattern. The crossfade duration slider is kept alongside the new Crossfade switch. All Compose labels/captions come from `SettingsPort.kt` + `DesktopCanvas.kt`.
 
 All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
 
