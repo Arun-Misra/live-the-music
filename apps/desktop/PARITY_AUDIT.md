@@ -130,7 +130,9 @@ Second source-level audit (Search/Downloads/FriendProfile/Moods/New Releases) ap
 - FriendProfile (`062f5a6`): removed follow button and "Listening now" badge — Compose hero has only avatar/name/status.
 - Moods (`2b5f8ba`): removed non-Compose "Pick a mood" hint; added "Nothing playable in this category right now." empty-category caption.
 - Search (`b3d6729`): empty state uses search icon + title only (no body/extra button), per Compose.
-- New Releases: audit items (quality badge, Load more, empty state) require native data / 20+ rows / backend paging that the bundled 16-row preview lacks — adding dead states would reduce fidelity; left as-is. Search featured "TOP *" card, user follow buttons, and track trailing badge/actions need new components/state types without a native reference — deferred.
+Third pass — all deferred items now implemented from Compose source:
+- Search (`249660b`): featured `TopResultCardPort` with TOP SONG/PODCAST/ARTIST/ALBUM/PLAYLIST labels (first result, rows follow; users tab has no top card), follow/unfollow icon buttons on user rows, track-actions menu on result rows. Verified headless: top card + 32 action buttons on tracks tab; no top card + 8 follow buttons on users tab.
+- New Releases (`689c1e9`): LOSSLESS quality badge beside each title, "Load more" button shown when ≥20 rows (preview has 16 so hidden), Compose empty state ("No releases loaded" / "Refresh" / Refresh). Verified headless: 16 rows, 16 LOSSLESS badges, no Load more.
 
 These use local component state (no native bridge), matching the existing preview-only pattern. The crossfade duration slider is kept alongside the new Crossfade switch. All Compose labels/captions come from `SettingsPort.kt` + `DesktopCanvas.kt`.
 
