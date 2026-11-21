@@ -225,7 +225,7 @@ export function GeneratorScreen() {
 
               {preview.length === 0 ? (
                 <p className="generator-note">
-                  Nothing matched this mode yet. Try another seed or genre.
+                  Nothing matched this mode yet. Listen to a few tracks, connect YouTube Music, or try another seed.
                 </p>
               ) : (
                 <div className="generator-preview-list">
