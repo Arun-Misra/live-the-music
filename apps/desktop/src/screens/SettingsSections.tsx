@@ -75,6 +75,25 @@ export function SettingsSection({
   const [modulesOpen, setModulesOpen] = useState(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
 
+  // Preview-only controls mirroring Compose SettingsPortScreen. These have no
+  // native bridge in the UI port, so they are local component state.
+  const [canvasProvider, setCanvasProvider] = useState("AUTO");
+  const [canvasLayout, setCanvasLayout] = useState("FULL_BLEED");
+  const [canvasFallback, setCanvasFallback] = useState("ARTWORK");
+  const [canvasGradientBlur, setCanvasGradientBlur] = useState(true);
+  const [canvasArtistHeaders, setCanvasArtistHeaders] = useState(false);
+  const [preferSpotifyCanvas, setPreferSpotifyCanvas] = useState(false);
+  const [spotifyConnected, setSpotifyConnected] = useState(false);
+  const [debugWebView, setDebugWebView] = useState(false);
+  const [waveVisualizer, setWaveVisualizer] = useState("HYBRID");
+  const [crossfade, setCrossfade] = useState(false);
+  const [addonUrl, setAddonUrl] = useState("");
+  const [addonSecret, setAddonSecret] = useState("");
+  const [addonHealth, setAddonHealth] = useState<string | null>(null);
+  const [quality, setQuality] = useState("AUTO");
+  const [wasapiExclusive, setWasapiExclusive] = useState(false);
+  const [artworkSource, setArtworkSource] = useState("ARTWORK");
+
   switch (section) {
     case "Appearance":
       return (
@@ -183,6 +202,99 @@ export function SettingsSection({
             checked={settings.canvasEnabled}
             onChange={(checked) => updateSettings({ canvasEnabled: checked })}
           />
+          {settings.canvasEnabled ? (
+            <>
+              <SectionLabel>Motion artwork source</SectionLabel>
+              <div className="settings-chips">
+                {[
+                  { id: "AUTO", label: "Automatic" },
+                  { id: "APPLE", label: "Apple Music" },
+                  { id: "TIDAL", label: "TIDAL" },
+                  { id: "COMMUNITY", label: "Community" },
+                  { id: "SPOTIFY", label: "Spotify" },
+                ].map((p) => (
+                  <SettingChip key={p.id} label={p.label} selected={canvasProvider === p.id} onClick={() => setCanvasProvider(p.id)} />
+                ))}
+              </div>
+
+              <SectionLabel>Motion artwork layout</SectionLabel>
+              <div className="settings-chips">
+                {[
+                  { id: "FULL_BLEED", label: "Full screen" },
+                  { id: "COVER_ONLY", label: "Cover only" },
+                ].map((l) => (
+                  <SettingChip key={l.id} label={l.label} selected={canvasLayout === l.id} onClick={() => setCanvasLayout(l.id)} />
+                ))}
+              </div>
+
+              <SwitchRow
+                title="Gradient blur on canvas"
+                subtitle="Blend the clip's bottom edge into the ambient colour gradients"
+                icon="palette"
+                checked={canvasGradientBlur}
+                onChange={setCanvasGradientBlur}
+              />
+
+              <SectionLabel>Canvas fallback background</SectionLabel>
+              <div className="settings-chips">
+                {[
+                  { id: "ARTWORK", label: "Artwork" },
+                  { id: "YOUTUBE", label: "YouTube thumbnail" },
+                  { id: "NONE", label: "None" },
+                ].map((f) => (
+                  <SettingChip key={f.id} label={f.label} selected={canvasFallback === f.id} onClick={() => setCanvasFallback(f.id)} />
+                ))}
+              </div>
+
+              <SwitchRow
+                title="Artist page motion"
+                subtitle="Play motion artwork in the artist page header"
+                icon="person"
+                checked={canvasArtistHeaders}
+                onChange={setCanvasArtistHeaders}
+              />
+              <SwitchRow
+                title="Prefer Spotify Canvas"
+                subtitle={spotifyConnected ? "Ask Spotify before the account-free providers" : "Connect Spotify below to enable its canvas source"}
+                icon="play-arrow"
+                checked={preferSpotifyCanvas}
+                onChange={setPreferSpotifyCanvas}
+              />
+              <ActionRow
+                title="Spotify Canvas account"
+                subtitle={spotifyConnected ? "Connected · tap to disconnect" : "Sign in to unlock Spotify Canvas loops"}
+                onClick={() => {
+                  setSpotifyConnected((v) => !v);
+                  toast(spotifyConnected ? "Spotify Canvas disconnected" : "Spotify sign-in needs the native bridge");
+                }}
+              />
+              {spotifyConnected ? (
+                <ActionRow title="Sign in again" subtitle="Replace the stored Spotify session with a fresh sp_dc" onClick={() => toast("Spotify sign-in needs the native bridge")} />
+              ) : null}
+            </>
+          ) : null}
+
+          <SwitchRow
+            title="History browser (debug)"
+            subtitle="Show the hidden YouTube browser used to write watch history"
+            icon="info"
+            checked={debugWebView}
+            onChange={setDebugWebView}
+          />
+
+          <SectionLabel>Wave visualiser</SectionLabel>
+          <Segmented
+            value={waveVisualizer}
+            onChange={setWaveVisualizer}
+            options={[
+              { value: "CLASSIC", label: "Classic" },
+              { value: "SPECTRUM", label: "Spectrum" },
+              { value: "HYBRID", label: "Hybrid" },
+            ]}
+          />
+          <p className="settings-note">
+            Classic is the plain travelling wave. Spectrum maps live audio bands across the seek bar. Hybrid combines the wave with mirrored spectrum bars.
+          </p>
         </div>
       );
 
@@ -226,6 +338,78 @@ export function SettingsSection({
             subtitle="Download folder and FFmpeg path"
             onClick={() => setStorageOpen(true)}
           />
+
+          <SectionLabel>Lossless addon</SectionLabel>
+          <label className="text-field">
+            <input
+              aria-label="Addon base URL"
+              value={addonUrl}
+              placeholder="Addon base URL"
+              onChange={(event) => setAddonUrl(event.target.value)}
+            />
+          </label>
+          <label className="text-field">
+            <input
+              aria-label="Addon signing secret (optional)"
+              value={addonSecret}
+              placeholder="Addon signing secret (optional)"
+              onChange={(event) => setAddonSecret(event.target.value)}
+            />
+          </label>
+          <div className="settings-inline-actions">
+            <button type="button" className="btn btn-filled" onClick={() => {
+              setAddonHealth(addonUrl.trim() ? "Not checked yet" : "Not configured");
+              toast("Addon health check needs the native transport");
+            }}>
+              Check connection
+            </button>
+            <span className="settings-note">{addonHealth ?? "Not checked yet"}</span>
+          </div>
+
+          <SectionLabel>Stream quality</SectionLabel>
+          {[
+            { id: "AUTO", label: "Automatic" },
+            { id: "LOSSLESS", label: "Lossless" },
+            { id: "HIGH", label: "High" },
+            { id: "NORMAL", label: "Normal" },
+          ].map((q) => (
+            <button key={q.id} type="button" className="setting-select-row" onClick={() => setQuality(q.id)}>
+              <span>{q.label}</span>
+              {quality === q.id ? <Icon name="check" size={18} /> : null}
+            </button>
+          ))}
+          <SwitchRow
+            title="WASAPI exclusive output"
+            subtitle="Bypass the Windows mixer when the device allows it"
+            icon="graphic-eq"
+            checked={wasapiExclusive}
+            onChange={setWasapiExclusive}
+          />
+
+          <SectionLabel>Artwork</SectionLabel>
+          <div className="settings-chips">
+            {["ARTWORK", "YOUTUBE", "NONE"].map((source) => (
+              <SettingChip key={source} label={source} selected={artworkSource === source} onClick={() => setArtworkSource(source)} />
+            ))}
+          </div>
+
+          <ActionRow
+            title="Addon library"
+            subtitle={addonUrl || "Not configured"}
+            onClick={() => setAddonOpen(true)}
+          />
+          <ActionRow
+            title="Download folder"
+            subtitle="Not configured"
+            onClick={() => setStorageOpen(true)}
+          />
+          <ActionRow
+            title="Last.fm"
+            subtitle="Not connected"
+            onClick={() => setLastFmOpen(true)}
+          />
+          <p className="settings-note">These settings are read by the playback engine directly.</p>
+
           <LastFmDialog open={lastFmOpen} onClose={() => setLastFmOpen(false)} />
           <AddonDialog open={addonOpen} onClose={() => setAddonOpen(false)} />
           <StorageDialog open={storageOpen} onClose={() => setStorageOpen(false)} />
@@ -240,6 +424,12 @@ export function SettingsSection({
             subtitle="Reduce silence between consecutive tracks"
             checked={settings.gapless}
             onChange={(checked) => updateSettings({ gapless: checked })}
+          />
+          <SwitchRow
+            title="Crossfade"
+            subtitle="Blend the end of one track into the next"
+            checked={crossfade}
+            onChange={setCrossfade}
           />
           <SwitchRow
             title="Autoplay"
