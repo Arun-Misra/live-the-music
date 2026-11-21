@@ -1,10 +1,7 @@
-import { useState } from "react";
 import { Artwork } from "../components/Artwork";
 import { EmptyState } from "../components/EmptyState";
 import { ExpressiveHeader } from "../components/ExpressiveHeader";
-import { Icon } from "../components/Icon";
-import { defaultFollowing, friendById } from "../data/social";
-import { useUi } from "../state/ui";
+import { friendById } from "../data/social";
 import "./FriendProfileScreen.css";
 
 /**
@@ -15,11 +12,7 @@ import "./FriendProfileScreen.css";
  * state, exactly like the Compose friend dialog.
  */
 export function FriendProfileScreen({ friendId, onBack }: { friendId: string; onBack: () => void }) {
-  const { toast } = useUi();
   const friend = friendById(friendId);
-  const [following, setFollowing] = useState(() =>
-    friend ? defaultFollowing.includes(friend.name) : false,
-  );
 
   if (!friend) {
     return (
@@ -53,29 +46,13 @@ export function FriendProfileScreen({ friendId, onBack }: { friendId: string; on
             </span>
             <h2>{friend.name}</h2>
             <p className="friend-profile-status">{friend.status}</p>
-            <button
-              type="button"
-              className={following ? "btn btn-tonal friend-profile-follow" : "btn btn-filled friend-profile-follow"}
-              onClick={() => {
-                const next = !following;
-                setFollowing(next);
-                toast(next ? `Following ${friend.name}` : `Unfollowed ${friend.name}`);
-              }}
-            >
-              <Icon name={following ? "check" : "person-add"} size={18} />
-              {following ? "Following" : `Follow ${friend.name}`}
-            </button>
           </section>
 
           <h3 className="friend-profile-heading">Recently played</h3>
 
           <div className="friend-profile-rows">
             {recent.map((entry, index) => (
-              <div
-                className="friend-profile-row"
-                key={`${entry.title}-${index}`}
-                title="Preview activity"
-              >
+              <div className="friend-profile-row" key={`${entry.title}-${index}`}>
                 <Artwork
                   seed={`friend-track-${friend.id}-${index}`}
                   radius="12px"
@@ -85,7 +62,6 @@ export function FriendProfileScreen({ friendId, onBack }: { friendId: string; on
                   <span className="friend-profile-row-title truncate">{entry.title}</span>
                   <span className="friend-profile-row-sub truncate">{entry.subtitle}</span>
                 </span>
-                {index === 0 ? <span className="friend-profile-live">Listening now</span> : null}
               </div>
             ))}
           </div>
