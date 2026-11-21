@@ -283,15 +283,8 @@ export function SearchScreen() {
           {!showIdle && !loading && currentCount === 0 ? (
             <EmptyState
               fill
-              icon="search-off"
+              icon="search"
               title={error ?? `No results found for “${trimmed}”`}
-              body={
-                tab === "podcasts" || tab === "users"
-                  ? "No preview shows or listeners match that name. Try another search."
-                  : "Try a different spelling, an artist name, or one of the genre chips."
-              }
-              primaryLabel="Explore genres"
-              onPrimary={() => setTab("tracks")}
             />
           ) : null}
 
