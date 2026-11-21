@@ -55,6 +55,9 @@ export function MoodsScreen() {
           {category ? (
             <section className="moods-category">
               <h2>{category.title}</h2>
+              {category.shelves.length === 0 ? (
+                <p className="moods-hint">Nothing playable in this category right now.</p>
+              ) : null}
               {category.shelves.map((shelf) => (
                 <div className="moods-shelf" key={shelf.title}>
                   <h3>{shelf.title}</h3>
@@ -75,9 +78,7 @@ export function MoodsScreen() {
                 </div>
               ))}
             </section>
-          ) : (
-            <p className="moods-hint">Pick a mood to open its shelves.</p>
-          )}
+          ) : null}
 
           <p className="moods-footnote">
             Mood shelves are generated from the bundled preview catalogue · the desktop app loads
