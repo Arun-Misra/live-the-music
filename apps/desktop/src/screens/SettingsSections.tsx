@@ -93,7 +93,7 @@ export function SettingsSection({
           <SwitchRow
             title="LastWave Signature theme"
             subtitle="Electric lime and deep teal brand palette"
-            icon="tune"
+            icon="settings"
             checked={theme.accentMode === "lastwave"}
             onChange={(checked) => updateTheme({ accentMode: checked ? "lastwave" : "custom" })}
           />
@@ -152,33 +152,33 @@ export function SettingsSection({
           />
           <SwitchRow
             title="Liquid glass"
-            subtitle="Translucent tinted glass surfaces and edge highlights"
+            subtitle="Use translucent colour-tinted glass surfaces and edge highlights"
             icon="tune"
             checked={theme.liquidGlassEnabled}
             onChange={(checked) => updateTheme({ liquidGlassEnabled: checked })}
           />
           <SwitchRow
             title="Dynamic Now Playing theme"
-            subtitle="Derive the accent from the current cover art"
+            subtitle="Derive the Dynamic accent from the current cover art"
             icon="palette"
             checked={theme.dynamicNowPlayingTheme}
             onChange={(checked) => updateTheme({ dynamicNowPlayingTheme: checked })}
           />
           <SwitchRow
-            title="Custom font"
-            subtitle="Use the bundled Google Sans Flex display face"
+            title="Application font"
+            subtitle="Use the bundled Google Sans Flex typeface"
             checked={theme.useCustomFont}
             onChange={(checked) => updateTheme({ useCustomFont: checked })}
           />
           <SwitchRow
-            title="Material 3 dock"
-            subtitle="Floating navigation dock instead of the classic bar"
+            title="Material 3 navigation bar"
+            subtitle="Use the full-width bottom bar instead of the floating dock"
             checked={theme.md3NavBar}
             onChange={(checked) => updateTheme({ md3NavBar: checked })}
           />
           <SwitchRow
             title="Motion artwork (canvas)"
-            subtitle="Play artist clips in the expanded player"
+            subtitle="Play Apple/TIDAL/community clips in the expanded player"
             icon="play-arrow"
             checked={settings.canvasEnabled}
             onChange={(checked) => updateSettings({ canvasEnabled: checked })}
@@ -190,13 +190,13 @@ export function SettingsSection({
       return (
         <div className="settings-stack">
           <ActionRow
-            title="YouTube Music account"
-            subtitle="Sign in to unlock shelves, library, likes and history"
+            title="Sign in to YouTube Music"
+            subtitle="Unlock home shelves, library and likes"
             onClick={onOpenAuth}
           />
           <SwitchRow
-            title="Scrobble to Last.fm"
-            subtitle="Send completed plays to your Last.fm profile"
+            title="Sync listening history"
+            subtitle="Write completed plays to your YouTube Music history"
             checked={settings.scrobbleLastFm}
             onChange={(checked) => updateSettings({ scrobbleLastFm: checked })}
           />
@@ -237,13 +237,13 @@ export function SettingsSection({
         <div className="settings-stack">
           <SwitchRow
             title="Gapless playback"
-            subtitle="Remove silence between consecutive tracks"
+            subtitle="Reduce silence between consecutive tracks"
             checked={settings.gapless}
             onChange={(checked) => updateSettings({ gapless: checked })}
           />
           <SwitchRow
             title="Autoplay"
-            subtitle="Keep the music going when the queue ends"
+            subtitle="Continue with similar music when the queue ends"
             checked={autoplay}
             onChange={setAutoplay}
           />
@@ -270,6 +270,7 @@ export function SettingsSection({
               onChange={(event) => updateSettings({ crossfadeMs: Number(event.target.value) })}
             />
           </label>
+          <p className="settings-note">Playback options are presentation previews; no playback engine is connected.</p>
         </div>
       );
 
@@ -286,8 +287,8 @@ export function SettingsSection({
             ]}
           />
           <SwitchRow
-            title="Volume normalisation"
-            subtitle="Even out loudness between tracks"
+            title="Volume normalization"
+            subtitle="Not implemented by the desktop engine yet"
             checked={settings.normalizeVolume}
             onChange={(checked) => updateSettings({ normalizeVolume: checked })}
           />
@@ -301,6 +302,9 @@ export function SettingsSection({
             subtitle="Inspect the active decode and output chain"
             onClick={() => toast("Signal path is part of the expanded player overlays")}
           />
+          <p className="settings-note">
+            The signal-path dialog in the player shows the live endpoint format.
+          </p>
           <EqualizerDialog open={equalizerOpen} onClose={() => setEqualizerOpen(false)} />
         </div>
       );
@@ -329,6 +333,11 @@ export function SettingsSection({
             checked={translatedLyrics}
             onChange={setTranslatedLyrics}
           />
+          <ActionRow
+            title="Refresh current lyrics"
+            subtitle="Re-fetch for the playing track"
+            onClick={() => toast("Refreshing lyrics needs the native lyrics module")}
+          />
         </div>
       );
 
@@ -340,14 +349,14 @@ export function SettingsSection({
             value={settings.downloadQuality}
             onChange={(value) => updateSettings({ downloadQuality: value })}
             options={[
-              { value: "lossless", label: "Lossless" },
-              { value: "high", label: "High" },
               { value: "normal", label: "Normal" },
+              { value: "high", label: "High" },
+              { value: "lossless", label: "Lossless" },
             ]}
           />
           <SwitchRow
-            title="Wi-Fi only"
-            subtitle="Pause downloads on metered connections"
+            title="Download over Wi-Fi only"
+            subtitle="Avoid using a metered connection"
             checked={wifiOnly}
             onChange={setWifiOnly}
           />
@@ -358,10 +367,11 @@ export function SettingsSection({
           />
           <ActionRow
             title="Manage downloads"
-            subtitle="Active download, progress and folder actions"
+            subtitle="View queued and completed downloads"
             onClick={() => setDownloadsOpen(true)}
           />
           <ManageDownloadsDialog open={downloadsOpen} onClose={() => setDownloadsOpen(false)} />
+          <p className="settings-note">Download manager is a local UI preview; no files are downloaded.</p>
         </div>
       );
 
@@ -369,8 +379,8 @@ export function SettingsSection({
       return (
         <div className="settings-stack">
           <SwitchRow
-            title="AutoEQ"
-            subtitle="Apply headphone compensation curves to the output"
+            title="Enable AutoEQ"
+            subtitle="Apply a headphone compensation profile"
             checked={autoEq}
             onChange={setAutoEq}
           />
@@ -391,19 +401,19 @@ export function SettingsSection({
         <div className="settings-stack">
           <SwitchRow
             title="Lyrics module"
-            subtitle="Fetch and cache lyrics for the current track"
+            subtitle="Lyrics provider is not ported to desktop yet"
             checked={moduleLyrics}
             onChange={setModuleLyrics}
           />
           <SwitchRow
-            title="Last.fm module"
+            title="Scrobbling module (Last.fm)"
             subtitle="Scrobbling and listening statistics"
             checked={moduleScrobble}
             onChange={setModuleScrobble}
           />
           <ActionRow
-            title="Browse modules"
-            subtitle="Lyrics, scrobbling, metadata and artwork providers"
+            title="Last.fm connection"
+            subtitle="API key, secret and scrobble toggle"
             onClick={() => setModulesOpen(true)}
           />
           <ModulesDialog open={modulesOpen} onClose={() => setModulesOpen(false)} />
@@ -449,7 +459,7 @@ export function SettingsSection({
         <div className="settings-stack">
           <SwitchRow
             title="Hide explicit tracks"
-            subtitle="Exclude tracks marked explicit from browse results"
+            subtitle="Exclude tracks marked explicit from browsing"
             checked={explicitHidden}
             onChange={setExplicitHidden}
           />
@@ -481,8 +491,8 @@ export function SettingsSection({
       return (
         <div className="settings-stack">
           <ActionRow
-            title="Version"
-            subtitle="LastWave Desktop · Tauri + React UI port"
+            title="LastWave for Windows"
+            subtitle="UI Port · 0.1.0"
             onClick={() => toast("Build 0.1.0 · UI port")}
           />
           <ActionRow
@@ -496,8 +506,7 @@ export function SettingsSection({
             onClick={() => toast("Original Compose desktop UI by LastWave")}
           />
           <p className="settings-note">
-            This build renders the Compose desktop interface on Tauri. Backend features that need
-            native commands are marked where they appear.
+            A native Compose Desktop build connected to the YouTube Music, addon and local playback engines.
           </p>
         </div>
       );
@@ -568,6 +577,7 @@ function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
             });
           }}
         >
+          <Icon name="check" size={16} />
           Show all
         </button>
         <button
@@ -589,8 +599,7 @@ function HomeSectionsEditor({ shelves }: { shelves: Shelf[] }) {
       </div>
 
       <p className="settings-note">
-        Reorder sections, pin favourites to the top, and toggle visibility. The Home tab uses the same
-        layout. Reorder is local preview state.
+        Reorder sections, pin favourites to the top, and toggle visibility for both LastWave and YouTube Music shelves. The same layout is used by the Home tab.
       </p>
 
       {ordered.map((shelf, index) => {
