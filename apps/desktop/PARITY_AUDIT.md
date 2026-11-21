@@ -125,6 +125,13 @@ Then applied the remaining structural gaps (`a053c17`), all verified live in Fir
 - Engine & account: LOSSLESS ADDON header, addon base URL + signing secret fields, Check connection button + status, STREAM QUALITY option rows, WASAPI exclusive output, ARTWORK chips, Addon library / Download folder / Last.fm rows, Compose caption.
 - Playback: Crossfade switch with Compose caption.
 
+Second source-level audit (Search/Downloads/FriendProfile/Moods/New Releases) applied:
+- Downloads (`c23ab50`): subtitle uses download dir, Compose empty-state body, single overflow icon opens folder (removed "Remove download"), rows non-clickable (Compose rows have no `clickable`).
+- FriendProfile (`062f5a6`): removed follow button and "Listening now" badge — Compose hero has only avatar/name/status.
+- Moods (`2b5f8ba`): removed non-Compose "Pick a mood" hint; added "Nothing playable in this category right now." empty-category caption.
+- Search (`b3d6729`): empty state uses search icon + title only (no body/extra button), per Compose.
+- New Releases: audit items (quality badge, Load more, empty state) require native data / 20+ rows / backend paging that the bundled 16-row preview lacks — adding dead states would reduce fidelity; left as-is. Search featured "TOP *" card, user follow buttons, and track trailing badge/actions need new components/state types without a native reference — deferred.
+
 These use local component state (no native bridge), matching the existing preview-only pattern. The crossfade duration slider is kept alongside the new Crossfade switch. All Compose labels/captions come from `SettingsPort.kt` + `DesktopCanvas.kt`.
 
 All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
