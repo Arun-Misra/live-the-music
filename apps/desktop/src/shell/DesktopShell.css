@@ -3,7 +3,9 @@
 .desktop-shell {
   position: relative;
   width: 100%;
-  height: 100dvh;
+  /* Anchor to the html/body/#root height:100% chain. 100dvh can over-report
+     inside a decorated Tauri webview, pushing bottom chrome off-screen. */
+  height: 100%;
   overflow: hidden;
   background: var(--md-background);
   color: var(--md-on-surface);
@@ -42,6 +44,7 @@
   left: 0;
   right: 0;
   bottom: 0;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   z-index: var(--z-chrome);
   pointer-events: none;
   animation: shell-fade-in 150ms var(--motion-standard) both;
