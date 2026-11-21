@@ -86,7 +86,7 @@ export function PlaylistsScreen() {
       <div className="playlists-inner">
         <ExpressiveHeader
           title="Playlists"
-          subtitle={`${library.userPlaylists.length} yours · ${synced.length} from YouTube Music`}
+          subtitle={`${library.userPlaylists.length} yours · ${synced.length} synced`}
           actions={
             <>
               <HeaderAction icon="cloud-download" label="Import YouTube playlist" onClick={() => setImportOpen(true)} />
@@ -159,8 +159,7 @@ export function PlaylistsScreen() {
             <div className="playlists-empty-card">
               <h3>No playlists yet</h3>
               <p>
-                Create one here, or save a track to a playlist from any track menu. Playlists are
-                stored locally in this browser profile.
+                Create one here, or save the current track from the player menu. Playlists are stored locally in library.json.
               </p>
               <button type="button" className="btn btn-filled" onClick={() => setCreateOpen(true)}>
                 Create playlist
@@ -317,7 +316,7 @@ export function PlaylistsScreen() {
                 toast("Created an empty local playlist");
               }}
             >
-              Create empty
+              Import
             </DialogButton>
           </>
         }
@@ -339,9 +338,7 @@ export function PlaylistsScreen() {
           />
         </label>
         <p className="playlists-import-note">
-          Resolving a YouTube playlist needs the native transport. It is not connected in this
-          build, so the link is kept only as a label — create an empty local playlist instead and
-          fill it from track menus.
+          The playlist is resolved through the same YouTube Music transport playback uses and saved as an editable local playlist.
         </p>
       </Dialog>
     </div>
@@ -381,7 +378,7 @@ function LocalPlaylistDetail({
           onBack={onBack}
           actions={
             <HeaderAction
-              icon={editOrder ? "check" : "more-vert"}
+              icon={editOrder ? "check" : "edit"}
               label={editOrder ? "Done reordering" : "Reorder"}
               onClick={() => setEditOrder((value) => !value)}
             />
@@ -448,7 +445,7 @@ function LocalPlaylistDetail({
             <EmptyState
               icon="queue-music"
               title="This playlist is empty"
-              body="Add songs from any track menu — the queue, a search result, or a shelf."
+              body="Add songs from the player or a track menu."
             />
           ) : null}
 
