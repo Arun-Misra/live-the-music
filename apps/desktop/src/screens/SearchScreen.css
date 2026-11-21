@@ -369,6 +369,80 @@
   color: var(--md-on-surface-variant);
 }
 
+.search-result-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.search-follow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  color: var(--md-on-surface-variant);
+  cursor: pointer;
+}
+
+.search-follow-btn:hover {
+  background: color-mix(in oklab, var(--md-on-surface) 8%, transparent);
+}
+
+/* Compose TopResultCardPort — featured first result of a search tab. */
+.search-top-result {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 4px 8px 8px;
+  padding: 14px;
+  border-radius: 20px;
+  background: color-mix(in oklab, var(--md-surface-container-highest) 65%, transparent);
+  cursor: pointer;
+  transition: background 160ms var(--motion-standard);
+}
+
+.search-top-result:hover {
+  background: color-mix(in oklab, var(--md-surface-container-highest) 85%, var(--md-on-surface));
+}
+
+.search-top-result-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-top-result-label {
+  color: var(--md-primary);
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+
+.search-top-result-title {
+  color: var(--md-on-surface);
+  font-family: var(--font-display);
+  font-size: 22px;
+  line-height: 28px;
+  font-weight: 700;
+}
+
+.search-top-result-sub {
+  color: var(--md-on-surface-variant);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.search-top-result-play {
+  flex: none;
+  color: var(--md-primary);
+}
+
 @keyframes search-spin {
   to {
     transform: rotate(360deg);

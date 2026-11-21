@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Artwork } from "../components/Artwork";
 import { EmptyState } from "../components/EmptyState";
 import { Icon, type IconName } from "../components/Icon";
+import { TrackActionsButton } from "../components/TrackActionsButton";
 import { formatTime } from "../lib/artwork";
 import type { YouTubeSearchResult } from "../lib/desktop";
 import { albums, artists, getTrack, getTracks, playlists as cataloguePlaylists } from "../data/catalogue";
@@ -37,6 +38,15 @@ const EXPLORE_GENRES = [
   "Classical",
 ];
 
+const TOP_LABEL: Record<SearchTabId, string> = {
+  tracks: "TOP SONG",
+  podcasts: "TOP PODCAST",
+  artists: "TOP ARTIST",
+  albums: "TOP ALBUM",
+  playlists: "TOP PLAYLIST",
+  users: "",
+};
+
 type Kind = "track" | "artist" | "album" | "playlist";
 
 /** Preview results carry their kind in the artist field; native results are tracks. */
@@ -58,6 +68,42 @@ function toTrack(result: YouTubeSearchResult): Track {
     durationMs: result.durationMs ?? 0,
     seed: `${result.title}-${result.artist}`,
   };
+}
+
+/** Compose `TopResultCardPort` — the featured first result of a search tab. */
+function TopResultCard({
+  label,
+  title,
+  subtitle,
+  seed,
+  round,
+  onClick,
+}: {
+  label: string;
+  title: string;
+  subtitle?: string;
+  seed: string;
+  round?: boolean;
+  onClick?: () => void;
+}) {
+  return (
+    <div className="search-top-result" role="button" tabIndex={0} onClick={onClick}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          onClick?.();
+        }
+      }}
+    >
+      <Artwork seed={seed} radius={round ? "50%" : "14px"} style={{ width: 84, height: 84, flex: "none" }} />
+      <div className="search-top-result-text">
+        <span className="search-top-result-label">{label}</span>
+        <span className="search-top-result-title truncate">{title}</span>
+        {subtitle ? <span className="search-top-result-sub truncate">{subtitle}</span> : null}
+      </div>
+      <Icon name="play-arrow" size={34} className="search-top-result-play" />
+    </div>
+  );
 }
 
 /**
@@ -296,8 +342,17 @@ export function SearchScreen() {
                 </p>
               ) : null}
 
+              {tab === "tracks" && trackResults.length > 0 ? (
+                <TopResultCard
+                  label={TOP_LABEL.tracks}
+                  title={trackResults[0].title}
+                  subtitle={[trackResults[0].artist, trackResults[0].album].filter(Boolean).join(" · ")}
+                  seed={`${trackResults[0].title}-${trackResults[0].artist}`}
+                  onClick={() => playResult(trackResults[0])}
+                />
+              ) : null}
               {tab === "tracks"
-                ? trackResults.map((result) => (
+                ? trackResults.slice(1).map((result) => (
                     <ResultRow
                       key={`track-${result.videoId}`}
                       title={result.title}
@@ -305,13 +360,27 @@ export function SearchScreen() {
                       seed={`${result.title}-${result.artist}`}
                       playing={isPlayingId(result.videoId)}
                       trailing={result.durationMs ? formatTime(result.durationMs) : undefined}
+                      trailingAction={<TrackActionsButton track={toTrack(result)} size="small" />}
                       onClick={() => playResult(result)}
                     />
                   ))
                 : null}
 
+              {tab === "artists" && artistResults.length > 0 ? (
+                <TopResultCard
+                  label={TOP_LABEL.artists}
+                  title={artistResults[0].title}
+                  subtitle="Artist"
+                  seed={artists.find((artist) => artist.name === artistResults[0].title)?.seed ?? `artist-${artistResults[0].title}`}
+                  round
+                  onClick={() => {
+                    const known = artists.find((artist) => artist.name === artistResults[0].title);
+                    if (known) push("artist", { id: known.id });
+                  }}
+                />
+              ) : null}
               {tab === "artists"
-                ? artistResults.map((result) => {
+                ? artistResults.slice(1).map((result) => {
                     const known = artists.find((artist) => artist.name === result.title);
                     return (
                       <ResultRow
@@ -326,8 +395,20 @@ export function SearchScreen() {
                   })
                 : null}
 
+              {tab === "albums" && albumResults.length > 0 ? (
+                <TopResultCard
+                  label={TOP_LABEL.albums}
+                  title={albumResults[0].title}
+                  subtitle={albumResults[0].artist}
+                  seed={albums.find((album) => album.title === albumResults[0].title)?.seed ?? `album-${albumResults[0].title}`}
+                  onClick={() => {
+                    const known = albums.find((album) => album.title === albumResults[0].title);
+                    if (known) push("album", { id: known.id });
+                  }}
+                />
+              ) : null}
               {tab === "albums"
-                ? albumResults.map((result) => {
+                ? albumResults.slice(1).map((result) => {
                     const known = albums.find((album) => album.title === result.title);
                     return (
                       <ResultRow
@@ -341,8 +422,20 @@ export function SearchScreen() {
                   })
                 : null}
 
+              {tab === "playlists" && playlistResults.length > 0 ? (
+                <TopResultCard
+                  label={TOP_LABEL.playlists}
+                  title={playlistResults[0].title}
+                  subtitle={playlistResults[0].subtitle}
+                  seed={cataloguePlaylists.find((p) => p.id === playlistResults[0].id)?.seed ?? playlistResults[0].seed}
+                  onClick={() => {
+                    const known = cataloguePlaylists.find((p) => p.id === playlistResults[0].id);
+                    if (known) push("playlist", { id: known.id });
+                  }}
+                />
+              ) : null}
               {tab === "playlists"
-                ? playlistResults.map((entry) => {
+                ? playlistResults.slice(1).map((entry) => {
                     const known = cataloguePlaylists.find((playlist) => playlist.id === entry.id);
                     return (
                       <ResultRow
@@ -364,8 +457,17 @@ export function SearchScreen() {
                   })
                 : null}
 
+              {tab === "podcasts" && podcastResults.length > 0 ? (
+                <TopResultCard
+                  label={TOP_LABEL.podcasts}
+                  title={podcastResults[0].title}
+                  subtitle={podcastResults[0].subtitle}
+                  seed={podcastResults[0].seed}
+                  onClick={() => push("podcast-show", { id: podcastResults[0].id })}
+                />
+              ) : null}
               {tab === "podcasts"
-                ? podcastResults.map((show) => (
+                ? podcastResults.slice(1).map((show) => (
                     <ResultRow
                       key={`podcast-${show.id}`}
                       title={show.title}
@@ -386,6 +488,16 @@ export function SearchScreen() {
                       seed={user.seed}
                       round
                       iconOverride="person"
+                      trailingAction={
+                        <>
+                          <button type="button" className="search-follow-btn" aria-label={`Follow ${user.title}`} title={`Follow ${user.title}`}>
+                            <Icon name="person-add" size={20} />
+                          </button>
+                          <button type="button" className="search-follow-btn" aria-label={`Unfollow ${user.title}`} title={`Unfollow ${user.title}`}>
+                            <Icon name="person-remove" size={20} />
+                          </button>
+                        </>
+                      }
                       onClick={() => push("friend", { id: user.id })}
                     />
                   ))
@@ -407,6 +519,7 @@ function ResultRow({
   iconOverride,
   trailing,
   trailingIcon,
+  trailingAction,
   onClick,
 }: {
   title: string;
@@ -417,6 +530,7 @@ function ResultRow({
   iconOverride?: IconName;
   trailing?: string;
   trailingIcon?: IconName;
+  trailingAction?: ReactNode;
   onClick?: () => void;
 }) {
   return (
@@ -445,6 +559,7 @@ function ResultRow({
       </div>
       {trailing ? <span className="search-result-trailing">{trailing}</span> : null}
       {trailingIcon ? <Icon name={trailingIcon} size={20} /> : null}
+      {trailingAction ? <span className="search-result-action">{trailingAction}</span> : null}
     </div>
   );
 }
