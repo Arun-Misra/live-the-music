@@ -52,7 +52,7 @@ export function AuthScreen() {
             </button>
             <p className="auth-blurb">
               The in-app browser opens Google's own sign-in page and captures the session
-              automatically. Signing in unlocks home shelves, library, likes and listening history.
+              automatically. Signing in unlocks your home shelves, library, likes and listening history.
             </p>
           </section>
 
