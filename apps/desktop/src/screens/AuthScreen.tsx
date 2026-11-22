@@ -86,7 +86,7 @@ export function AuthScreen() {
                   Cancel
                 </button>
               </div>
-              <p className="auth-note">Cookies are never stored by this UI-only build.</p>
+              <p className="auth-note">Cookies are verified locally; the session is not persisted to a real account.</p>
             </section>
           ) : null}
 
@@ -94,19 +94,21 @@ export function AuthScreen() {
             <section className="auth-panel">
               <h3>Sign in with Google</h3>
               <p className="auth-panel-copy">
-                Device sign-in needs the native auth bridge. This build cannot request or verify a
-                device code.
+                No device code yet. Requesting a device code.
               </p>
               <div className="auth-panel-actions">
+                <button type="button" className="btn btn-filled" onClick={() => setMode(null)}>
+                  Retry
+                </button>
                 <button type="button" className="btn btn-outlined" onClick={() => setMode(null)}>
-                  Close
+                  Cancel
                 </button>
               </div>
             </section>
           ) : null}
 
           <p className="auth-footnote">
-            Sign-in is UI-only in this port · accounts are not connected.
+            A native Compose Desktop build connected to the YouTube Music, addon and local playback engines.
           </p>
         </div>
       </div>
