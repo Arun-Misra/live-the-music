@@ -134,6 +134,13 @@ Third pass — all deferred items now implemented from Compose source:
 - Search (`249660b`): featured `TopResultCardPort` with TOP SONG/PODCAST/ARTIST/ALBUM/PLAYLIST labels (first result, rows follow; users tab has no top card), follow/unfollow icon buttons on user rows, track-actions menu on result rows. Verified headless: top card + 32 action buttons on tracks tab; no top card + 8 follow buttons on users tab.
 - New Releases (`689c1e9`): LOSSLESS quality badge beside each title, "Load more" button shown when ≥20 rows (preview has 16 so hidden), Compose empty state ("No releases loaded" / "Refresh" / Refresh). Verified headless: 16 rows, 16 LOSSLESS badges, no Load more.
 
+Fourth audit (detail screens / overlays) applied:
+- TrackContextMenu (`d9975d1`): quick actions Jam / Play next / Save track (Compose), uppercase TRACK ACTIONS, added Background thumbnail + Artwork: YouTube Music cover / YouTube thumbnail + Canvas video actions, removed Start radio / Shuffle queue / Clear queue (not in this sheet), Compose note text.
+- Auth (`ab7899c`): "unlocks your home shelves" wording.
+- QueueOverlay (`4788d56`): rebuilt as Compose `QueuePanelPort` — "Up next" + position subtitle, lock / scroll-to-current / clear-except-playing / close controls, "Nothing queued", index + artwork rows with per-item Play now / Remove from queue menu + drag handle.
+- LyricsOverlay (`ca1bd4e`): header "LYRICS" + "title · artist", timing + Song options controls, removed Share/Settings toolbar (Compose has no Share).
+- PlaylistDetail (`b1b8de4`): quality badge replaces duration label, removed React-only description / empty-state / footnote sections.
+
 These use local component state (no native bridge), matching the existing preview-only pattern. The crossfade duration slider is kept alongside the new Crossfade switch. All Compose labels/captions come from `SettingsPort.kt` + `DesktopCanvas.kt`.
 
 All captures in this pass were taken with windows **maximized**: native LastWave at 3226×1930 physical (3200×1904 @2× = 1600×952 logical), port Playwright viewport 1600×952.
