@@ -23,7 +23,7 @@ export function TrackContextMenu({
   onClose: () => void;
   onDetails: () => void;
 }) {
-  const { currentTrack, playNext, toggleShuffle, clearQueue } = usePlayer();
+  const { currentTrack, playNext } = usePlayer();
   const { isLiked, toggleLike, isDownloaded, toggleDownload } = useLibrary();
   const { push } = useNavigation();
   const { toast, showDownloadNotice } = useUi();
@@ -109,22 +109,16 @@ export function TrackContextMenu({
           </button>
           <button
             type="button"
-            className={liked ? "track-quick active" : "track-quick"}
+            className="track-quick"
             disabled={!track}
-            onClick={() =>
-              run(() => {
-                if (!track) return;
-                toggleLike(track.id);
-                toast(liked ? "Removed from Liked Songs" : "Added to Liked Songs");
-              })
-            }
+            onClick={() => run(() => toast("Saving to a playlist needs the native library store"))}
           >
-            <Icon name="favorite" size={20} />
-            <span>{liked ? "Liked" : "Like"}</span>
+            <Icon name="playlist-add" size={20} />
+            <span>Save track</span>
           </button>
         </div>
 
-        <h3 className="track-menu-label">Track actions</h3>
+        <h3 className="track-menu-label">TRACK ACTIONS</h3>
 
         <div className="track-menu-actions">
           <MenuAction
@@ -132,6 +126,30 @@ export function TrackContextMenu({
             title="Track details"
             subtitle="Credits, metadata and stream information"
             onClick={() => run(onDetails)}
+          />
+          <MenuAction
+            icon="music-note"
+            title="Background thumbnail"
+            subtitle="Use a YouTube video thumbnail as this song's backdrop"
+            onClick={() => run(() => toast("Custom thumbnails need the native artwork store"))}
+          />
+          <MenuAction
+            icon="music-note"
+            title="Artwork: YouTube Music cover"
+            subtitle="Use the square music cover as this song's artwork"
+            onClick={() => run(() => toast("Track artwork selection needs the native artwork store"))}
+          />
+          <MenuAction
+            icon="play-arrow"
+            title="Artwork: YouTube thumbnail"
+            subtitle="Use the video thumbnail as this song's artwork"
+            onClick={() => run(() => toast("Track artwork selection needs the native artwork store"))}
+          />
+          <MenuAction
+            icon="play-arrow"
+            title="Canvas video"
+            subtitle="Stream a YouTube video as this song's motion background"
+            onClick={() => run(() => toast("Canvas video needs the native stream resolver"))}
           />
           <MenuAction icon="person" title="Go to artist" subtitle={track?.artist ?? "Not playing"} onClick={goToArtist} />
           <MenuAction
@@ -151,35 +169,6 @@ export function TrackContextMenu({
                 toggleDownload(track.id);
                 toast(downloaded ? "Removed from downloads" : "Saved to downloads");
                 showDownloadNotice(downloaded ? "Download removed" : "Downloading track");
-              })
-            }
-          />
-          <MenuAction
-            icon="all-inclusive"
-            title="Start radio"
-            subtitle="Build a related listening session"
-            disabled={!track}
-            onClick={() => run(() => toast("Radio needs the native stream resolver"))}
-          />
-          <MenuAction
-            icon="shuffle"
-            title="Shuffle queue"
-            subtitle="Change the current queue order"
-            onClick={() =>
-              run(() => {
-                toggleShuffle();
-                toast("Queue shuffle toggled");
-              })
-            }
-          />
-          <MenuAction
-            icon="delete-sweep"
-            title="Clear queue"
-            subtitle="Remove upcoming tracks"
-            onClick={() =>
-              run(() => {
-                clearQueue();
-                toast("Queue cleared");
               })
             }
           />
@@ -220,8 +209,7 @@ export function TrackContextMenu({
         </div>
 
         <p className="track-menu-note">
-          Queue insert, liking, downloads, navigation and clipboard work locally. Mixes and sharing
-          need the native transport.
+          Mixes, queue insert, saving and downloads are connected. Sharing and clipboard are not.
         </p>
 
         <div className="track-menu-footer">
@@ -241,7 +229,7 @@ function MenuAction({
   disabled = false,
   onClick,
 }: {
-  icon: "info" | "person" | "album" | "download" | "open-in-new" | "content-copy" | "music-note" | "all-inclusive" | "shuffle" | "delete-sweep";
+  icon: "info" | "person" | "album" | "download" | "open-in-new" | "content-copy" | "music-note" | "all-inclusive" | "shuffle" | "delete-sweep" | "play-arrow" | "playlist-add";
   title: string;
   subtitle: string;
   disabled?: boolean;
