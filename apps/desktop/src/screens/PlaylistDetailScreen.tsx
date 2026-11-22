@@ -6,7 +6,6 @@ import { Icon } from "../components/Icon";
 import { TrackActionsButton } from "../components/TrackActionsButton";
 import { TrackRow } from "../components/TrackRow";
 import { getPlaylist, playlistTracks } from "../data/catalogue";
-import { formatTime } from "../lib/artwork";
 import { usePlayer } from "../state/player";
 import "./PlaylistDetailScreen.css";
 
@@ -83,14 +82,6 @@ export function PlaylistDetailScreen({
             </div>
           </div>
 
-          {playlist.description ? (
-            <p className="playlist-detail-description">{playlist.description}</p>
-          ) : null}
-
-          {tracks.length === 0 ? (
-            <EmptyState icon="queue-music" title="Nothing in this playlist" />
-          ) : null}
-
           <div className="playlist-detail-tracks">
             {tracks.map((track, index) => (
               <TrackRow
@@ -100,16 +91,12 @@ export function PlaylistDetailScreen({
                 seed={track.seed}
                 active={currentTrack?.id === track.id}
                 playing={isPlayingId(track.id)}
-                durationLabel={formatTime(track.durationMs)}
+                badge={<span className="playlist-detail-quality">LOSSLESS</span>}
                 onClick={() => playQueue(tracks, index, playlist.title)}
                 trailing={<TrackActionsButton track={track} size="small" />}
               />
             ))}
           </div>
-
-          <p className="playlist-detail-footnote">
-            Bundled preview playlist · the desktop app browses YouTube Music playlists natively.
-          </p>
         </div>
       </div>
     </div>
