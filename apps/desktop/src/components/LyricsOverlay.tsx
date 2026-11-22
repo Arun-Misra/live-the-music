@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Icon } from "./Icon";
-import { LyricsSettingsDialog, LyricsShareDialog } from "./LyricsToolsDialog";
+import { LyricsSettingsDialog } from "./LyricsToolsDialog";
 import { useUi } from "../state/ui";
 import type { Track } from "../data/types";
 import { LyricsPane } from "./LyricsPane";
@@ -43,7 +43,6 @@ export function LyricsOverlay({
 }: LyricsOverlayProps) {
   const { settings, updateSettings } = useUi();
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [shareOpen, setShareOpen] = useState(false);
   const [source, setSource] = useState("Synced lyrics");
   const [fontScale, setFontScale] = useState(1);
   const [translated, setTranslated] = useState(false);
@@ -56,19 +55,16 @@ export function LyricsOverlay({
       <div className="lyrics-overlay-card" onClick={(event) => event.stopPropagation()}>
         <header className="lyrics-head">
           <div className="lyrics-head-text">
-            <h2>{track?.title ?? "Nothing playing"}</h2>
-            <p>{track?.artist ?? "Lyrics"}</p>
+            <h2>LYRICS</h2>
+            <p>{[track?.title, track?.artist].filter(Boolean).join(" · ") || "Lyrics"}</p>
           </div>
           {onOpenOffset ? (
-            <button type="button" className="lyrics-sync" onClick={onOpenOffset}>
+            <button type="button" className="lyrics-sync" aria-label="Adjust lyrics timing" onClick={onOpenOffset}>
               Sync
             </button>
           ) : null}
-          <button type="button" className="lyrics-tool" onClick={() => setToolsOpen(true)}>
-            Settings
-          </button>
-          <button type="button" className="lyrics-tool" onClick={() => setShareOpen(true)}>
-            Share
+          <button type="button" className="lyrics-tool" aria-label="Song options" onClick={() => setToolsOpen(true)}>
+            Song options
           </button>
           <button type="button" className="scene-glass" aria-label="Close lyrics" onClick={onClose}>
             <Icon name="close" size={20} />
@@ -117,7 +113,6 @@ export function LyricsOverlay({
         onRomanized={setRomanized}
         onClose={() => setToolsOpen(false)}
       />
-      <LyricsShareDialog open={shareOpen} onClose={() => setShareOpen(false)} />
     </div>
   );
 }
