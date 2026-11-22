@@ -136,6 +136,13 @@ Third pass — all deferred items now implemented from Compose source:
 
 Fourth audit (detail screens / overlays) applied:
 - TrackContextMenu (`d9975d1`): quick actions Jam / Play next / Save track (Compose), uppercase TRACK ACTIONS, added Background thumbnail + Artwork: YouTube Music cover / YouTube thumbnail + Canvas video actions, removed Start radio / Shuffle queue / Clear queue (not in this sheet), Compose note text.
+- Auth (`45cfde3`): device-code panel replaced with Compose captions (no device code yet / requesting), Retry + Cancel buttons, removed React-only cookie/auth notes.
+- QueueOverlay (`4788d56`): rebuilt as Compose `QueuePanelPort` — "Up next" + position subtitle, lock / scroll-to-current / clear-except-playing / close controls, "Nothing queued", index + artwork rows with per-item Play now / Remove from queue menu + drag handle.
+- LyricsOverlay (`ca1bd4e`): header "LYRICS" + "title · artist", timing + Song options controls, removed Share/Settings toolbar (Compose has no Share).
+- PlaylistDetail (`b1b8de4`): quality badge replaces duration label, removed React-only description / empty-state / footnote sections.
+
+Fourth audit (detail screens / overlays) applied:
+- TrackContextMenu (`d9975d1`): quick actions Jam / Play next / Save track (Compose), uppercase TRACK ACTIONS, added Background thumbnail + Artwork: YouTube Music cover / YouTube thumbnail + Canvas video actions, removed Start radio / Shuffle queue / Clear queue (not in this sheet), Compose note text.
 - Auth (`ab7899c`): "unlocks your home shelves" wording.
 - QueueOverlay (`4788d56`): rebuilt as Compose `QueuePanelPort` — "Up next" + position subtitle, lock / scroll-to-current / clear-except-playing / close controls, "Nothing queued", index + artwork rows with per-item Play now / Remove from queue menu + drag handle.
 - LyricsOverlay (`ca1bd4e`): header "LYRICS" + "title · artist", timing + Song options controls, removed Share/Settings toolbar (Compose has no Share).
